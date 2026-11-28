@@ -135,9 +135,12 @@ grep -l '^disable-model-invocation: true' <見つけた SKILL.md のパス>
 3. **リポ固有スキルと、他のプラグインのスキルも候補に入れる。** `ls .claude/skills/*/SKILL.md` で列挙する。
    導入済みプラグインのスキル（`dev-workflow` の `issue-inventory` 等）も同様に候補になる。
 4. **案を選ぶ。** `ask-matt` の分岐表と issue の中身から、issue ごとに第一案を 1 つ決める。
-   - **除外する語**: `implement` / `implement-spec` / `handoff` / `grill-me` / `retro` / `teach` /
-     `wait-what` / `setup-matt-pocock-skills`。除外リスト方式にするのは、許可リストだとスキルが増えるたびに
-     列挙の保守が要るため（→ [モデル割り当て](#モデル割り当て)と同じ理由）。
+   - **Skill ツールから呼べない語は案にしない。** `implement` / `handoff` / `grill-with-docs` 等の
+     `disable-model-invocation: true` の語は、[フロー語の実在確認](#フロー語の実在確認)で一律に弾く。語の一覧は持たない
+     （一覧は手で増やす保守が要るため。→ [モデル割り当て](#モデル割り当て)と同じ理由）。
+   - **設計を詰める用途は `grilling` を案にする。** `ask-matt` の分岐表が `grill-with-docs` を指しても、親の案は
+     `grilling` にする（決めたことを GLOSSARY・ADR に残す部分は、子が `domain-modeling` を呼べば足りる）。
+     オーナーが書いた語を読み替える話ではなく、親自身の案の選び方に限る。
    - **1 つに絞れないとき**（`grilling` か `tdd` か割れる等）: 聞き返して止めず、**第一案を載せ、
      次点とその理由を理由列に書く**。
    - 案にも[フロー語の実在確認](#フロー語の実在確認)をそのまま通す。
