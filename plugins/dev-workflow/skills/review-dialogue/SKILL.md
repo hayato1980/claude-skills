@@ -85,10 +85,10 @@ mcp__github__pull_request_review_write(method="submit_pending", event="COMMENT",
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
-全スレッドが resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を実行する。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
+全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を実行する。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
 
 - **マージ前に毎回、差分を見てオーナーマージ対象かを判定する。** 触ったファイルではなく、マージで本番の振る舞いや決定が変わるかで判定し、`docs/agents/review-dialogue.md` の基準表の行と差分の該当箇所を**名指しできるときだけ** `needs-owner-merge` を付ける（「迷ったら付ける」はしない。前例もたどらない）。外すことはしない（外せるのはオーナーだけ）。
-- **当たった行が判断（ADR）の新設・変更なら**、判断の記録ごとに `[レビュー] 判断の変更の承認依頼` のスレッドを立て、「決めたこと」のビフォー（merge-base）とアフター（head）を引用で並べてオーナーに承認を求めてから 7-2a へ進む。このスレッドは resolve しない（形式は runbook 7-1）。
+- **当たった行が判断の新設・変更なら**、承認依頼スレッドを立ててから 7-2a へ進む（runbook 7-1a）。
 - **ready 化の前に毎回、PR 本文が最終の差分と一致しているかを見る**（`needs-owner-merge` の経路でも）。食い違いは指摘スレッドにして往復へ戻す（runbook 7）。
 - **表に無い中身の判断待ち**（issue がオーナー判断とした差分・受け入れ条件の未達など）はラベルにせず、draft のまま `[レビュー] オーナー判断待ち` と `ready-for-human` で人へ渡す（runbook 7-1）。
 - **`needs-owner-merge` 付き** → `scripts/ci/ready_wait_merge.sh --no-merge <PR番号>`（バックグラウンド・単独）で ready 化し、**CI の結果を見届けて**マージせずに止まる。赤なら draft に戻して往復へ（runbook 7-2a）。
