@@ -21,6 +21,7 @@ PLUGIN_KEY = "dev-workflow@hayato"
 
 STUB = """#!/bin/bash
 echo "{label} stdin=$(cat) args=$*"
+echo "{label} err" >&2
 exit {code}
 """
 
@@ -70,11 +71,14 @@ def test_runs_the_installed_versions_body(versions: tuple[Path, Path, Path], nam
 
 
 def test_exit_code_and_stderr_pass_through(tmp_path: Path) -> None:
+    # deny hook は stderr の文言でモデルに理由を伝えるので、終了コードと一緒に素通しを確かめる。
     old = make_version(tmp_path / "old", "OLD", relays=True)
     new = make_version(tmp_path / "new", "NEW", code=2)
     cfg = tmp_path / "cfg"
     write_installed(cfg, [{"scope": "user", "installPath": str(new)}])
-    assert run_relay(old, "deny-mattpocock-implement.sh", cfg).returncode == 2
+    proc = run_relay(old, "deny-mattpocock-implement.sh", cfg)
+    assert proc.returncode == 2
+    assert proc.stderr.strip() == "NEW err"
 
 
 def test_prefers_project_scope_install_for_this_project(tmp_path: Path) -> None:
@@ -92,62 +96,80 @@ def test_prefers_project_scope_install_for_this_project(tmp_path: Path) -> None:
     assert proc.stdout.startswith("PROJ ")
 
 
-def broken_cases(tmp_path: Path) -> dict[str, tuple[Path, Path]]:
-    """name -> (old, config_dir)。どれも新しい版の本体を呼べない状態。"""
-    cases: dict[str, tuple[Path, Path]] = {}
+def _fresh(tmp_path: Path) -> tuple[Path, Path]:
+    return make_version(tmp_path / "old", "OLD", relays=True), tmp_path / "cfg"
 
-    def fresh(key: str) -> tuple[Path, Path]:
-        base = tmp_path / key
-        return make_version(base / "old", "OLD", relays=True), base / "cfg"
 
-    old, cfg = fresh("no-installed-json")
-    cases["no-installed-json"] = (old, cfg)
+def _no_installed_json(tmp_path: Path) -> tuple[Path, Path]:
+    return _fresh(tmp_path)
 
-    old, cfg = fresh("garbage-json")
+
+def _garbage_json(tmp_path: Path) -> tuple[Path, Path]:
+    old, cfg = _fresh(tmp_path)
     (cfg / "plugins").mkdir(parents=True)
     (cfg / "plugins" / "installed_plugins.json").write_text("{not json")
-    cases["garbage-json"] = (old, cfg)
+    return old, cfg
 
-    old, cfg = fresh("plugin-not-listed")
+
+def _plugin_not_listed(tmp_path: Path) -> tuple[Path, Path]:
+    old, cfg = _fresh(tmp_path)
     write_installed(cfg, [])
-    cases["plugin-not-listed"] = (old, cfg)
+    return old, cfg
 
-    old, cfg = fresh("install-path-missing")
+
+def _install_path_missing(tmp_path: Path) -> tuple[Path, Path]:
+    old, cfg = _fresh(tmp_path)
     write_installed(cfg, [{"scope": "user", "installPath": str(tmp_path / "does-not-exist")}])
-    cases["install-path-missing"] = (old, cfg)
+    return old, cfg
 
-    old, cfg = fresh("no-body-in-new-version")
-    write_installed(cfg, [{"scope": "user", "installPath": str(make_version(tmp_path / "no-body-in-new-version" / "new", "NEW", with_impl=False))}])
-    cases["no-body-in-new-version"] = (old, cfg)
 
-    old, cfg = fresh("body-not-executable")
-    new = make_version(tmp_path / "body-not-executable" / "new", "NEW")
+def _no_body_in_new_version(tmp_path: Path) -> tuple[Path, Path]:
+    old, cfg = _fresh(tmp_path)
+    write_installed(cfg, [{"scope": "user", "installPath": str(make_version(tmp_path / "new", "NEW", with_impl=False))}])
+    return old, cfg
+
+
+def _body_not_executable(tmp_path: Path) -> tuple[Path, Path]:
+    old, cfg = _fresh(tmp_path)
+    new = make_version(tmp_path / "new", "NEW")
     for name in NAMES:
         (new / "hooks" / "impl" / name).chmod(0o644)
     write_installed(cfg, [{"scope": "user", "installPath": str(new)}])
-    cases["body-not-executable"] = (old, cfg)
-    return cases
+    return old, cfg
 
 
-@pytest.mark.parametrize("case", ["no-installed-json", "garbage-json", "plugin-not-listed", "install-path-missing",
-                                  "no-body-in-new-version", "body-not-executable"])
-def test_falls_back_to_the_same_versions_body(tmp_path: Path, case: str) -> None:
-    old, cfg = broken_cases(tmp_path)[case]
-    proc = run_relay(old, "tdd-seam-policy.sh", cfg)
+# 新しい版の本体を呼べない状態。ケース名 → 組み立て（使う 1 件だけ組み立てる）。
+BROKEN_CASES = {
+    "no-installed-json": _no_installed_json,
+    "garbage-json": _garbage_json,
+    "plugin-not-listed": _plugin_not_listed,
+    "install-path-missing": _install_path_missing,
+    "no-body-in-new-version": _no_body_in_new_version,
+    "body-not-executable": _body_not_executable,
+}
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("case", BROKEN_CASES)
+def test_falls_back_to_the_same_versions_body(tmp_path: Path, case: str, name: str) -> None:
+    old, cfg = BROKEN_CASES[case](tmp_path)
+    proc = run_relay(old, name, cfg, stdin='{"a":1}')
     assert proc.returncode == 0
-    assert proc.stdout.startswith("OLD ")
+    assert proc.stdout.strip() == 'OLD stdin={"a":1} args='
 
 
-def test_falls_back_when_jq_is_missing(versions: tuple[Path, Path, Path], tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", NAMES)
+def test_falls_back_when_jq_is_missing(versions: tuple[Path, Path, Path], tmp_path: Path, name: str) -> None:
     old, _, cfg = versions
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    found = shutil.which("bash")
-    assert found
-    (bindir / "bash").symlink_to(found)
-    proc = run_relay(old, "tdd-seam-policy.sh", cfg, env_path=str(bindir))
+    for tool in ("bash", "cat"):
+        found = shutil.which(tool)
+        assert found
+        (bindir / tool).symlink_to(found)
+    proc = run_relay(old, name, cfg, stdin='{"a":1}', env_path=str(bindir))
     assert proc.returncode == 0
-    assert proc.stdout.startswith("OLD ")
+    assert proc.stdout.strip() == 'OLD stdin={"a":1} args='
 
 
 def test_new_body_reads_its_own_files_not_claude_plugin_root(tmp_path: Path) -> None:
