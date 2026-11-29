@@ -17,8 +17,8 @@ import pytest
 
 from conftest import HOOKS
 
-DISPATCH_HOOK = HOOKS / "pr-review-dispatch.sh"
-DENY_HOOK = HOOKS / "deny-mattpocock-implement.sh"
+DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
+DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
 
 
 def run_dispatch(head: str | None, *, env_path: str | None = None, stdin_override: str | None = None,
@@ -193,11 +193,12 @@ class TestHooksJson:
         }
 
     def test_registered_scripts_exist_and_are_executable(self) -> None:
-        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "tdd-seam-policy.sh"):
+        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
             assert os.access(HOOKS / name, os.X_OK), name
+            assert os.access(HOOKS / "impl" / name, os.X_OK), name
 
 
-SEAM_HOOK = HOOKS / "tdd-seam-policy.sh"
+SEAM_HOOK = HOOKS / "impl" / "tdd-seam-policy.sh"
 
 
 def make_repo(path: Path, branch: str) -> Path:

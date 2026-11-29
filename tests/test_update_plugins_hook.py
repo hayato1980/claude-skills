@@ -14,7 +14,7 @@ from pathlib import Path
 
 from conftest import HOOKS
 
-HOOK = HOOKS / "update-plugins.sh"
+HOOK = HOOKS / "impl" / "update-plugins.sh"
 
 STUB_CLAUDE = """\
 #!/usr/bin/env bash

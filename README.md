@@ -33,6 +33,8 @@
   ```
 
   Setup script は環境のスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れでスナップショットが作り直されたとき）。早く届けるため、プラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を背景で走らせる（反映は次の claude プロセスから。ログは `/tmp/dev-workflow-plugin-update.log`）。起動は新しい claude プロセスの開始時（`startup`）だけ。`marketplace add` / `install` はしないので、初回の導入は上の Setup script が担う。利用側が止めたいときは環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`。
+- **hook は中継で最新の版の本体を呼ぶ**（#63）。hook のプロセスは起動時の版のまま動き続けるので、スナップショットの古い版で始まったセッションや、起動直後に更新されたセッションは、古い hook で動いてしまう。そこで `hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を信じず、自分の置き場所から周りのファイルを探す。
+  - **中継で直らないもの:** `hooks.json` への新しい登録（例: `tdd-seam-policy`）は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は、呼び出しのたびにシェルを起動する重さに見合わないので採らない。中継を入れる版より前の版で始まったセッションでは、もう 1 回は抜けうる（古い版は変えられない）。
 - ローカルは `/plugin marketplace update hayato` で更新する。
 - `plugin.json` に `version` をあえて書かない（書くと版を上げ忘れた変更が配られない。無ければコミット単位で更新される）。
 
