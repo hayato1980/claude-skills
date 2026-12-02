@@ -9,7 +9,8 @@
 #
 # #74: GitHub MCP が使えない環境では PR を `gh api repos/<o>/<r>/pulls`（POST）で作る。Bash の入力では、
 # コマンドの -f/-F/--field/--raw-field head=、--input ファイルの head、出力 JSON の head.ref の順で head を読む。
-# PR 作成以外の Bash は何も出さず黙って exit 0。
+# PR 作成以外の Bash は何も出さず黙って exit 0（Bash は全呼び出しで中継が走るので、本体は `pulls` を含まない入力を
+# jq を起動する前に捨てる）。heredoc で本文を渡す形は、コマンド中の "head": "..." から読む。
 #
 # 判定: prompt ではなく head ブランチで行う（#35）。払い出された子は必ず outcome_branch で
 # `claude/issue-<N>` に push するので、フロー語・接頭辞の有無・prompt の文面（create_session は `/` で
@@ -36,12 +37,18 @@ fi
 
 input="$(cat)"
 
+# Bash の入力は呼び出しのたびに来る。PR 作成（gh api …/pulls）でなければ、jq を起動せずに捨てる。
+case "$input" in
+  *'"tool_name":"Bash"'*) case "$input" in *pulls*) ;; *) exit 0 ;; esac ;;
+esac
+
 # jq 式: tool_response（オブジェクト・JSON 文字列・content ブロック列・MCP の content・Bash の stdout）から PR の head.ref を辿る。
 PR_HEAD_JQ='
+  def head_ref: if type == "object" then .ref? elif type == "string" then . else empty end;
   def pr_head:
     if type == "string" then (try (fromjson | pr_head) catch empty)
     elif type == "array" then (.[]? | (.text? // empty) | pr_head)
-    elif type == "object" then ((.head? | if type == "object" then .ref? elif type == "string" then . else empty end) // (.content? | pr_head) // (.stdout? | pr_head))
+    elif type == "object" then ((.head? | head_ref) // (.content? | pr_head) // (.stdout? | pr_head))
     else empty end;'
 
 tool="$(printf '%s' "$input" | jq -r '.tool_name? // empty' 2>/dev/null)"
@@ -50,12 +57,17 @@ if [ "$tool" = "Bash" ]; then
   # #74: GitHub MCP が使えない環境では PR を gh api で作る。`gh api repos/<o>/<r>/pulls` への POST だけを PR 作成とみなす。
   # PR 作成以外の Bash は判定対象外: 何も出さず黙って exit 0。
   command="$(printf '%s' "$input" | jq -r '.tool_input.command? // empty' 2>/dev/null)"
-  [[ "$command" =~ (^|[\;\&\|\(])[[:space:]]*gh[[:space:]]+api[[:space:]] ]] || exit 0
+  # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
+  [[ "$command" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || exit 0
   [[ "$command" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || exit 0
-  if [[ "$command" =~ (-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
+  # メソッド・フラグの判定は、heredoc の本文とフィールドの値（引用符の中）を除いた写しで行う。
+  # 値の中の「-X GET」「-f」に引っかからないようにするため。head の読み取りは元のコマンドから行う。
+  judge="${command%%<<*}"
+  judge="$(printf '%s' "$judge" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
+  if [[ "$judge" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
     [ "${BASH_REMATCH[2]^^}" = "POST" ] || exit 0
   else
-    [[ "$command" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
+    [[ "$judge" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
   fi
   if [[ "$command" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
     head="${BASH_REMATCH[2]}"
@@ -63,7 +75,9 @@ if [ "$tool" = "Bash" ]; then
     file="${BASH_REMATCH[1]}"
     dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
     [[ "$file" = /* ]] || file="${dir:-$PWD}/${file}"
-    head="$(jq -r '.head? | if type == "object" then .ref? elif type == "string" then . else empty end // empty' "$file" 2>/dev/null)"
+    head="$(jq -r "${PR_HEAD_JQ}"' (.head? | head_ref) // empty' "$file" 2>/dev/null)"
+  elif [[ "$command" =~ \"head\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+    head="${BASH_REMATCH[1]}"  # --input - <<EOF の本文
   fi
   if [ -z "$head" ]; then
     head="$(printf '%s' "$input" | jq -r "${PR_HEAD_JQ}"' ((.tool_response? // empty) | pr_head) // empty' 2>/dev/null)"

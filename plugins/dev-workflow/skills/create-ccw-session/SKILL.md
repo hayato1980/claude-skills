@@ -358,9 +358,14 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
    の 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じてからターンを終える。
 
 この手順への到達は、子が文書を読むことに任せない。プラグインの hook `pr-review-dispatch.sh`
-（`PostToolUse` / `mcp__github__create_pull_request`）が、**作成した PR の head ブランチが `claude/issue-<番号>`**
+（`PostToolUse` / `mcp__github__create_pull_request` と `Bash`）が、**作成した PR の head ブランチが `claude/issue-<番号>`**
 のときだけ、PR 作成直後にこの節の実行を `additionalContext` で差し込む（issue 番号は head から取る）。
 PR 作成直後はハーネスの「購読してターンを終える」が勝ち、文書だけではレビューが払い出されないまま止まっていた。
+GitHub MCP が使えない環境では PR を `gh api repos/<owner>/<repo>/pulls`（POST）で作るので、`Bash` の登録がこれを見分ける
+（head は `-f head=…` 系のフラグ・`--input` のファイルや heredoc の本文・出力 JSON の順に読む。PR 作成以外の Bash では何も出さない）。
+`Bash` の登録は、スナップショットが作り直されるまで効かないので、すでに効いている `tdd-seam-policy.sh` の本体も、
+PR を作るフロー（`tdd` / `diagnosing-bugs` / `research` / `prototype` / `wizard` / `domain-modeling`）が `claude/issue-<番号>` で
+発動されたときに、同じ払い出しを思い出させる（保険。`code-review` など PR を作らないフローには出さない）。
 
 **prompt では判定しない。** `create_session` は `/` で始まる prompt を拒むので、払い出した子の prompt は文章で
 始まり、先頭のスラッシュコマンドを見る判定は常に外れる。リポ固有スキル（接頭辞なし）も同じ理由で拾えなかった。
@@ -404,7 +409,8 @@ Skill ツールが途中でも呼ばれるため、直接作業の途中で `tdd
 
 この節への到達は、修正側が文書を読むことに任せない。プラグインの hook `tdd-seam-policy.sh`
 （`PostToolUse` / `Skill`）が、**Skill ツールで `mattpocock-skills:tdd` を呼び、現在のブランチが `claude/issue-<番号>`**
-のときだけ、この節と `standards.md` の絶対パスを `additionalContext` で差し込む。ブランチ名で絞るので、
+のときだけ、この節と `standards.md` の絶対パスを `additionalContext` で差し込む（同じ hook は、`tdd` 以外の PR を作るフローには
+[PR 作成後のレビュー払い出し](#pr-作成後の自動レビュー払い出し)の保険だけを差し込む）。ブランチ名で絞るので、
 直接作業の途中で `tdd` を使っても反応しない（上流のとおり、会話にいるオーナーと合意する）。
 
 ## なぜ親がフローを決めないか
