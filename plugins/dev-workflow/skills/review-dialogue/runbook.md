@@ -361,7 +361,7 @@ mcp__github__add_reply_to_pull_request_comment(owner, repo, pullNumber, commentI
    | 区分 | 見分け方 | やること |
    |---|---|---|
    | この PR が原因 | PR ブランチの手元で同じコマンドを流すと再現する | 根本原因を直す |
-   | base（main）が原因 | **先に `git fetch origin main` する**（手元の `origin/main` は古いことがある）。そのあと `origin/main` の手元でも同じ失敗が出る。差分が触っていないファイルで落ちている | fetch 後の main に修正が入っていれば `git merge origin/main` で取り込む。無ければこの PR を広げず、CI 赤のスレッド（無ければ PR 本体）に失敗箇所・main で再現する証拠（再現に使った main のコミット SHA を添える。古さを読み手が確かめられる）・提案パッチを書き、`ready-for-human` を付けて人へ渡す（回し直しても同じ赤になるだけなので、往復に戻さない） |
+   | base（main）が原因 | `git fetch origin main` した直後の `origin/main` の手元でも同じ失敗が出る（手元の `origin/main` は古いことがある）。差分が触っていないファイルで落ちている | fetch 後の `origin/main` に修正が入っていれば `git merge origin/main` で取り込む。無ければこの PR を広げず、CI 赤のスレッド（無ければ PR 本体）に失敗箇所・`origin/main` で再現する証拠（再現に使った `origin/main` のコミット SHA を添える。読み手が古さを確かめられるように）・提案パッチを書き、`ready-for-human` を付けて人へ渡す（回し直しても同じ赤になるだけなので、往復に戻さない） |
    | CI 基盤の問題 | ランナー起動前・checkout や依存導入の途中で落ちた、Actions の課金枠切れなど、テスト本体まで届いていない | コードは触らない。区分と根拠を書き、レビュー側に**1 回だけ**回し直してもらう |
 
    「flake」は原因ではない。テスト本体まで進んで落ちたなら、まずこの PR が原因として再現を試みる（`-n 0` や対象テスト単体でも流す）。
