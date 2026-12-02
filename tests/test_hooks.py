@@ -222,6 +222,18 @@ class TestPrReviewDispatchViaGhApi:
         proc = run_dispatch_bash(cmd)
         assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
 
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"stdout": json.dumps({"message": "Validation Failed", "errors": [], "status": "422"})},
+            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
+            {"stdout": json.dumps({"message": "Not Found", "status": "404"}), "stderr": "gh: Not Found (HTTP 404)"},
+        ],
+    )
+    def test_a_failed_pr_creation_gets_nothing_even_when_head_is_in_the_command(self, response: object) -> None:
+        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", tool_response=response)
+        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
+
     def test_a_pr_creation_without_readable_head_says_so_on_stderr(self) -> None:
         proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST --input -", tool_response={"stdout": "{}"})
         assert (proc.returncode, proc.stdout.strip()) == (0, "")

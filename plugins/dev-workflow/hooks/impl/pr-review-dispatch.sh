@@ -69,6 +69,13 @@ if [ "$tool" = "Bash" ]; then
   else
     [[ "$judge" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
   fi
+  # 作成に失敗した（GitHub のエラー応答）なら、PR は無いので何も出さない。
+  failed="$(printf '%s' "$input" | jq -r '
+    (.tool_response? // empty) as $r
+    | ((if ($r | type) == "object" then ($r.stderr? // "") else "" end) | tostring | test("HTTP [45][0-9]{2}"))
+      or (($r | if type == "object" then .stdout? else . end | if type == "string" then (try fromjson catch null) else . end)
+          | (type == "object" and has("message") and (has("number") | not)))' 2>/dev/null)"
+  [ "$failed" = "true" ] && exit 0
   if [[ "$command" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
     head="${BASH_REMATCH[2]}"
   elif [[ "$command" =~ --input[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]] && [ "${BASH_REMATCH[1]}" != "-" ]; then
