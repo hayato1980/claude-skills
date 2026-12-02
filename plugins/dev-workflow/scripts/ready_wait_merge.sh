@@ -29,6 +29,7 @@ readonly SCRIPT_DIR
 readonly JUDGE_SCRIPT="${SCRIPT_DIR}/judge_gate_checks.sh"
 readonly BLOCKING_JOBS_SCRIPT="${SCRIPT_DIR}/blocking_jobs.sh"
 readonly LOCAL_GATE_SCRIPT="${SCRIPT_DIR}/local_gate_commands.sh"
+readonly POST_MERGE_SCRIPT="${SCRIPT_DIR}/post_merge_commands.sh"
 
 if [ -n "${READY_MERGE_REPO_ROOT:-}" ]; then
   REPO_ROOT="$READY_MERGE_REPO_ROOT"
@@ -53,6 +54,11 @@ readonly TIMEOUT_SECONDS=$((40 * 60))
 # サーバへ向けて、ready 化・マージ・コメントが呼ばれたかを検査するための口。
 readonly GH_API="${READY_MERGE_GH_API:-https://api.github.com}"
 readonly GH_GRAPHQL_API="${GH_API}/graphql"
+
+# マージ後の確認が、マージのコミットを取りに行く git のリモートと、コマンド 1 つあたりの上限秒数。
+# READY_MERGE_GH_API と同じく、テストが手元の偽物へ向けるための口（未設定なら origin・10 分）。
+readonly POST_MERGE_REMOTE="${READY_MERGE_GIT_REMOTE:-origin}"
+readonly POST_MERGE_TIMEOUT_SECONDS="${READY_MERGE_POST_MERGE_TIMEOUT:-600}"
 
 readonly TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 if [ -z "$TOKEN" ]; then
@@ -166,6 +172,58 @@ run_local_gate() {
       fi
     done <<< "$local_gate_commands"
   fi
+}
+
+# マージ後の確認。マージに成功した後、マージでできた main のコミットで高速テストを 1 回流す。
+# マージはもう済んでいるので、赤でも終了コード・「マージしました」の行は変えず、別の文言を標準エラーに出すだけ。
+# 緑なら何も出さない（今の出力のまま）。見出しが無ければ何もしない。
+# 流せなかったとき（設定が読めない・SHA が無い・取得できない・タイムアウト）も「赤」とは別の文言で残す
+# （この赤は「どこにも記録されない」のが #73 の困りごとなので、確認できなかった事実も残す）。
+# 新しい worktree なので依存（venv・node_modules 等）は無い。要るコマンドは自分で用意する形に書く。
+# $1: マージでできたコミットの SHA（merge API の応答の sha。無ければ空）
+run_post_merge_checks() {
+  local merge_sha="$1" post_merge_commands worktree_dir post_command post_exit failed_command="" fetch_exit
+  # 読めない設定（見出しだけで箇条書きが空）は、マージ済みなので止めずに知らせる。
+  if ! post_merge_commands="$(bash "$POST_MERGE_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" 2>&1)"; then
+    echo "マージ後の確認の設定を読めませんでした（マージは完了済み）: ${post_merge_commands}" >&2
+    return 0
+  fi
+  [ -n "$post_merge_commands" ] || return 0
+  if [ -z "$merge_sha" ]; then
+    echo "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません。マージは完了済み）。" >&2
+    return 0
+  fi
+
+  worktree_dir="${tmp_dir}/post-merge-worktree"
+  set +e
+  timeout "$POST_MERGE_TIMEOUT_SECONDS" git -C "$REPO_ROOT" fetch --quiet "$POST_MERGE_REMOTE" "$merge_sha" >/dev/null 2>&1
+  fetch_exit=$?
+  set -e
+  if [ "$fetch_exit" -ne 0 ] || ! git -C "$REPO_ROOT" worktree add --quiet --detach "$worktree_dir" "$merge_sha" >/dev/null 2>&1; then
+    echo "マージ後の確認を実行できませんでした（マージのコミット ${merge_sha} を取得できません。マージは完了済み）。" >&2
+    return 0
+  fi
+  while IFS= read -r post_command; do
+    set +e
+    (CDPATH='' \command cd -- "$worktree_dir" && timeout "$POST_MERGE_TIMEOUT_SECONDS" bash -c "$post_command" < /dev/null > "${tmp_dir}/post-merge.log" 2>&1)
+    post_exit=$?
+    set -e
+    if [ "$post_exit" -ne 0 ]; then
+      failed_command="$post_command"
+      break
+    fi
+  done <<< "$post_merge_commands"
+  if [ "$post_exit" -eq 124 ] && [ -n "$failed_command" ]; then
+    echo "マージ後の確認を実行できませんでした（タイムアウト ${POST_MERGE_TIMEOUT_SECONDS} 秒。マージは完了済み）: ${failed_command}" >&2
+    echo "  マージのコミット: ${merge_sha}" >&2
+  elif [ -n "$failed_command" ]; then
+    echo "マージ後の確認が失敗しました（終了コード ${post_exit}）: ${failed_command}" >&2
+    echo "  マージのコミット: ${merge_sha}（PR #${PR_NUMBER} のマージは完了済み）" >&2
+    # 組み合わせの相手を探す手がかり: マージのコミットの親（直前にマージされたもの。squash なら subject に `(#NN)`）。
+    echo "  直前のコミット: $(git -C "$worktree_dir" log -1 --format=%s "${merge_sha}^" 2>/dev/null || true)" >&2
+    tail -n 40 "${tmp_dir}/post-merge.log" >&2
+  fi
+  git -C "$REPO_ROOT" worktree remove --force "$worktree_dir" >/dev/null 2>&1 || true
 }
 
 # ---- 引数の解釈 ----
@@ -382,6 +440,11 @@ done
 # sha を指定しないと「判定した SHA」と「実際にマージする SHA」がずれ、CI が一度も
 # 走っていない新しい head を素通りでマージしうる（本ゲートの目的そのものに関わる）。ずれていれば GitHub 側が 409 を返すので、それを検出する。
 merge_payload=$(jq -n --arg sha "$pr_head_sha" '{merge_method: "squash", sha: $sha}')
-_api_or_die PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "マージに失敗しました" "$merge_payload" >/dev/null
+merge_resp_body=$(_api_or_die PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "マージに失敗しました" "$merge_payload")
+# マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
+merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)
 
 echo "PR #${PR_NUMBER} をマージしました。"
+
+# ---- マージ後の確認（`--no-merge` はここへ来ない: green で上の break の前に exit 0 する） ----
+run_post_merge_checks "$merge_commit_sha"
