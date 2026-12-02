@@ -1,11 +1,15 @@
 #!/bin/bash
 #
-# PostToolUse hook (matcher: mcp__github__create_pull_request):
+# PostToolUse hook (matcher: mcp__github__create_pull_request と Bash):
 # 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビュー払い出しを思い出させる。
 #
 # 背景: 手順は create-ccw-session スキル本文にあるが、子はこのスキルを発動しない。PR 作成直後は
 # ハーネスの「subscribe してターンを終える」が勝ち、レビューが払い出されないまま止まっていた。
 # モデルが文書を読むかどうかに依存しないよう、PR 作成のタイミングで additionalContext を差し込む。
+#
+# #74: GitHub MCP が使えない環境では PR を `gh api repos/<o>/<r>/pulls`（POST）で作る。Bash の入力では、
+# コマンドの -f/-F/--field/--raw-field head=、--input ファイルの head、出力 JSON の head.ref の順で head を読む。
+# PR 作成以外の Bash は何も出さず黙って exit 0。
 #
 # 判定: prompt ではなく head ブランチで行う（#35）。払い出された子は必ず outcome_branch で
 # `claude/issue-<N>` に push するので、フロー語・接頭辞の有無・prompt の文面（create_session は `/` で
@@ -31,13 +35,43 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 input="$(cat)"
-head="$(printf '%s' "$input" | jq -r '
+
+# jq 式: tool_response（オブジェクト・JSON 文字列・content ブロック列・MCP の content・Bash の stdout）から PR の head.ref を辿る。
+PR_HEAD_JQ='
   def pr_head:
     if type == "string" then (try (fromjson | pr_head) catch empty)
     elif type == "array" then (.[]? | (.text? // empty) | pr_head)
-    elif type == "object" then ((.head? | if type == "object" then .ref? elif type == "string" then . else empty end) // (.content? | pr_head))
-    else empty end;
-  (.tool_input.head? // empty) // ((.tool_response? // empty) | pr_head) // empty' 2>/dev/null)"
+    elif type == "object" then ((.head? | if type == "object" then .ref? elif type == "string" then . else empty end) // (.content? | pr_head) // (.stdout? | pr_head))
+    else empty end;'
+
+tool="$(printf '%s' "$input" | jq -r '.tool_name? // empty' 2>/dev/null)"
+head=""
+if [ "$tool" = "Bash" ]; then
+  # #74: GitHub MCP が使えない環境では PR を gh api で作る。`gh api repos/<o>/<r>/pulls` への POST だけを PR 作成とみなす。
+  # PR 作成以外の Bash は判定対象外: 何も出さず黙って exit 0。
+  command="$(printf '%s' "$input" | jq -r '.tool_input.command? // empty' 2>/dev/null)"
+  [[ "$command" =~ (^|[\;\&\|\(])[[:space:]]*gh[[:space:]]+api[[:space:]] ]] || exit 0
+  [[ "$command" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || exit 0
+  if [[ "$command" =~ (-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
+    [ "${BASH_REMATCH[2]^^}" = "POST" ] || exit 0
+  else
+    [[ "$command" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
+  fi
+  if [[ "$command" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
+    head="${BASH_REMATCH[2]}"
+  elif [[ "$command" =~ --input[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]] && [ "${BASH_REMATCH[1]}" != "-" ]; then
+    file="${BASH_REMATCH[1]}"
+    dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
+    [[ "$file" = /* ]] || file="${dir:-$PWD}/${file}"
+    head="$(jq -r '.head? | if type == "object" then .ref? elif type == "string" then . else empty end // empty' "$file" 2>/dev/null)"
+  fi
+  if [ -z "$head" ]; then
+    head="$(printf '%s' "$input" | jq -r "${PR_HEAD_JQ}"' ((.tool_response? // empty) | pr_head) // empty' 2>/dev/null)"
+  fi
+else
+  head="$(printf '%s' "$input" | jq -r "${PR_HEAD_JQ}"'
+    (.tool_input.head? // empty) // ((.tool_response? // empty) | pr_head) // empty' 2>/dev/null)"
+fi
 if [ -z "$head" ]; then
   echo "pr-review-dispatch: PostToolUse の入力から head ブランチを読めませんでした。claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
   exit 0

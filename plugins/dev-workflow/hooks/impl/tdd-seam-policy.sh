@@ -9,7 +9,8 @@
 # 文書に書くだけでは届かない。tdd を発動した時点で additionalContext を差し込む。
 #
 # 判定:
-#   - `tool_input.skill` が `mattpocock-skills:tdd`（先頭の `/` は許す）のときだけ。
+#   - `tool_input.skill` が `mattpocock-skills:*`（先頭の `/` は許す）のときだけ。tdd にはシームの手順、
+#     どのフローにも PR 作成後のレビュー払い出し（#74 の保険）を差し込む。
 #   - 現在のブランチが `claude/issue-<N>`（対象ブランチ）のときだけ。prompt では判定しない（#35）。
 #     ブランチは入力の `cwd`（無ければ CLAUDE_PROJECT_DIR、さらに無ければ $PWD）で git に聞く。
 #     直接作業のセッションはブランチ名が乱数なので反応しない（上流どおりオーナーと合意する）。
@@ -28,7 +29,8 @@ fi
 input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
-[ "$skill" = "mattpocock-skills:tdd" ] || exit 0
+# 払い出された子が走らせるフロー（mattpocock-skills:*）だけが対象。dev-workflow:* の器・接頭辞なしは対象外。
+[[ "$skill" == mattpocock-skills:?* ]] || exit 0
 
 dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
 dir="${dir:-${CLAUDE_PROJECT_DIR:-$PWD}}"
@@ -41,10 +43,19 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 section="${root}/skills/create-ccw-session/SKILL.md"
 standards="${root}/skills/review-dialogue/standards.md"
 
+msg=""
+if [ "$skill" = "mattpocock-skills:tdd" ]; then
 msg="あなたは claude/issue-${issue} で mattpocock-skills:tdd を実行する、払い出された修正側である。会話にオーナーはいない。"
 msg+="上流 tdd の「シームを書き出してユーザーと合意する」は、この指示で置き換える（上流の本文がこの後に読まれても同じ）。"
 msg+="AskUserQuestion を出さない。返事を待たない。"
 msg+="最初のテストを書く前に ${section} の「払い出された tdd のシーム」を読み、その手順に従う。"
 msg+="Standards の基準文書 standards.md は ${standards} にある。"
+fi
+
+# 保険（#74）: hooks.json への新しい登録は効くまでに時間がかかるので、既存の登録のこの本体からも、
+# PR 作成後のレビュー払い出しを思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
+# 既存のレビューの確認（counterpart）があるので 2 本は立たない。
+msg+="${msg:+ }claude/issue-${issue} の PR（draft）を作ったら、subscribe してターンを終える前に、オーナーの指示を待たず、"
+msg+="create-ccw-session スキル（dev-workflow）の「PR 作成後の自動レビュー払い出し」を自分で実行する（対象 issue: #${issue}）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'
