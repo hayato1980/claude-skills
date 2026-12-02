@@ -89,7 +89,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 払い出す前の門のうち、**ラベル以外**（フロー語の実在・Skill ツールから呼べるか・同じ issue 同じフローの子が
 走っていないか・マージ済み PR を持つ open な issue = spec でないか）は、**スクリプト `gate` の 1 か所**が判定する。
-規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](../../../../docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
+規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
 オーナー指定の語も親の案も**同じ門を通す**。
 
 1. `list_sessions(mine=true, limit=100)` を引き、保存ファイルを作る（作法・終了コード 2 / 3 の扱いは
@@ -100,7 +100,9 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
    - 標準出力が `pass`（終了コード 0）→ 手順 5 へ進む。
    - `stop <コード> <理由>`（終了コード 4。複数行ありうる）→ **払い出さない。** 理由をそのままオーナーに返して終わる。
      指定語は聞き返して止め、親の案は別の語を選び直す。**近い語に勝手に読み替えない。**
-     `spec-issue` で止まったとき、オーナーが「このまま払い出す」と明示したときだけ `--allow-spec` を付けて流し直す。
+     `spec-issue` で止まったとき、オーナーが「このまま払い出す」と明示したときだけ `--allow-spec` を、
+     `duplicate-session` で止まったとき、オーナーが「そのまま進める」を選んだときだけ `--allow-duplicate` を付けて流し直す
+     （重複は、そのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞く）。
    - 終了コード 2 / 3 / 1、または中継が無い・失敗した → 払い出さずに人へ渡す（門を通れていない）。
 
 ## フロー案の出し方

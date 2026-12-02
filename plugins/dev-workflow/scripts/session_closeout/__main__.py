@@ -1,7 +1,7 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` で、セッションの関係を読む別の問い合わせになる → counterpart.py / events.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` で別の問い合わせになる → counterpart.py / events.py / gate.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
-終了コード: 0 = 判定を出した / 2 = ページが足りない（次の `after_id` を stderr に出す）/
+終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 2 = ページが足りない（次の `after_id` を stderr に出す）/
 3 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）/ 1 = 入力・通信の失敗。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     if args_in[:1] == ["gate"]:
         from .gate import run as run_gate
 
-        return run_gate(args_in[1:], fetch)
+        return run_gate(args_in[1:], (lambda _repo: fetch) if fetch else _github_from_env)
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
     ap.add_argument("pages", nargs="+", type=Path, help="list_sessions の結果ファイル（取得順）")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")

@@ -199,3 +199,18 @@ def test_candidate_row_without_session_context_asks_for_get_session(tmp_path: Pa
     rc, out, err = _gate(tmp_path, capsys, "tdd", [row])
     assert (rc, out) == (3, "")
     assert "session_A" in err
+
+
+class TestAllowDuplicate:
+    @pytest.fixture(autouse=True)
+    def _flow(self, tmp_path: Path) -> None:
+        _repo_skill(tmp_path, "tdd")
+
+    def test_owner_choosing_to_go_ahead_lets_a_duplicate_through(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], "--allow-duplicate")
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_it_does_not_lift_the_other_stops(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "no-such-flow", [_row("session_A", ["no-such-flow", "issue-72"])], "--allow-duplicate")
+        assert rc == EXIT_STOP
+        assert [line.split()[1] for line in out.strip().splitlines()] == ["flow-not-found"]
