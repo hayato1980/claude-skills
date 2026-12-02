@@ -141,6 +141,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .events import run as run_events
 
         return run_events(args_in[1:])
+    if args_in[:1] == ["gate"]:
+        from .gate import run as run_gate
+
+        return run_gate(args_in[1:], fetch)
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
     ap.add_argument("pages", nargs="+", type=Path, help="list_sessions の結果ファイル（取得順）")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
