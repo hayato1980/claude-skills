@@ -33,6 +33,7 @@ class FakeGitHub:
     draft: bool = True
     comment_status: int = 201
     conclusion: str = "success"
+    merge_sha: str = ""
     job_name: str = "gate"
     requests: list[tuple[str, str, str]] = field(default_factory=list)
     _check_runs_calls: int = 0
@@ -67,7 +68,7 @@ class FakeGitHub:
         if method == "POST" and path == f"/repos/acme/widgets/issues/{PR}/comments":
             return self.comment_status, {"id": 1}
         if method == "PUT" and path == f"/repos/acme/widgets/pulls/{PR}/merge":
-            return 200, {"merged": True}
+            return 200, {"merged": True, "sha": self.merge_sha}
         return 404, {"message": "unexpected"}
 
 
@@ -128,8 +129,8 @@ def set_gate_doc(repo: Path, body: str) -> None:
     git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "gate doc", "--allow-empty")
 
 
-def run_script(repo: Path, api: str, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api}
+def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False, env=env, cwd=repo)
 
 
@@ -374,3 +375,96 @@ class TestNoMerge:
 
         assert proc.returncode != 0
         assert (fake.ready_calls, fake.merge_calls) == (0, 0)
+
+
+
+POST_MERGE_DOC = "## CI で止めるジョブ\n\n- `gate`\n\n## マージ後に main で流すコマンド\n\n{commands}\n"
+MERGED_MARKER = "マージで入ったファイル"
+
+
+def publish_merge_commit(tmp_path: Path, repo: Path) -> tuple[str, dict[str, str]]:
+    """手元の repo とは別の「マージでできた main のコミット」を偽の origin に置き、その sha と git の読み替え env を返す。
+
+    origin の URL（https://github.com/acme/widgets.git）を手元の bare リポジトリへ向けるので、
+    スクリプトは本物と同じ `git fetch origin <sha>` でそのコミットを取れる。
+    """
+    origin = tmp_path / "origin.git"
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(repo), str(other))
+    (other / "marker.txt").write_text(MERGED_MARKER + "\n", encoding="utf-8")
+    git(other, "add", "-A")
+    git(other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "merge commit")
+    git(tmp_path, "init", "-q", "--bare", str(origin))
+    git(other, "push", "-q", str(origin), "HEAD:refs/heads/main")
+    env = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": f"url.{origin}.insteadOf",
+        "GIT_CONFIG_VALUE_0": "https://github.com/acme/widgets.git",
+    }
+    return git(other, "rev-parse", "HEAD"), env
+
+
+class TestPostMergeCommands:
+    """マージ成功の後、マージでできた main のコミットで高速テストを 1 回流す。赤でもマージの結果は変えない。"""
+
+    def test_repo_without_the_heading_runs_nothing_and_prints_as_before(
+        self, repo: Path, fake_github: tuple[FakeGitHub, str]
+    ) -> None:
+        fake, api = fake_github
+
+        proc = run_script(repo, api, str(PR))
+
+        assert proc.returncode == 0, proc.stderr
+        assert fake.merge_calls == 1
+        assert proc.stdout.rstrip().endswith(f"PR #{PR} をマージしました。")
+        assert "マージ後" not in proc.stdout + proc.stderr
+
+    def test_green_commands_run_on_the_merge_commit_in_written_order_and_output_is_unchanged(
+        self, repo: Path, fake_github: tuple[FakeGitHub, str], tmp_path: Path
+    ) -> None:
+        fake, api = fake_github
+        out = tmp_path / "ran.log"
+        set_gate_doc(repo, POST_MERGE_DOC.format(commands=f"- `cat marker.txt >> {out}`\n- `git rev-parse HEAD >> {out}`"))
+        sync_fake_head_to_local(repo, fake)
+        fake.merge_sha, env = publish_merge_commit(tmp_path, repo)
+
+        proc = run_script(repo, api, str(PR), extra_env=env)
+
+        assert proc.returncode == 0, proc.stderr
+        assert out.read_text().split() == [MERGED_MARKER, fake.merge_sha]
+        assert proc.stdout.rstrip().endswith(f"PR #{PR} をマージしました。")
+        assert "マージ後" not in proc.stdout + proc.stderr
+        assert git(repo, "status", "--porcelain") == ""
+
+    def test_red_reports_the_failed_command_and_merge_sha_but_keeps_the_merge_result(
+        self, repo: Path, fake_github: tuple[FakeGitHub, str], tmp_path: Path
+    ) -> None:
+        fake, api = fake_github
+        set_gate_doc(repo, POST_MERGE_DOC.format(commands="- `echo first >> ran.log`\n- `echo boom; exit 9`\n- `echo third >> ran.log`"))
+        sync_fake_head_to_local(repo, fake)
+        fake.merge_sha, env = publish_merge_commit(tmp_path, repo)
+
+        proc = run_script(repo, api, str(PR), extra_env=env)
+
+        assert proc.returncode == 0, proc.stderr
+        assert fake.merge_calls == 1
+        assert proc.stdout.rstrip().endswith(f"PR #{PR} をマージしました。")
+        assert "マージ後の確認が失敗しました" in proc.stderr
+        assert "exit 9" in proc.stderr and "9" in proc.stderr
+        assert fake.merge_sha in proc.stderr
+        assert "boom" in proc.stderr  # 落ちたコマンドの出力の末尾
+        assert not (repo / "ran.log").exists()
+
+    def test_no_merge_runs_nothing(self, repo: Path, fake_github: tuple[FakeGitHub, str], tmp_path: Path) -> None:
+        fake, api = fake_github
+        out = tmp_path / "ran.log"
+        set_gate_doc(repo, POST_MERGE_DOC.format(commands=f"- `echo ran >> {out}`"))
+        sync_fake_head_to_local(repo, fake)
+        fake.merge_sha, env = publish_merge_commit(tmp_path, repo)
+
+        proc = run_script(repo, api, "--no-merge", str(PR), extra_env=env)
+
+        assert proc.returncode == 0, proc.stderr
+        assert (fake.ready_calls, fake.merge_calls) == (1, 0)
+        assert not out.exists()
+        assert "マージ後" not in proc.stdout + proc.stderr
