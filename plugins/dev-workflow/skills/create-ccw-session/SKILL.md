@@ -52,9 +52,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
    - **引数にフロー語がある**: そのまま使う。親は妥当性を判断しない。
    - **issue 番号しか無い**: 親が[フロー案](#フロー案の出し方)を issue ごとに出す。**既定フローは設けない**
      （案はあくまで案で、手順 5 の承認を経てはじめてフロー語になる）。
-4. **フロー語の実在を確認する**（→ [フロー語の実在確認](#フロー語の実在確認)）。オーナー指定の語も親の案も
-   **同じ確認を通す**。見つからなければ、指定語は聞き返して止め、親の案は別の語を選び直す。
-   **推測で近い語に寄せない**（`review-dialoge` → `review-dialogue` の補正もしない）。
+4. **門のスクリプトを流す**（→ [フロー語の実在確認](#フロー語の実在確認)）。フロー語の実在・呼べるか・重複・spec を 1 回で判定する。
 5. **承認を取る**（→ [承認](#承認)）。平文の表を 1 つ出して一括で確認する。
 6. **`mcp__claude-code-remote__create_session` を issue 1 件につき 1 回**呼ぶ。引数は
    [下の表](#create_session-の引数)のとおり。
@@ -89,33 +87,23 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 ## フロー語の実在確認
 
-渡された語 `<flow>` について、次のどれかに `SKILL.md` があれば実在とみなす。
+払い出す前の門のうち、**ラベル以外**（フロー語の実在・Skill ツールから呼べるか・同じ issue 同じフローの子が
+走っていないか・マージ済み PR を持つ open な issue = spec でないか）は、**スクリプト `gate` の 1 か所**が判定する。
+規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
+オーナー指定の語も親の案も**同じ門を通す**。
 
-```bash
-ls .claude/skills/<flow>/SKILL.md 2>/dev/null
-find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" \( -path "*/skills/<flow>/SKILL.md" -o -path "*/skills/*/<flow>/SKILL.md" \) 2>/dev/null
-```
-
-プラグイン側はパスに**バージョンとカテゴリ（`engineering` / `productivity` 等）が入る**ので、`*` で受ける
-（版を固定で書くと更新で壊れる）。
-
-**`SKILL.md` があっても、frontmatter に `disable-model-invocation: true` がある語は払い出さない。** 子は
-prompt の指示どおり Skill ツールでその語を呼ぶが、Skill ツールは「disable-model-invocation のため使えない」と
-断り、子は最初のターンで止まってオーナーの手打ちを待つ（#54 を払い出した子が、この理由で止まった実例がある。#60）。
-見つけた `SKILL.md` ごとに frontmatter を読んで確かめる。
-
-```bash
-grep -l '^disable-model-invocation: true' <見つけた SKILL.md のパス>
-```
-
-ヒットしたら、**理由（Skill ツールから呼べない）を添えてオーナーに聞き返して止まる**。断られた語を、それが呼ぶ
-`grilling` や `domain-modeling` に、のように**近い語へ勝手に読み替えない**（上の「推測で近い語に寄せない」と
-同じ）。除外する語の一覧は持たない —— 一覧は手で増やす保守が要るので、この確認で一律に弾く。親のフロー案が
-ヒットしたときは、聞き返さず別の語を選び直す。
-
-確認するのは**文字列が実在するか**と**Skill ツールから呼べるか**で、そのフローが妥当かは見ない（妥当性はオーナーが
-指定したか、承認表で OK したことで担保される）。任意の語を通すと、解決しないスラッシュコマンドを受け取った子が
-1 セッション丸ごと無駄になる。
+1. `list_sessions(mine=true, limit=100)` を引き、保存ファイルを作る（作法・終了コード 2 / 3 の扱いは
+   [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 と同じ）。
+2. 流す: `scripts/ci/session_closeout.sh gate --issue <番号> --flow <フロー語> <保存ファイル>...`
+   （`--flow` はプラグイン名の接頭辞なしの語。`#<PR番号>` だけのレビュー払い出しには使わない）。
+3. 結果の扱い:
+   - 標準出力が `pass`（終了コード 0）→ 手順 5 へ進む。
+   - `stop <コード> <理由>`（終了コード 4。複数行ありうる）→ **払い出さない。** 理由をそのままオーナーに返して終わる。
+     指定語は聞き返して止め、親の案は別の語を選び直す。**近い語に勝手に読み替えない。**
+     `spec-issue` で止まったとき、オーナーが「このまま払い出す」と明示したときだけ `--allow-spec` を、
+     `duplicate-session` で止まったとき、オーナーが「そのまま進める」を選んだときだけ `--allow-duplicate` を付けて流し直す
+     （重複は、そのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞く）。
+   - 終了コード 2 / 3 / 1、または中継が無い・失敗した → 払い出さずに人へ渡す（門を通れていない）。
 
 ## フロー案の出し方
 

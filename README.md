@@ -53,7 +53,7 @@
 | `docs/agents/issue-tracker.md` | 全般 | 課題管理先（GitHub の owner/repo、使うツール）、tracker に書くコメントの署名・定型 |
 | `docs/agents/triage-labels.md` | `issue-inventory` | triage ラベルの対応表。棚卸しで除外するラベル・子セッションへ払い出せないラベル・評価の補正 |
 | `docs/agents/review-dialogue.md` | `review-dialogue` | `## オーナーマージの基準表`（基準・当たる・当たらない）／`## CI が走る条件`／`## push 前に流すコマンド` |
-| `docs/agents/pr-merge-gate.md` | `ready-merge`・`ready_wait_merge.sh` | `## CI で止めるジョブ`（`- \`ジョブ名\`` の箇条書き。**無い・空ならマージしない**）<br>任意: `## ready 前に実行するコマンド`（`- \`コマンド\`` の箇条書き。draft → ready 化の前に書いた順に実行し、失敗したら ready にしない。**見出しが無ければ何もしない・見出しがあって空ならエラー**） |
+| `docs/agents/pr-merge-gate.md` | `ready-merge`・`ready_wait_merge.sh` | `## CI で止めるジョブ`（`- \`ジョブ名\`` の箇条書き。**無い・空ならマージしない**）<br>任意: `## ready 前に実行するコマンド`（`- \`コマンド\`` の箇条書き。draft → ready 化の前に書いた順に実行し、失敗したら ready にしない。**見出しが無ければ何もしない・見出しがあって空ならエラー**）<br>任意: `## マージ後に main で流すコマンド`（同じ書き方。マージ成功の**後**に、マージでできた main のコミットを一時的に取り出して書いた順に実行する。赤でもマージの結果は変えず、落ちたコマンドとマージのコミット SHA を標準エラーに出す。`--no-merge` では流さない。見出しが無ければ何もしない） |
 | `docs/agents/ccw-dispatch.md` | `create-ccw-session` | `## 払い出しを止めるラベル`／`## タグの決め方`／`## モデル表に足す行`／`## source_url` |
 | `docs/agents/dev-workflow.md` | `deny-mattpocock-implement` hook | `## /implement` の下に `止める: はい`（または `いいえ`）。無ければ止めない |
 | `docs/agents/plugin-update.md` | `update-plugins` hook | `## 更新するプラグイン` の下に `- \`プラグイン名@マーケットプレイス名\`` の箇条書き。**`dev-workflow@hayato` 自身は常に更新し、書いた一覧はそこに足される**（他のプラグインを更新したいときだけ書く。無ければ自身だけ） |
@@ -61,7 +61,7 @@
 **表の「任意」の 2 種類（`plugins/dev-workflow/agent-headings.json` のキー）**: 見出しチェックは、表の見出しをすべて「あること」として求める。例外は 2 つで、混同しないこと。
 
 - `optional: true`（ファイル単位）: **ファイル自体が無くてよい**。ファイルがあるなら、その `headings` はすべて要る。
-- `optional_headings`（見出し単位）: **ファイルはあるが、その見出しは無くてよい**。後から足した見出しで、まだ書いていない利用側リポの CI を落とさないため。無ければスキルは何もしない（例: `pr-merge-gate.md` の `## ready 前に実行するコマンド`）。
+- `optional_headings`（見出し単位）: **ファイルはあるが、その見出しは無くてよい**。後から足した見出しで、まだ書いていない利用側リポの CI を落とさないため。無ければスキルは何もしない（例: `pr-merge-gate.md` の `## ready 前に実行するコマンド`・`## マージ後に main で流すコマンド`）。
 
 ### 各リポの CI から呼ぶもの
 
@@ -78,7 +78,7 @@
 
 ### CI のトリガー（draft の PR では回さない）
 
-共有スキル（`ready_wait_merge.sh`・`review-dialogue`）は、利用側の CI が次の形だと前提にしている（→ [0010](./docs/decisions/0010-consumer-ci-does-not-run-on-draft-prs.md)）。`check-agent-headings` が `.github/workflows/` の `pull_request` / `pull_request_target` で起動するワークフローを調べ、外れていれば落とす。
+共有スキル（`ready_wait_merge.sh`・`review-dialogue`）は、利用側の CI が次の形だと前提にしている（→ [0011](./docs/decisions/0011-consumer-ci-does-not-run-on-draft-prs.md)）。`check-agent-headings` が `.github/workflows/` の `pull_request` / `pull_request_target` で起動するワークフローを調べ、外れていれば落とす。
 
 - `types` を明示し、`ready_for_review` を入れ、`synchronize` を入れない（例 `types: [opened, ready_for_review]`。省略すると既定で `synchronize` が入る）。
 - 各ジョブの `if` で draft を除く（例 `if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}`）。除いたジョブに `needs` でぶら下がるジョブは、`always()` / `cancelled()` を使わなければ要らない。
@@ -90,8 +90,8 @@
 プラグイン本体の場所を `~/.claude/plugins/installed_plugins.json` から探して呼ぶだけで、ロジックは持たない。
 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残している。
 `session-closeout` も同じ形で、[`templates/session_closeout.sh`](./plugins/dev-workflow/templates/session_closeout.sh) を `scripts/ci/session_closeout.sh` に置き、許可ルール `Bash(scripts/ci/session_closeout.sh*)` を足す。対象リポは `git remote origin` から読む（設定ファイルは要らない）。
-**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
-`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、無ければ締めの判定）。
+**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、払い出す前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
+`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = 払い出す前の門で、通れば終了コード 0、止まれば 4、無ければ締めの判定）。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。
 
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。
