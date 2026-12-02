@@ -48,7 +48,7 @@
 
 **判定はスクリプトが持つ。** 候補の絞り込み・自分の除外・向き・曖昧なときの拒否は `scripts/ci/session_closeout.sh counterpart` の 1 か所だけにあり（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）、この文書にも他のスキルにも写さない。MCP を呼んで結果ファイルを渡す手順だけが prose に残る。
 
-1. 一覧を取る。結果は大きく、ツールが**ファイルに保存する**ので、保存されたパスをそのまま使う（`limit` は API の上限 100）。
+1. 一覧を取る。結果は大きく、ツールが**ファイルに保存する**ので、保存されたパスをそのまま使う（`limit` は API の上限 100）。`list_sessions` の結果がファイルに保存されず、画面にそのまま返ってきたときは、その JSON（`{"ccr":{"data":[…],…}}`）をそのままファイルに書いて渡してよい（`get_session` と同じ扱い）。相手をスクリプトを通さず自分で決めない。
 
    ```
    mcp__claude-code-remote__list_sessions(mine=true, limit=100)
