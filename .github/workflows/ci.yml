@@ -1,9 +1,13 @@
 name: ci
 
+# draft の PR では回さない（docs/agents/review-dialogue.md「CI が走る条件」）。
+#   - ready_for_review: draft → ready の遷移で走る。ready_wait_merge.sh はこの run を待つ。
+#   - opened + 下の draft 判定: 最初から ready で開かれた PR は ready_for_review が発火しないので拾う。
+#   - synchronize は持たない。直したら「draft に戻す → 再度 ready」で回し直す。
+# 利用側リポにも同じ形を求める（check-agent-headings の check_draft_ci.py）。
 on:
   pull_request:
-    # ready_for_review: ready_wait_merge.sh は draft → ready の後に走る run を待つ（docs/agents/review-dialogue.md「CI が走る条件」）
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, ready_for_review]
   push:
     branches: [main]
 
@@ -12,6 +16,7 @@ permissions:
 
 jobs:
   test:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,5 +43,7 @@ jobs:
           fi
       - name: Agent headings agree (list, README, skills)
         run: python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
+      - name: CI does not run on draft PRs (same check the consumers run)
+        run: python .github/actions/check-agent-headings/check_draft_ci.py --root .
       - name: Validate plugin
         run: npx --yes @anthropic-ai/claude-code plugin validate .

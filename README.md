@@ -67,7 +67,7 @@
 
 | 何を | どう呼ぶか |
 |---|---|
-| `docs/agents/*.md` の見出しチェック | 既存のジョブの 1 ステップとして `uses: hayato1980/claude-skills/.github/actions/check-agent-headings@main`（先に checkout しておく。ジョブを増やさないので分単位の切り上げが増えない）。使っていないスキルのファイルは `with: ignore: docs/agents/xxx.md` で外す |
+| `docs/agents/*.md` の見出しチェック・draft で CI を回さない構成のチェック | 既存のジョブの 1 ステップとして `uses: hayato1980/claude-skills/.github/actions/check-agent-headings@main`（先に checkout しておく。ジョブを増やさないので分単位の切り上げが増えない）。使っていないスキルのファイルは `with: ignore: docs/agents/xxx.md` で外す。draft の検査（下の「CI のトリガー」）から外すワークフローは `with: draft-ci-ignore: .github/workflows/xxx.yml` |
 | 赤い PR を draft に戻して表でコメント | ジョブごと `uses: hayato1980/claude-skills/.github/workflows/return-to-draft.yml@main`。`with:` に `job-name` / `job-result` / `checks`（`名前=結果` を 1 行 1 件）、`secrets:` に `draft_token`（PR を draft 化できる PAT / App のトークン）だけを名指しで渡す。呼び出し側のジョブに `permissions: pull-requests: write` が要る。トークン未登録なら戻す操作はせず、コメントで「戻せていない」と伝えてジョブを赤にする |
 
 **`return-to-draft.yml` は `@main` で参照すること**（sha やタグで固定しない）。中で呼ぶ composite action も `@main` なので、workflow だけを古い ref に固定すると、main での action の入力・本文の変更で壊れる、または挙動が黙って変わる。
@@ -75,6 +75,14 @@
 見出しの照合は**行の完全一致**（行末の空白・CR は不一致）。スキル側が行の完全一致で読むのと同じ規則にしてある。
 
 必須の見出しの一覧は [`plugins/dev-workflow/agent-headings.json`](./plugins/dev-workflow/agent-headings.json) の 1 か所だけ。スキルを足したり見出しを変えたりしたら一覧も直す（`scripts/ci/check_heading_references.py` が、CI のステップで一覧・この README の表・スキル本文の食い違いを落とす）。
+
+### CI のトリガー（draft の PR では回さない）
+
+共有スキル（`ready_wait_merge.sh`・`review-dialogue`）は、利用側の CI が次の形だと前提にしている（→ [0010](./docs/decisions/0010-consumer-ci-does-not-run-on-draft-prs.md)）。`check-agent-headings` が `.github/workflows/` の `pull_request` / `pull_request_target` で起動するワークフローを調べ、外れていれば落とす。
+
+- `types` を明示し、`ready_for_review` を入れ、`synchronize` を入れない（例 `types: [opened, ready_for_review]`。省略すると既定で `synchronize` が入る）。
+- 各ジョブの `if` で draft を除く（例 `if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}`）。除いたジョブに `needs` でぶら下がるジョブは、`always()` / `cancelled()` を使わなければ要らない。
+- 赤くなった PR は `return-to-draft.yml` で draft に戻す（ready 後の push では回し直されないので、draft → ready で回し直す）。
 
 ### 各リポに置く中継スクリプト
 

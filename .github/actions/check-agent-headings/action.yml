@@ -1,11 +1,14 @@
 name: check-agent-headings
-description: 共有スキルが読む docs/agents/*.md の見出しが、呼び出し側のリポにあるかを確かめる（呼び出し側で checkout 済みであること）
+description: 共有スキルが読む docs/agents/*.md の見出しが呼び出し側のリポにあるか、呼び出し側の CI が draft の PR で回らない構成かを確かめる（呼び出し側で checkout 済みであること）
 inputs:
   root:
     description: 呼び出し側リポの作業ディレクトリ
     default: "."
   ignore:
     description: 検査から外す docs/agents/ 配下のファイル（空白区切り。そのスキルを使っていないリポ用）
+    default: ""
+  draft-ci-ignore:
+    description: draft の PR で CI を回さない検査から外すワークフロー（.github/workflows/xxx.yml の形で空白区切り。意図して draft でも回すもの用）
     default: ""
 runs:
   using: composite
@@ -21,3 +24,19 @@ runs:
         python3 "$ACTION_PATH/check_agent_headings.py" \
           --spec "$ACTION_PATH/../../../plugins/dev-workflow/agent-headings.json" \
           --root "$ROOT" --ignore-list "$IGNORE"
+
+    # 見出しが欠けていても、こちらの結果も出す（直す側が 1 周で両方わかるように）。
+    - name: Check that CI does not run on draft PRs
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ROOT: ${{ inputs.root }}
+        IGNORE: ${{ inputs.draft-ci-ignore }}
+      run: |
+        # 呼び出し側が setup-python した python3 には PyYAML が無いことがある。無ければ一時領域にだけ入れる。
+        if ! python3 -c 'import yaml' 2>/dev/null; then
+          python3 -m pip install --quiet --disable-pip-version-check --target "$RUNNER_TEMP/check-draft-ci-deps" pyyaml
+          export PYTHONPATH="$RUNNER_TEMP/check-draft-ci-deps${PYTHONPATH:+:$PYTHONPATH}"
+        fi
+        python3 "$ACTION_PATH/check_draft_ci.py" --root "$ROOT" --ignore-list "$IGNORE"
