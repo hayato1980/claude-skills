@@ -1,0 +1,216 @@
+"""`session_closeout gate`: 払い出す前の門。止まる条件と通る条件を、実行して出力・終了コードで固定する。
+
+GitHub の取得だけ偽物を注入する。フロー語の SKILL.md はファイルシステム上に実物を置いて探させる。
+"""
+
+from __future__ import annotations
+
+import sys
+
+from conftest import SCRIPTS
+
+sys.path.insert(0, str(SCRIPTS))
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from session_closeout.__main__ import main
+from session_closeout.judge import IssueState, PullRequest
+
+REPO = "acme/widgets"
+REPO_URL = "https://github.com/acme/widgets"
+EXIT_STOP = 4
+
+
+@pytest.fixture(autouse=True)
+def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 自分の session id・対象リポの根・プラグインのキャッシュの場所を、テストごとに隔離する。
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_me")
+    monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(tmp_path / "repo"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+
+
+def _skill(root: Path, relative: str, frontmatter: str = "name: x\ndescription: y") -> None:
+    path = root / relative / "SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter}\n---\n\n本文\n", encoding="utf-8")
+
+
+def _repo_skill(tmp_path: Path, flow: str, frontmatter: str = "name: x\ndescription: y") -> None:
+    _skill(tmp_path / "repo", f".claude/skills/{flow}", frontmatter)
+
+
+def _page(tmp_path: Path, rows: list[dict[str, Any]]) -> Path:
+    p = tmp_path / "page.json"
+    p.write_text(json.dumps({"ccr": {"data": rows, "has_more": False, "last_id": "x"}}), encoding="utf-8")
+    return p
+
+
+def _row(sid: str, tags: list[str], *, archived: bool = False) -> dict[str, Any]:
+    return {"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
+            "status_bucket": "SESSION_STATUS_BUCKET_WORKING", "tags": tags, "title": sid,
+            "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}}
+
+
+def _open_issue(issue: int) -> IssueState:
+    return IssueState(state="open", prs=[])
+
+
+def _gate(tmp_path: Path, capsys: pytest.CaptureFixture[str], flow: str, rows: list[dict[str, Any]] | None = None,
+          *extra: str, fetch: Any = _open_issue) -> tuple[int, str, str]:
+    page = _page(tmp_path, rows or [])
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, str(page)], fetch=fetch)
+    cap = capsys.readouterr()
+    return rc, cap.out, cap.err
+
+
+def test_existing_flow_with_nothing_running_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd")
+    rc, out, _ = _gate(tmp_path, capsys, "tdd")
+    assert (rc, out.strip()) == (0, "pass")
+
+
+def test_unknown_flow_stops_and_does_not_guess_a_near_word(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "review-dialogue")
+    rc, out, _ = _gate(tmp_path, capsys, "review-dialoge")
+    assert rc == EXIT_STOP
+    assert out.strip().startswith("stop flow-not-found ")
+
+
+def test_flow_installed_as_a_plugin_is_found_under_any_version_and_category(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _skill(tmp_path / "config", "plugins/cache/vendor/plug/1.2.3/skills/engineering/tdd")
+    rc, out, _ = _gate(tmp_path, capsys, "tdd")
+    assert (rc, out.strip()) == (0, "pass")
+
+
+def test_flow_that_cannot_be_called_from_the_skill_tool_stops(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "grill-with-docs", "name: g\ndescription: y\ndisable-model-invocation: true")
+    rc, out, _ = _gate(tmp_path, capsys, "grill-with-docs")
+    assert rc == EXIT_STOP
+    assert out.strip().startswith("stop flow-not-invocable ")
+
+
+def test_disable_model_invocation_false_still_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd", "name: t\ndisable-model-invocation: false")
+    rc, out, _ = _gate(tmp_path, capsys, "tdd")
+    assert (rc, out.strip()) == (0, "pass")
+
+
+def test_the_words_in_the_body_do_not_count_as_the_setting(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "repo" / ".claude" / "skills" / "tdd" / "SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: t\n---\n\ndisable-model-invocation: true の語は払い出さない\n", encoding="utf-8")
+    rc, out, _ = _gate(tmp_path, capsys, "tdd")
+    assert (rc, out.strip()) == (0, "pass")
+
+
+class TestDuplicateSession:
+    @pytest.fixture(autouse=True)
+    def _flow(self, tmp_path: Path) -> None:
+        _repo_skill(tmp_path, "tdd")
+        _repo_skill(tmp_path, "review-dialogue")
+
+    def test_same_issue_and_same_flow_still_running_stops_and_names_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72", "decisions"])])
+        assert rc == EXIT_STOP
+        assert out.strip().startswith("stop duplicate-session ")
+        assert "session_A" in out
+
+    def test_other_flow_on_the_same_issue_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_R", ["review-dialogue", "issue-72"])])
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_archived_session_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"], archived=True)])
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_same_flow_on_another_issue_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-73"])])
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_the_calling_session_itself_is_not_a_duplicate(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_me", ["tdd", "issue-72"])])
+        assert (rc, out.strip()) == (0, "pass")
+
+
+class TestSpecIssue:
+    @pytest.fixture(autouse=True)
+    def _flow(self, tmp_path: Path) -> None:
+        _repo_skill(tmp_path, "tdd")
+        _repo_skill(tmp_path, "review-dialogue")
+
+    @staticmethod
+    def _merged_but_open(issue: int) -> IssueState:
+        return IssueState(state="open", prs=[PullRequest(number=90, state="closed", merged=True, draft=False)])
+
+    def test_open_issue_with_a_merged_pr_is_a_spec_and_stops_with_the_to_tickets_hint(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=self._merged_but_open)
+        assert rc == EXIT_STOP
+        assert out.strip().startswith("stop spec-issue ")
+        assert "/to-tickets" in out
+
+    def test_owner_saying_go_ahead_lets_it_through(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", None, "--allow-spec", fetch=self._merged_but_open)
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_open_issue_whose_pr_is_not_merged_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        def draft_only(issue: int) -> IssueState:
+            return IssueState(state="open", prs=[PullRequest(number=90, state="open", merged=False, draft=True)])
+
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=draft_only)
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_closed_issue_with_a_merged_pr_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        def done(issue: int) -> IssueState:
+            return IssueState(state="closed", prs=[PullRequest(number=90, state="closed", merged=True, draft=False)])
+
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=done)
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_review_of_a_follow_up_pr_is_not_blocked_by_an_earlier_merged_pr(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "review-dialogue", fetch=self._merged_but_open)
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_every_reason_is_reported_when_several_stop_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], fetch=self._merged_but_open)
+        assert rc == EXIT_STOP
+        assert [line.split()[1] for line in out.strip().splitlines()] == ["duplicate-session", "spec-issue"]
+
+    def test_github_failure_is_an_input_failure_not_a_pass(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        def broken(issue: int) -> IssueState:
+            raise KeyError("state")
+
+        rc, out, err = _gate(tmp_path, capsys, "tdd", fetch=broken)
+        assert (rc, out) == (1, "")
+        assert "#72 の issue / PR を取れない" in err
+
+
+def test_candidate_row_without_session_context_asks_for_get_session(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd")
+    row = _row("session_A", ["tdd", "issue-72"])
+    del row["session_context"]
+    rc, out, err = _gate(tmp_path, capsys, "tdd", [row])
+    assert (rc, out) == (3, "")
+    assert "session_A" in err
+
+
+class TestAllowDuplicate:
+    @pytest.fixture(autouse=True)
+    def _flow(self, tmp_path: Path) -> None:
+        _repo_skill(tmp_path, "tdd")
+
+    def test_owner_choosing_to_go_ahead_lets_a_duplicate_through(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], "--allow-duplicate")
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_it_does_not_lift_the_other_stops(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "no-such-flow", [_row("session_A", ["no-such-flow", "issue-72"])], "--allow-duplicate")
+        assert rc == EXIT_STOP
+        assert [line.split()[1] for line in out.strip().splitlines()] == ["flow-not-found"]
