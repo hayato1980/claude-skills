@@ -21,6 +21,13 @@ DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
 DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
 
 
+def run_hook(hook: Path, payload: dict[str, object], *, env_path: str | None = None,
+             stdin_override: str | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, **({"PATH": env_path} if env_path is not None else {})}
+    return subprocess.run(["bash", str(hook)], input=stdin_override if stdin_override is not None else json.dumps(payload),
+                          capture_output=True, text=True, check=False, env=env)
+
+
 def run_dispatch(head: str | None, *, env_path: str | None = None, stdin_override: str | None = None,
                  tool_response: object | None = None) -> subprocess.CompletedProcess[str]:
     tool_input: dict[str, object] = {"owner": "o", "repo": "r", "title": "t", "base": "main"}
@@ -30,9 +37,7 @@ def run_dispatch(head: str | None, *, env_path: str | None = None, stdin_overrid
                                   "tool_input": tool_input}
     if tool_response is not None:
         payload["tool_response"] = tool_response
-    env = {**os.environ, **({"PATH": env_path} if env_path is not None else {})}
-    return subprocess.run(["bash", str(DISPATCH_HOOK)], input=stdin_override if stdin_override is not None else json.dumps(payload),
-                          capture_output=True, text=True, check=False, env=env)
+    return run_hook(DISPATCH_HOOK, payload, env_path=env_path, stdin_override=stdin_override)
 
 
 class TestPrReviewDispatch:
@@ -135,6 +140,106 @@ class TestPrReviewDispatch:
         assert proc.stdout.strip() == ""
 
 
+def run_dispatch_bash(command: str, *, tool_response: object | None = None,
+                      cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                  "tool_input": {"command": command}}
+    if tool_response is not None:
+        payload["tool_response"] = tool_response
+    if cwd is not None:
+        payload["cwd"] = str(cwd)
+    return run_hook(DISPATCH_HOOK, payload)
+
+
+def dispatch_context(proc: subprocess.CompletedProcess[str]) -> str:
+    assert proc.returncode == 0
+    return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+class TestPrReviewDispatchViaGhApi:
+    """#74: GitHub MCP が使えない環境では PR を gh api で作る。Bash の PostToolUse でも同じ差し込みを出す。"""
+
+    def test_gh_api_post_with_head_field_gets_the_dispatch_reminder(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f title=t -f head=claude/issue-74 -f base=main"
+        ctx = dispatch_context(run_dispatch_bash(cmd))
+        assert "PR 作成後の自動レビュー払い出し" in ctx
+        assert "#74" in ctx and "claude/issue-74" in ctx
+
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "gh api repos/o/r/pulls -F head=claude/issue-74 -f title=t",
+            "gh api repos/o/r/pulls --field head=claude/issue-74",
+            "gh api repos/o/r/pulls --raw-field head=claude/issue-74",
+            "gh api repos/o/r/pulls --method POST -f head=claude/issue-74",
+            "gh api -X POST repos/o/r/pulls -f 'head=claude/issue-74'",
+            'gh api repos/o/r/pulls -f head="claude/issue-74" -f base=main',
+            "gh api repos/o/r/pulls -f head=hayato1980:claude/issue-74",
+            "cd /x && gh api repos/o/r/pulls -f head=claude/issue-74 --jq .html_url",
+            "GH_TOKEN=x gh api repos/o/r/pulls -f head=claude/issue-74",
+            "GH_TOKEN=x FOO=\"a\" gh api repos/o/r/pulls -f head=claude/issue-74",
+            'gh api repos/o/r/pulls -f head=claude/issue-74 -f body="use -X GET"',
+            "gh api repos/o/r/pulls -f body='see -X GET' -f head=claude/issue-74",
+        ],
+    )
+    def test_gh_api_spellings_are_read(self, cmd: str) -> None:
+        assert "claude/issue-74" in dispatch_context(run_dispatch_bash(cmd))
+
+    def test_head_is_read_from_input_file(self, tmp_path: Path) -> None:
+        (tmp_path / "pr.json").write_text(json.dumps({"title": "t", "head": "claude/issue-75", "base": "main"}))
+        proc = run_dispatch_bash("gh api repos/o/r/pulls --input pr.json", cwd=tmp_path)
+        assert "claude/issue-75" in dispatch_context(proc)
+
+    def test_head_is_read_from_the_created_pr_output(self) -> None:
+        # head をコマンドから読めなくても（heredoc・変数展開など）、出力の PR の head.ref で拾う。
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST --input - <<< \"$BODY\"",
+                                 tool_response={"stdout": pr, "stderr": ""})
+        assert "claude/issue-76" in dispatch_context(proc)
+
+    def test_head_is_read_from_a_heredoc_body_even_when_output_is_filtered(self) -> None:
+        cmd = ('gh api -X POST repos/o/r/pulls --input - --jq .html_url <<EOF\n'
+               '{"title":"t","head":"claude/issue-74","base":"main","body":"use -X GET"}\nEOF')
+        proc = run_dispatch_bash(cmd, tool_response={"stdout": "https://github.com/o/r/pull/9"})
+        assert "claude/issue-74" in dispatch_context(proc)
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "ls -la",
+            "git push -u origin claude/issue-74",
+            "gh api repos/o/r/pulls/5",
+            "gh api repos/o/r/pulls -X GET -f head=claude/issue-74",
+            "gh api repos/o/r/pulls/5/comments -f body=x -f head=claude/issue-74",
+            "gh api repos/o/r/issues -f head=claude/issue-74",
+            "echo gh api repos/o/r/pulls -f head=claude/issue-74",
+            "gh api repos/o/r/pulls -f head=claude/happy-fox-1a2b3c",
+            "gh api repos/o/r/pulls -f head=claude/issue-74-retry",
+        ],
+    )
+    def test_everything_else_gets_nothing_and_stays_quiet(self, cmd: str) -> None:
+        proc = run_dispatch_bash(cmd)
+        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"stdout": json.dumps({"message": "Validation Failed", "errors": [], "status": "422"})},
+            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
+            {"stdout": json.dumps({"message": "Not Found", "status": "404"}), "stderr": "gh: Not Found (HTTP 404)"},
+        ],
+    )
+    def test_a_failed_pr_creation_gets_nothing_even_when_head_is_in_the_command(self, response: object) -> None:
+        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", tool_response=response)
+        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
+
+    def test_a_pr_creation_without_readable_head_says_so_on_stderr(self) -> None:
+        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST --input -", tool_response={"stdout": "{}"})
+        assert (proc.returncode, proc.stdout.strip()) == (0, "")
+        assert "head" in proc.stderr
+
+
 def write_dev_workflow(project: Path, body: str | None) -> None:
     (project / "docs" / "agents").mkdir(parents=True, exist_ok=True)
     if body is not None:
@@ -189,6 +294,7 @@ class TestHooksJson:
         assert submit == "${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh"
         assert post == {
             "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
+            "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
         }
 
@@ -247,7 +353,7 @@ class TestTddSeamPolicy:
         proc = run_seam("/mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-3"))
         assert "claude/issue-3" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
-    @pytest.mark.parametrize("skill", ["mattpocock-skills:diagnosing-bugs", "tdd", "other:tdd", None])
+    @pytest.mark.parametrize("skill", ["tdd", "other:tdd", None])
     def test_other_skills_get_nothing(self, tmp_path: Path, skill: str | None) -> None:
         proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-3"))
         assert proc.returncode == 0 and proc.stdout == ""
@@ -282,3 +388,32 @@ class TestTddSeamPolicy:
         proc = run_seam("mattpocock-skills:tdd", cwd=tmp_path, env_extra={"PATH": str(bindir)})
         assert proc.returncode == 1
         assert "jq" in proc.stderr
+
+
+class TestTddSeamPolicyReviewDispatchReminder:
+    """#74 の保険: hooks.json の新しい登録が効く前でも、既存の Skill 登録の本体から払い出しを思い出させる。"""
+
+    @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs", "mattpocock-skills:prototype"])
+    def test_flows_on_an_issue_branch_are_reminded_of_the_review_dispatch(self, tmp_path: Path, skill: str) -> None:
+        proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "PR 作成後の自動レビュー払い出し" in ctx
+        assert "claude/issue-74" in ctx
+
+    @pytest.mark.parametrize(
+        "skill",
+        ["dev-workflow:review-dialogue", "dev-workflow:issue-inventory", "mattpocock-skills:code-review",
+         "mattpocock-skills:grilling", "mattpocock-skills:pr"],
+    )
+    def test_flows_that_do_not_create_a_pr_get_nothing(self, tmp_path: Path, skill: str | None) -> None:
+        proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        assert proc.returncode == 0 and proc.stdout == ""
+
+    def test_other_flows_on_a_direct_branch_get_nothing(self, tmp_path: Path) -> None:
+        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/brave-otter-x1y2z3"))
+        assert proc.returncode == 0 and proc.stdout == ""
+
+    def test_tdd_keeps_the_seam_policy_and_also_gets_the_reminder(self, tmp_path: Path) -> None:
+        proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "払い出された tdd のシーム" in ctx and "PR 作成後の自動レビュー払い出し" in ctx
