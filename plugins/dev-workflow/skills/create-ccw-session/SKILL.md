@@ -338,7 +338,7 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
 するので必ず該当する）は、`claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を
 待たずに**自分自身で** review-dialogue セッションを払い出す。
 
-1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、保存ファイルを
+1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、保存ファイル（保存されず画面に返ったときは、その JSON をファイルに書いて渡す → runbook 手順 1）を
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 の**呼び方と終了コードの扱い**（2 = 次のページ、
    3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `issue_read` から。打ち切りの根拠になる）。
    判定の規則（候補・自分の除外・revision）はスクリプトの 1 か所だけにあり、ここには写さない。
