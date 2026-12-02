@@ -8,5 +8,6 @@
 
 ## 限界
 
-- ジョブの `if` の判定は文字列で見る（`!github.event.pull_request.draft` などの書き方を含むか）。式を評価してはいない。
-- `needs` でガード済みのジョブにぶら下がるジョブは、`always()` / `cancelled()` を使っていなければ draft で飛ぶものとみなす。
+- **ジョブの `if` は、GitHub の式の小さな評価器で「draft の PR のとき」の値を出して判定する。** 分かっている値は `github.event_name` と `github.event.pull_request.draft`（= true）だけで、ほかの文脈（`github.ref`・`inputs`・`needs.*.outputs` など）は不明として扱う。**偽と決まらない式は落とす**（不明を通すと黙って draft で走る）。そのため、draft では実際に走らない式でも、ほかの文脈に頼っているだけで落ちることがある。直し方は、README の例の形（`github.event_name != 'pull_request' || !github.event.pull_request.draft`）を `&&` でつなぐこと。
+- 依存先が draft で飛ぶジョブでは、`success()` / `failure()` を偽、`always()` を真として評価する（依存先が skipped なら `failure()` のジョブも skipped になることは実走で確かめた）。
+- **見ていないもの:** `pull_request` / `pull_request_target` 以外のトリガー（ブランチ指定の無い `on: push` を併せ持つと、draft 中の push でも走る。ガードの `github.event_name != 'pull_request' || …` も push は素通しする）と、`synchronize` 以外の `types`（`labeled`・`edited`・`reopened` など、draft 中にも起きうるもの）。どちらも検査は通る。

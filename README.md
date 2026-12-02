@@ -81,7 +81,8 @@
 共有スキル（`ready_wait_merge.sh`・`review-dialogue`）は、利用側の CI が次の形だと前提にしている（→ [0011](./docs/decisions/0011-consumer-ci-does-not-run-on-draft-prs.md)）。`check-agent-headings` が `.github/workflows/` の `pull_request` / `pull_request_target` で起動するワークフローを調べ、外れていれば落とす。
 
 - `types` を明示し、`ready_for_review` を入れ、`synchronize` を入れない（例 `types: [opened, ready_for_review]`。省略すると既定で `synchronize` が入る）。
-- 各ジョブの `if` で draft を除く（例 `if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}`）。除いたジョブに `needs` でぶら下がるジョブは、`always()` / `cancelled()` を使わなければ要らない。
+- 各ジョブの `if` で draft を除く。推奨形は `if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}`（ほかの条件は `&&` でつなぐ）。検査は `if` を draft の PR の状況で評価し、偽と決まらなければ落とす（`github.ref` などほかの文脈だけに頼る式も落ちる。`draft != 'true'` は GitHub では draft を除けない）。除いたジョブに `needs` でぶら下がるジョブは、`always()` / `!cancelled()` を使わなければ要らない。
+- 検査は `pull_request` 系のトリガーと `synchronize` しか見ない。ブランチ指定の無い `on: push` や、`labeled` などの `types` を足すと draft でも走るが、検査は通る。
 - 赤くなった PR は `return-to-draft.yml` で draft に戻す（ready 後の push では回し直されないので、draft → ready で回し直す）。
 
 ### 各リポに置く中継スクリプト

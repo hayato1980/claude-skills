@@ -29,6 +29,7 @@ shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks
 ruff check .
 python -m pytest tests -q
 python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
+python .github/actions/check-agent-headings/check_draft_ci.py --root .
 npx --yes @anthropic-ai/claude-code plugin validate .
 ```
 

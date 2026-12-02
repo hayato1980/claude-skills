@@ -123,12 +123,62 @@ def test_equivalent_guard_spellings_count(tmp_path: Path) -> None:
 
 
 def test_a_dependent_job_that_runs_after_skips_is_not_covered_by_its_needs(tmp_path: Path) -> None:
-    """always() / cancelled() を使うと、依存先が draft で飛んでも走る。"""
-    for cond in ("${{ always() }}", "${{ !cancelled() }}"):
-        workflow(tmp_path, "ci.yml", GOOD.replace("failure() && github.event_name == 'pull_request'", cond.strip("${} ")))
+    """always() / !cancelled() は、依存先が draft で飛んでも走る。"""
+    for cond in ("always()", "!cancelled()", "always() && github.event_name == 'pull_request'"):
+        workflow(tmp_path, "ci.yml", GOOD.replace("failure() && github.event_name == 'pull_request'", cond))
         proc = run(tmp_path)
         assert proc.returncode == 1, cond
         assert "`convert-to-draft`" in proc.stderr and "`gate`" not in proc.stderr
+
+
+def test_status_functions_that_are_false_after_a_skipped_dependency_are_covered(tmp_path: Path) -> None:
+    """依存先が skipped なら success() も failure() も偽（failure() は実走で確認済み）。"""
+    for cond in ("success() || failure()", "failure()", "success()", "github.event_name == 'pull_request'"):
+        workflow(tmp_path, "ci.yml", GOOD.replace("failure() && github.event_name == 'pull_request'", cond))
+        proc = run(tmp_path)
+        assert proc.returncode == 0, (cond, proc.stderr)
+
+
+def test_a_guard_disabled_by_or_does_not_count(tmp_path: Path) -> None:
+    """`'true'` との比較は GitHub では数値比較になり（true → 1、'true' → NaN）、draft を除けない。"""
+    for guard in (
+        "${{ !github.event.pull_request.draft || true }}",
+        "${{ github.event_name == 'pull_request' || !github.event.pull_request.draft }}",
+        "${{ github.event.pull_request.draft != 'true' }}",
+    ):
+        workflow(tmp_path, "ci.yml", GOOD.replace(GUARD, guard))
+        proc = run(tmp_path)
+        assert proc.returncode == 1, guard
+        assert "`gate`" in proc.stderr
+
+
+def test_equivalent_guards_written_differently_count(tmp_path: Path) -> None:
+    for guard in (
+        "${{ !(github.event.pull_request.draft) }}",
+        "${{ github.event.pull_request.draft != true }}",
+        "${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false && success() }}",
+        "${{ github.event_name == 'push' }}",
+        "${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}",
+        "false",
+    ):
+        workflow(tmp_path, "ci.yml", GOOD.replace(GUARD, guard))
+        proc = run(tmp_path)
+        assert proc.returncode == 0, (guard, proc.stderr)
+
+
+def test_a_condition_that_depends_on_unknown_context_fails_safe(tmp_path: Path) -> None:
+    """draft で偽と決まらない式は通さない（通すと黙って draft で走る）。"""
+    workflow(tmp_path, "ci.yml", GOOD.replace(GUARD, "${{ github.ref == 'refs/heads/main' || inputs.force }}"))
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "決まりません" in proc.stderr
+
+
+def test_an_unreadable_condition_is_named(tmp_path: Path) -> None:
+    workflow(tmp_path, "ci.yml", GOOD.replace(GUARD, "${{ !github.event.pull_request.draft && ( }}"))
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "読めません" in proc.stderr and "`gate`" in proc.stderr
 
 
 def test_transitive_needs_are_followed(tmp_path: Path) -> None:
