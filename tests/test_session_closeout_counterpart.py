@@ -259,27 +259,69 @@ def test_unreadable_created_at_does_not_break_a_listing_read_without_since(
     assert (rc, out.strip()) == (0, "none")
 
 
-def test_parent_of_the_reviewer_ends_a_fixer_search_without_reading_to_the_last_page(
+def _parent_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = "main", archived: bool = False) -> str:
+    # get_session の実測の形: 行と違い session_context・tags・session_status を持つ。
+    repo: dict[str, Any] = {"url": REPO_URL}
+    if revision:
+        repo["revision"] = revision
+    body = {"id": sid, "tags": tags, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
+            "session_context": {"sources": [{"git_repository": repo}]}}
+    p = tmp_path / f"parent-{sid}.json"
+    p.write_text(json.dumps({"ccr": body}), encoding="utf-8")
+    return f"--session={p}"
+
+
+def _first_page_without_the_parent(tmp_path: Path) -> Path:
+    return _page(tmp_path, "p1", [_row("session_other", ["issue-7"])], has_more=True, last_id="session_other")
+
+
+def test_fixer_is_found_from_the_parents_get_session_without_the_parent_row_on_the_pages(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # 修正側が対象より前に作られうるので --since は使えない。レビュー側の親（修正側）の行に届いたら続きを読まない（#83）。
-    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"]), _row("session_fix", ["issue-49"]),
-                                  _row("session_other", ["issue-7"])], has_more=True, last_id="session_other")
-    details = [f"--session={_detail(tmp_path, 'session_fix', 'main')}", f"--session={_detail(tmp_path, 'session_rev', ISSUE_BRANCH)}"]
-    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", "--self-id", "session_rev", str(page), *details],
-                      capsys)
+    # 修正側は対象より何日も前に作られうる。親の行がページに無くても、親の get_session で修正側と確かめられれば決まる（#83）。
+    detail = _parent_detail(tmp_path, "session_fix", tags=["issue-49", "tdd"])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", str(_first_page_without_the_parent(tmp_path)),
+                       detail], capsys)
     assert (rc, out.strip()) == (0, "found session_fix")
 
 
-def test_parent_not_on_the_pages_read_still_asks_for_more_pages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    page = _page(tmp_path, "p1", [_row("session_other", ["issue-7"])], has_more=True, last_id="session_other")
-    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", str(page)], capsys)
+def test_fixer_is_found_from_the_parent_alone_without_reading_any_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _parent_detail(tmp_path, "session_fix", tags=["issue-49"])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+@pytest.mark.parametrize("detail_kwargs", [
+    {"tags": ["issue-49"], "revision": ISSUE_BRANCH},  # 親が修正側でない（レビュー側と同じブランチ）
+    {"tags": ["issue-49"], "archived": True},          # 親がアーカイブ済み
+    {"tags": ["issue-7"]},                             # 親が別の issue のセッション
+], ids=["parent-is-not-the-fixer", "parent-is-archived", "parent-has-another-issue-tag"])
+def test_a_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], detail_kwargs: dict[str, Any]
+) -> None:
+    detail = _parent_detail(tmp_path, "session_parent", **detail_kwargs)
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent",
+                         str(_first_page_without_the_parent(tmp_path)), detail], capsys)
     assert (rc, out) == (EXIT_INCOMPLETE, "")
     assert 'after_id="session_other"' in err
 
 
-def test_parent_that_is_not_a_fixer_candidate_is_not_returned(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # 親が別の issue のセッション（タグが合わない）なら、親だからという理由で相手にしない。
-    page = _page(tmp_path, "p1", [_row("session_parent", ["issue-7"])], has_more=True, last_id="session_parent")
-    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", str(page)], capsys)
+def test_without_the_parents_get_session_the_pages_are_read_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix",
+                         str(_first_page_without_the_parent(tmp_path))], capsys)
     assert (rc, out) == (EXIT_INCOMPLETE, "")
+    assert 'after_id="session_other"' in err
+
+
+def test_parent_that_does_not_qualify_and_no_pages_asks_for_the_first_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _parent_detail(tmp_path, "session_parent", tags=["issue-7"])
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", detail], capsys)
+    assert (rc, out) == (EXIT_INCOMPLETE, "")
+    assert "list_sessions" in err
+
+
+def test_parent_is_ignored_when_looking_for_the_reviewer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _parent_detail(tmp_path, "session_fix", tags=["issue-49"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--parent", "session_fix", str(_first_page_without_the_parent(tmp_path)),
+                       detail], capsys)
+    assert rc == EXIT_INCOMPLETE and out == ""

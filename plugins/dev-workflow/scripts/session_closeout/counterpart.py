@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, Grouping, ListingIncomplete, Session, group, issue_branch,
+from .bundles import (ARCHIVED, EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, Grouping, ListingIncomplete, Session, detail_session, group, issue_branch,
                       needs_context_message, parse_timestamp, read_listing)
 from .environment import default_repo, default_self_id
 
@@ -35,13 +35,30 @@ class Target:
     def tagged(self, s: Session) -> bool:
         return self.issue in s.issue_numbers() if self.issue is not None else self.pr in s.pr_numbers()
 
+    def is_fixer(self, s: Session, repo: str, self_id: str) -> bool:
+        """親の `get_session` の結果が、今の規則どおりの修正側か（アーカイブ済みでない・自分でない・対象のタグ・このリポ・対象ブランチではない）。"""
+        return (s.status != ARCHIVED and s.id != self_id and self.tagged(s) and s.in_repo(repo)
+                and s.revision != self.branch)
+
     def bundle(self, grouping: Grouping) -> list[Session]:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
 
 
+def _parent_detail(parent_id: str, session_paths: list[Path]) -> Session | None:
+    """`--session` に渡された `get_session` の結果のうち、親のものを Session として読む。無ければ None。"""
+    for p in session_paths:
+        try:
+            s = detail_session(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # 読めない結果は親の確認に使わない。通常の経路が同じファイルを読み、失敗はそこで報告する
+        if s.id == parent_id:
+            return s
+    return None
+
+
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh counterpart", description=__doc__)
-    ap.add_argument("pages", nargs="+", type=Path, help="list_sessions の結果ファイル（取得順）")
+    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` で決まるときは要らない")
     ap.add_argument("--want", required=True, choices=["reviewer", "fixer"], help="探す側（自分の反対側）")
     which = ap.add_mutually_exclusive_group(required=True)
     which.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
@@ -50,8 +67,9 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--since", help="対象の issue（PR）の作成時刻（ISO 8601）。読んだ最も古い行がこれより前に届いたら、"
                     "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に払い出されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
-    ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、この行が対象のタグを持って読んだページに"
-                    "現れたら、続きのページを読まずに判定する（修正側は対象より前に作られうるので --since は使えない）")
+    ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
+                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
+                    "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -67,10 +85,15 @@ def run(argv: list[str]) -> int:
         print(e, file=sys.stderr)
         return 1
 
+    parent = args.parent and args.want == "fixer" and _parent_detail(args.parent, args.session)
+    if parent and target.is_fixer(parent, repo, args.self_id):
+        print(f"found {parent.id}")
+        return 0
+    if not args.pages:
+        print('list_sessions(mine=true, limit=100) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
+        return EXIT_INCOMPLETE
     try:
-        tagged = target.tagged
-        stop = (lambda s: s.id == args.parent and tagged(s)) if args.parent and args.want == "fixer" else None
-        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since, found=stop)
+        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
         return EXIT_INCOMPLETE
