@@ -134,11 +134,21 @@ class TestDuplicateSession:
         assert out.strip().startswith("stop duplicate-session ")
         assert "session_W" in out
 
-    def test_review_dialogue_still_only_stops_on_the_same_flow(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        rows = [_row("session_T", ["tdd", "issue-72"])]
-        assert _gate(tmp_path, capsys, "review-dialogue", rows)[:2] == (0, "pass\n")
+    def test_review_dialogue_is_not_stopped_by_an_implementation_session(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rc, out, _ = _gate(tmp_path, capsys, "review-dialogue", [_row("session_T", ["tdd", "issue-72"])])
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_review_dialogue_is_stopped_by_a_running_reviewer(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         rows = [_row("session_R", ["review-dialogue", "issue-72"], revision="claude/issue-72")]
-        assert _gate(tmp_path, capsys, "review-dialogue", rows)[0] == EXIT_STOP
+        rc, out, _ = _gate(tmp_path, capsys, "review-dialogue", rows)
+        assert rc == EXIT_STOP
+        assert out.strip().startswith("stop duplicate-session ")
+
+    def test_same_flow_still_stops_even_when_its_revision_is_the_issue_branch(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rows = [_row("session_T", ["tdd", "issue-72"], revision="claude/issue-72")]
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", rows)
+        assert rc == EXIT_STOP
+        assert "session_T" in out
 
     def test_archived_pushing_session_with_another_flow_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         rows = [_row("session_W", ["writing-for-agents", "issue-72"], archived=True)]

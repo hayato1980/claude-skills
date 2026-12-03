@@ -13,12 +13,14 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, ListingIncomplete, bucket_short, group, needs_context_message,
-                      read_listing)
+from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, ListingIncomplete, bucket_short, group, issue_branch,
+                      needs_context_message, read_listing)
 from .environment import default_repo, default_self_id
 from .judge import IssueState
 
-REVIEW_FLOW = "review-dialogue"  # 実装の PR が出たあとに払い出すので、マージ済み PR があっても spec とはみなさない
+# 実装の PR が出たあとに払い出すので、マージ済み PR があっても spec とはみなさない。
+# 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
+REVIEW_FLOW = "review-dialogue"
 
 EXIT_STOP = 4
 
@@ -57,7 +59,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     ap.add_argument("--allow-spec", action="store_true",
                     help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま払い出す」と明示したとき")
     ap.add_argument("--allow-duplicate", action="store_true",
-                    help="同じ issue・同じフローのセッションが走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
+                    help="同じ issue の重複セッション（修正側＝push する側、またはレビューの同じフロー）が走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
     args = ap.parse_args(argv)
     try:
@@ -84,19 +86,18 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     elif any(invocation_disabled(p) for p in skills):
         stops.append(f"stop flow-not-invocable フロー語 `{args.flow}` は disable-model-invocation: true で、子が Skill ツールから呼べない"
                      "（近い語に読み替えず、オーナーに聞き返す）")
-    for s in grouping.bundles.get(args.issue, []):
-        if args.allow_duplicate:
-            break
-        if args.flow == REVIEW_FLOW:
-            same = args.flow in s.tags  # レビューの重複は、同じフローのセッションだけ見る
-            what = "同じ issue・同じフローのセッション"
-        else:
-            # push する側（revision が対象ブランチでない）は、フロー語が違っても同じ `claude/issue-<番号>` に push する。
-            same = s.role(args.issue) == "修正側"
-            what = "同じ issue に push するセッション"
-        if same:
-            stops.append(f"stop duplicate-session {what} {s.id}（{bucket_short(s.bucket)}）が残っている"
-                         "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
+    if not args.allow_duplicate:
+        for s in grouping.bundles.get(args.issue, []):
+            if args.flow == REVIEW_FLOW:
+                duplicate = args.flow in s.tags
+                what = "同じ issue・同じフローのセッション"
+            else:
+                # 修正側（push する側）は、フロー語が違っても同じ `claude/issue-<番号>` に push する。
+                duplicate = args.flow in s.tags or not s.reviews(issue_branch(args.issue))
+                what = "同じ issue の修正側（push する側）または同じフローのセッション"
+            if duplicate:
+                stops.append(f"stop duplicate-session {what} {s.id}（{bucket_short(s.bucket)}）が残っている"
+                             "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
     if not args.allow_spec and args.flow != REVIEW_FLOW:
         try:
             state = make_fetch(repo)(args.issue)
