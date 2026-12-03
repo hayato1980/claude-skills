@@ -119,10 +119,10 @@ def _lenient_timestamp(text: str | None) -> datetime | None:
 
 
 def _session(row: dict[str, Any]) -> Session:
+    if "id" not in row:
+        raise ValueError(f"list_sessions の行に id が無い: {sorted(row)}（手で抜いた行から落ちていないか）")
     status = row.get("session_status", "")
     bucket = row.get("status_bucket")
-    if status != ARCHIVED and bucket not in KNOWN_BUCKETS:
-        raise ValueError(f"{row.get('id')} の status_bucket が想定外: {bucket!r}（既知: {sorted(KNOWN_BUCKETS)}）")
     context = row.get("session_context")
     ref = _source_ref(context)
     return Session(
@@ -136,6 +136,14 @@ def _session(row: dict[str, Any]) -> Session:
         context_known=context is not None,
         created_at=_lenient_timestamp(row.get("created_at")),
     )
+
+
+def validate_buckets(pages: list[Page]) -> None:
+    """生きた行の status_bucket が既知の値かを確かめる。判定に使う経路（gate / 締め）だけが呼ぶ。counterpart は使わないので呼ばない。"""
+    for page in pages:
+        for s in page.sessions:
+            if s.status != ARCHIVED and s.bucket not in KNOWN_BUCKETS:
+                raise ValueError(f"{s.id} の status_bucket が想定外: {s.bucket or None!r}（既知: {sorted(KNOWN_BUCKETS)}）")
 
 
 def parse_page(text: str) -> Page:

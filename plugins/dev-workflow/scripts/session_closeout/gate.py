@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, ListingIncomplete, bucket_short, group, issue_branch,
-                      needs_context_message, read_listing)
+                      needs_context_message, read_listing, validate_buckets)
 from .environment import default_repo, default_self_id
 from .judge import IssueState
 
@@ -68,6 +68,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
             raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
                              "自分の除外が黙って無効になるので止める")
         pages, _ = read_listing(args.pages, args.session)
+        validate_buckets(pages)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
         return EXIT_INCOMPLETE
