@@ -49,10 +49,13 @@ def _page(tmp_path: Path, rows: list[dict[str, Any]]) -> Path:
     return p
 
 
-def _row(sid: str, tags: list[str], *, archived: bool = False) -> dict[str, Any]:
+def _row(sid: str, tags: list[str], *, archived: bool = False, revision: str | None = None) -> dict[str, Any]:
+    repo: dict[str, Any] = {"url": REPO_URL}
+    if revision is not None:
+        repo["revision"] = revision
     return {"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
             "status_bucket": "SESSION_STATUS_BUCKET_WORKING", "tags": tags, "title": sid,
-            "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}}
+            "session_context": {"sources": [{"git_repository": repo}]}}
 
 
 def _open_issue(issue: int) -> IssueState:
@@ -119,8 +122,27 @@ class TestDuplicateSession:
         assert out.strip().startswith("stop duplicate-session ")
         assert "session_A" in out
 
-    def test_other_flow_on_the_same_issue_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_R", ["review-dialogue", "issue-72"])])
+    def test_reviewer_on_the_same_issue_does_not_block_an_implementation_flow(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rows = [_row("session_R", ["review-dialogue", "issue-72"], revision="claude/issue-72")]
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", rows)
+        assert (rc, out.strip()) == (0, "pass")
+
+    def test_pushing_session_with_another_flow_on_the_same_issue_stops(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        _repo_skill(tmp_path, "writing-for-agents")
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_W", ["writing-for-agents", "issue-72"])])
+        assert rc == EXIT_STOP
+        assert out.strip().startswith("stop duplicate-session ")
+        assert "session_W" in out
+
+    def test_review_dialogue_still_only_stops_on_the_same_flow(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rows = [_row("session_T", ["tdd", "issue-72"])]
+        assert _gate(tmp_path, capsys, "review-dialogue", rows)[:2] == (0, "pass\n")
+        rows = [_row("session_R", ["review-dialogue", "issue-72"], revision="claude/issue-72")]
+        assert _gate(tmp_path, capsys, "review-dialogue", rows)[0] == EXIT_STOP
+
+    def test_archived_pushing_session_with_another_flow_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        rows = [_row("session_W", ["writing-for-agents", "issue-72"], archived=True)]
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", rows)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_archived_session_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

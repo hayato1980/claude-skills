@@ -85,8 +85,17 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
         stops.append(f"stop flow-not-invocable フロー語 `{args.flow}` は disable-model-invocation: true で、子が Skill ツールから呼べない"
                      "（近い語に読み替えず、オーナーに聞き返す）")
     for s in grouping.bundles.get(args.issue, []):
-        if args.flow in s.tags and not args.allow_duplicate:
-            stops.append(f"stop duplicate-session 同じ issue・同じフローのセッション {s.id}（{bucket_short(s.bucket)}）が残っている"
+        if args.allow_duplicate:
+            break
+        if args.flow == REVIEW_FLOW:
+            same = args.flow in s.tags  # レビューの重複は、同じフローのセッションだけ見る
+            what = "同じ issue・同じフローのセッション"
+        else:
+            # push する側（revision が対象ブランチでない）は、フロー語が違っても同じ `claude/issue-<番号>` に push する。
+            same = s.role(args.issue) == "修正側"
+            what = "同じ issue に push するセッション"
+        if same:
+            stops.append(f"stop duplicate-session {what} {s.id}（{bucket_short(s.bucket)}）が残っている"
                          "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
     if not args.allow_spec and args.flow != REVIEW_FLOW:
         try:
