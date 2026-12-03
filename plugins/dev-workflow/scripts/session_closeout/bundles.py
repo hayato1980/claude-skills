@@ -203,8 +203,7 @@ def next_after_id(pages: list[Page]) -> str | None:
     return pages[-1].last_id if pages[-1].has_more else None
 
 
-def parse_session_detail(text: str) -> tuple[str, SourceRef]:
-    """`get_session` の結果ファイルから (id, リポジトリ URL, revision) を読む。"""
+def _detail_body(text: str) -> dict[str, Any]:
     payload: Any = None
     for line in text.splitlines():
         if line.lstrip().startswith("{"):
@@ -218,10 +217,24 @@ def parse_session_detail(text: str) -> tuple[str, SourceRef]:
             payload = json.loads(text)
         except json.JSONDecodeError as e:
             raise ValueError(f"get_session の結果として読めない: JSON 行が見つからない ({e})") from e
-    body = payload.get("ccr", payload)
+    body: dict[str, Any] = payload.get("ccr", payload)
     if "id" not in body or "session_context" not in body:
         raise ValueError(f"get_session の結果として読めない: id / session_context が無い (keys={sorted(body)})")
+    return body
+
+
+def parse_session_detail(text: str) -> tuple[str, SourceRef]:
+    """`get_session` の結果ファイルから (id, リポジトリ URL, revision) を読む。"""
+    body = _detail_body(text)
     return body["id"], _source_ref(body["session_context"])
+
+
+def detail_session(text: str) -> Session:
+    """`get_session` の結果ファイルから、行と同じ形の Session を作る（タグ・状態・リポジトリ・revision を持つ）。"""
+    body = _detail_body(text)
+    ref = _source_ref(body["session_context"])
+    return Session(id=body["id"], status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
+                   revision=ref.revision, repo_url=ref.url, title=body.get("title", ""))
 
 
 def load_details(paths: list[Path]) -> dict[str, SourceRef]:
