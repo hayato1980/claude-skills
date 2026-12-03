@@ -2,7 +2,7 @@
 name: session-closeout
 description: "仕事を終えた CCW セッションを締める。会話にしか無い知見を issue へ着地させ、後続タスクを起票・払い出し、最後にアーカイブする（承認表 1 枚で一括）。「終わったセッションを片付けて」「セッションを締めて」「アーカイブして後続を払い出して」で発動。"
 argument-hint: "[#NNN ...]"
-allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_events, mcp__claude-code-remote__create_session, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__unarchive_session, mcp__github__issue_read, mcp__github__list_pull_requests, mcp__github__pull_request_read, mcp__github__search_issues, mcp__github__list_issues, mcp__github__issue_write, mcp__github__add_issue_comment, Bash(scripts/ci/session_closeout.sh*), Bash(gh api -X GET search/issues*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(sort:*), Bash(tail:*), Read
+allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_events, mcp__claude-code-remote__create_session, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__unarchive_session, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
 Use this skill when: 払い出した子セッションが溜まり、終わったものを片付けたいとき。片付けの前に、そのセッションにしか無い知見と後続タスクを拾い上げる。
@@ -124,9 +124,8 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 手段は、使えるものを上から順に使う。
 
-1. `mcp__github__search_issues`（`q="repo:<owner>/<repo> <キーワード>"`。PR も `is:pr is:open` で引ける）
-2. `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'`（MCP の検索ツールが提供されない環境向け。PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）
-3. どちらも使えなければ、`mcp__github__list_issues`（open 全件は `state="OPEN"`、当日分は `state` を省略して `orderBy="CREATED_AT", direction="DESC"`）と `mcp__github__list_pull_requests`（`state="open"`）のタイトルを突き合わせる
+1. `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'`（PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）
+2. 検索が使えなければ、`gh api -X GET repos/{owner}/{repo}/issues -f state=all -f sort=created -f direction=desc`（当日分）と `gh api -X GET repos/{owner}/{repo}/pulls -f state=open` のタイトルを突き合わせる
 
 確認できなかった起票案は、承認表の理由列に「重複未確認（理由: …）」と書いて出す。確認を飛ばしたまま、何も書かずに起票案を載せない。
 
@@ -158,8 +157,8 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 ### 6. OK が出た行だけを、この順で実行する
 
-1. **コメント**（`mcp__github__add_issue_comment`）
-2. **起票**（`mcp__github__issue_write`, `method="create"`）。採番された番号を、その issue を指す払い出し行に入れる
+1. **コメント**（`gh api repos/{owner}/{repo}/issues/<番号>/comments -f body=...`）
+2. **起票**（`gh api repos/{owner}/{repo}/issues -f title=... -f body=...`）。採番された番号を、その issue を指す払い出し行に入れる
 3. **払い出し**（`mcp__claude-code-remote__create_session`）。引数（`title` / `tags` / `prompt` / `model` / `source_url` / `outcome_branch`）は`create-ccw-session` の「`create_session` の引数」に従う。ここで書き写さない
 4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
@@ -179,8 +178,8 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 |---|---|
 | 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
-| issue・PR を読む | `issue_read`、`list_pull_requests`、`pull_request_read`、`search_issues` |
+| issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |
-| 着地させる | `add_issue_comment`、`issue_write` |
+| 着地させる | `gh api repos/{owner}/{repo}/issues/<番号>/comments`（コメント）、`issues`（起票）、`issues/<番号>/labels`（ラベル） |
 | 払い出す | `create_session`（引数は `create-ccw-session`） |
 | 片付ける | `archive_session`（戻すときは `unarchive_session`） |

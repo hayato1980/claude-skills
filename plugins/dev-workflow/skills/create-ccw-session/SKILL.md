@@ -2,7 +2,7 @@
 name: create-ccw-session
 description: "起票済みの GitHub issue を、オーナーが承認したフロー（指定が無ければ親が案を出す）で子の CCW（Claude Code Web）セッションへ払い出す。「この issue を CCW で進めて」「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」「子セッションを立てて」で発動。"
 argument-hint: "#683 [#684 ...] [フロー語 (tdd|review-dialogue|diagnosing-bugs|grilling|...)]"
-allowed-tools: mcp__github__issue_read, mcp__github__pull_request_read, mcp__claude-code-remote__create_session, mcp__claude-code-remote__set_session_tags, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_sessions, Bash(scripts/ci/session_closeout.sh*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(find:*), Bash(sort:*), Bash(tail:*), Read
+allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__claude-code-remote__set_session_tags, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_sessions, Bash(scripts/ci/session_closeout.sh*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(find:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
 Use this skill when: handing an already-filed GitHub issue to a child CCW session, on a flow the owner has approved, instead of doing the work in this session.
@@ -28,7 +28,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | 同上 | `## タグの決め方` | `create_session` の `tags` 第 3 要素（領域／種別）をどこから取るか |
 | 同上 | `## モデル表に足す行` | 共通のモデル表に足す、リポ固有スキルの行 |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
-| `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo。`issue_read` に渡す |
+| `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo。`gh api repos/{owner}/{repo}/issues/<番号>` に渡す |
 
 `ccw-dispatch.md` が無い、または上の見出しが欠けているときは、**推測で進めず、ユーザーに聞いて止まる**
 （`source_url` を誤ると別のリポジトリで子が走る）。
@@ -44,7 +44,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 ## 手順
 
-1. **issue を読む。** `mcp__github__issue_read`（`method="get"`, `issue_number=<番号>`）。フロー語が明示された
+1. **issue を読む。** `gh api repos/{owner}/{repo}/issues/<番号>`（REST）。フロー語が明示された
    ときに使うのは `title` と `labels` だけで、本文は読まなくてよい（子が自分で読む）。
 2. **ラベルで払い出してよいか決める**（→ [払い出す前の門](#払い出す前の門)）。フロー案を考えるより先に通す ——
    払い出せない issue の案を出しても承認表が無駄になる。
@@ -117,8 +117,8 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
    ```
 
    出てきたパスを `Read` する。ヒットが無ければ聞き返して止める（フロー案の根拠が無いまま推測しない）。
-2. **対象 issue の本文・コメント・ラベルを読む。** `mcp__github__issue_read` を `method="get"`（本文・ラベル・
-   `title`）と `method="get_comments"` で呼ぶ。grilling の結論がコメントに残っていることが多く、それで妥当な
+2. **対象 issue の本文・コメント・ラベルを読む。** `gh api repos/{owner}/{repo}/issues/<番号>`（本文・ラベル・
+   `title`）と `gh api repos/{owner}/{repo}/issues/<番号>/comments` で引く。grilling の結論がコメントに残っていることが多く、それで妥当な
    フローが変わるため、コメントも読む。
 3. **リポ固有スキルと、他のプラグインのスキルも候補に入れる。** `ls .claude/skills/*/SKILL.md` で列挙する。
    導入済みプラグインのスキル（`dev-workflow` の `issue-inventory` 等）も同様に候補になる。
@@ -306,7 +306,7 @@ create_session(
 
 オーナーが直接作業で作った PR（head がハーネスの乱数のブランチ名で `claude/issue-<番号>` 型でない）は、
 [自動払い出し](#pr-作成後の自動レビュー払い出し)の対象外なので、オーナーが `#<PR番号>` を渡して手で払い出す。
-引数が issue か PR かは、`mcp__github__issue_read` の結果に `pull_request` があるかで決める（GitHub は PR も同じ番号で issue として返す）。
+引数が issue か PR かは、`gh api repos/{owner}/{repo}/issues/<番号>` の結果に `pull_request` があるかで決める（GitHub は PR も同じ番号で issue として返す）。
 PR のときの `create_session` の引数は次のとおり。ほかは上の表と同じ。
 
 | 引数 | 値 |
@@ -314,7 +314,7 @@ PR のときの `create_session` の引数は次のとおり。ほかは上の�
 | `title` | `PR #<番号> [review-dialogue] <PR タイトル逐語>` |
 | `tags` | `["review-dialogue", "pr-<PR番号>", "<第 3 要素>"]`（第 3 要素は上の表と同じ決め方） |
 | `prompt` | ``PR #<PR番号> に取り組む。Skill ツールで `dev-workflow:review-dialogue` を引数 `#<PR番号>` で発動する。`` — 読み替えの指示は書かない |
-| `source_revision` / `outcome_branch` | PR の **head ブランチ名**そのもの（`pull_request_read` で読む） |
+| `source_revision` / `outcome_branch` | PR の **head ブランチ名**そのもの（`gh api repos/{owner}/{repo}/pulls/<PR番号>` の `head.ref` で読む） |
 
 **修正側は、その PR を作ったセッション（＝払い出すこのセッション自身）。** 修正側は `pr-<PR番号>` タグを持たないので、
 **`create_session` の前に自分へ付ける**:
@@ -335,7 +335,7 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
 
 1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、保存ファイル（保存されず画面に返ったときは、その JSON をファイルに書いて渡す → runbook 手順 1）を
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 の**呼び方と終了コードの扱い**（2 = 次のページ、
-   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `issue_read` から。打ち切りの根拠になる）。
+   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。打ち切りの根拠になる）。
    判定の規則（候補・自分の除外・revision）はスクリプトの 1 か所だけにあり、ここには写さない。
    - `found <session_id>` → 既に走っている。払い出さず、既存のものに任せる —— 2 本走らせると往復の「相手を引く」で相手が
      2 件ヒットし、どちらも起こせなくなる。
@@ -344,7 +344,7 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
      （既に走っているか判断できない）。
 2. 見つからなければ、[上の「そのレビューを払い出す」呼び出し例](#呼び出し例)と**同じ引数**で `create_session` を
    自分で 1 回呼ぶ。`title` の issue タイトルと第 3 タグは、自分が最初に受け取った issue 番号から
-   `mcp__github__issue_read` で取り直す。**[払い出す前の門](#払い出す前の門)は通し直さない** —— 実装の払い出しで
+   `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す。**[払い出す前の門](#払い出す前の門)は通し直さない** —— 実装の払い出しで
    一度通っている。
 3. 呼んだ後は、[runbook](../review-dialogue/runbook.md)「修正側の手順」に合流する。**最初のスレッド返信・push・
    ポークより前に**、「修正側の手順」（手順 3 の `[修正]` マーカー、手順 5 のラウンドの閉じ方、手順 7 の
