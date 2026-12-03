@@ -1,7 +1,7 @@
 ---
 name: issue-inventory
 description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」「open issue を整理したい」「次に払い出す issue を選びたい」で発動。"
-allowed-tools: mcp__github__list_issues, mcp__github__search_issues, mcp__github__issue_read, mcp__github__get_label, Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh search issues:*), Bash(gh api -X GET search/issues*), Bash(gh label list:*), mcp__github__list_pull_requests, mcp__github__issue_write, mcp__github__add_issue_comment, Bash(gh issue edit:*), Bash(gh issue comment:*), Bash(gh issue close:*), Bash(gh label create:*)
+allowed-tools: Bash(gh api:*)
 ---
 
 Use this skill when: open な issue が多く溜まり、どれから着手すべきかが一目で分からなくなったとき。判断は人が下す前提で、このスキルは**材料を揃えて提案するだけ**。
@@ -25,7 +25,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 **tracker（どのリポジトリの課題か）**: 対象リポジトリに `docs/agents/issue-tracker.md` があればそれに従う。無ければ `git remote -v` から決める。どちらからも決まらなければユーザーに tracker を聞いて停止する（推測で進めない）。
 
-**操作手段（GitHub の場合）**: `issue-tracker.md` の有無や記述に関係なく、実行環境で決める。`command -v gh` で `gh` CLI があれば `gh`、無ければ GitHub MCP ツール（`mcp__github__*`）を使う（クラウドの実行環境には `gh` が無いことが多い）。どちらも使えなければユーザーに伝えて停止する。以降の手順の「ラベル取得操作」などは、ここで決めた手段で行う。
+**操作手段（GitHub の場合）**: `issue-tracker.md` の有無や記述に関係なく、実行環境で決める。`gh api`（REST）を使う。クラウドの実行環境では GraphQL が通らず、`gh issue` / `gh pr` などの porcelain も使えない。`gh` が無ければユーザーに伝えて停止する（判断: `gh api` を正とし、MCP は併記しない。MCP が使えない環境で読み替えを毎回考えさせないため）。以降の手順の「ラベル取得操作」などは、ここで決めた手段で行う。
 
 対象リポジトリに `docs/agents/triage-labels.md` があれば、ここで一緒に読む。手順 3・4・7 の**リポジトリ固有の扱い**（棚卸しで除外するラベル、払い出せないラベル、評価の補正）はそこに書かれている。
 
@@ -84,8 +84,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 closed issue・merged PR は、手順 1 で決めた操作手段で引く。クエリは issue が `repo:<owner>/<repo> is:issue is:closed <キーワード>`、PR が `repo:<owner>/<repo> is:pr is:merged <キーワード>`（`is:closed` だと、マージされずに閉じた PR まで拾う）。
 
-- **`gh` の場合**: `gh search issues` か `gh api -X GET search/issues -f q='<クエリ>'`
-- **MCP の場合**: `mcp__github__search_issues`（同じクエリ）。クラウドの実行環境では提供されないことがあり、そのときは `mcp__github__list_issues`（`state="CLOSED"`）と `mcp__github__list_pull_requests`（`state="closed"` のうち `merged_at` があるものだけ）のタイトルと突き合わせる
+- `gh api -X GET search/issues -f q='<クエリ>'`。検索が使えなければ、`gh api -X GET repos/{owner}/{repo}/issues -f state=closed`（PR は `repos/{owner}/{repo}/pulls` の `state=closed` のうち `merged_at` があるものだけ）のタイトルと突き合わせる
 
 どちらでも引けなければ、重なりの信号は見ずに進め、手順 7 の出力に「closed / merged との重なりは未確認（理由: …）」と 1 行書く。
 

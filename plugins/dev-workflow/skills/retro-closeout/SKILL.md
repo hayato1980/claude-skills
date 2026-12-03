@@ -2,7 +2,7 @@
 name: retro-closeout
 description: "PR がマージされた修正側のセッションが、自分自身の retro を回し、改善案と後続を承認表 1 枚で着地させ、最後にレビュー側と自分をアーカイブする。「PR がマージされた」「retro を回して締めて」「振り返ってセッションを閉じて」、またはレビュー側からのマージ通知のポークで発動。"
 argument-hint: "[PR番号]"
-allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__github__pull_request_read, mcp__github__search_issues, mcp__github__list_issues, mcp__github__list_pull_requests, mcp__github__issue_write, mcp__github__add_issue_comment, mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__list_events, mcp__claude-code-remote__list_triggers, mcp__claude-code-remote__delete_trigger, mcp__claude-code-remote__unsubscribe_pr_activity, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__add_repo, Bash(scripts/ci/session_closeout.sh*), Bash(gh api -X GET search/issues*), Bash(find:*), Bash(grep:*), Bash(jq:*), Bash(sort:*), Bash(tail:*), Read
+allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__list_events, mcp__claude-code-remote__list_triggers, mcp__claude-code-remote__delete_trigger, mcp__claude-code-remote__unsubscribe_pr_activity, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__add_repo, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(find:*), Bash(grep:*), Bash(jq:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
 Use this skill when: このセッションが作った PR がマージされ、仕事が終わったとき。

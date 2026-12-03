@@ -164,9 +164,7 @@ mcp__claude-code-remote__list_triggers(include_completed=true)
 ### 2. 指摘を 1 件 1 スレッドで投稿する
 
 ```
-mcp__github__pull_request_review_write(method="create", ...)      # pending review を作る
-mcp__github__add_comment_to_pending_review(...)                   # 指摘ごとに 1 回
-mcp__github__pull_request_review_write(method="submit_pending", event="COMMENT", ...)
+gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # event=COMMENT、comments[] に指摘を並べて 1 回で投稿する
 ```
 
 - **行に紐づく指摘**は `subjectType="LINE"`、**紐づかない指摘**は `subjectType="FILE"` で該当ファイルに寄せる。
@@ -199,10 +197,10 @@ mcp__github__pull_request_review_write(method="submit_pending", event="COMMENT",
 ### 6. スレッドを resolve する
 
 ```
-mcp__github__resolve_review_thread(owner, repo, threadId)   # threadId は PRRT_... の node ID
+gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/comments/<comment_id>/resolve   # 値は literal で書く。thread ごとに 1 回
 ```
 
-thread の node ID は `mcp__github__pull_request_read(method="get_review_comments")` が返す。**resolve はレビュー側の専権**（取り下げた指摘も含めて全件）。修正側は resolve しない —— 修正側が自分で閉じられると、レビュー側の確認を通らずに合意が成立してしまう。
+thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` が返す（GraphQL は通らない）。**resolve はレビュー側の専権**（取り下げた指摘も含めて全件）。修正側は resolve しない —— 修正側が自分で閉じられると、レビュー側の確認を通らずに合意が成立してしまう。
 
 ### 7. 合意 —— マージまで進める
 
@@ -288,7 +286,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 **直すのは修正側**（→ [修正側の手順 4](#4-ci-赤マージコンフリクトを自分で直す)）。レビュー側はゲートを閉じて知らせるだけ。
 
-1. **レビュー側が自分で PR を draft に戻す**（`mcp__github__update_pull_request(draft=true)`）。CI 側に「失敗時に draft へ戻す」ジョブがあっても、トークンの権限不足で戻らないことがある。直っていれば二重に戻すことになるが無害。**draft に戻さないと、修正の push 後に再 ready 化しても CI が回らない**（push では再実行されず、draft → ready の遷移でしか走り直さない。対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。
+1. **レビュー側が自分で PR を draft に戻す**（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI 側に「失敗時に draft へ戻す」ジョブがあっても、トークンの権限不足で戻らないことがある。直っていれば二重に戻すことになるが無害。**draft に戻さないと、修正の push 後に再 ready 化しても CI が回らない**（push では再実行されず、draft → ready の遷移でしか走り直さない。対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。
 2. CI の失敗を**指摘として**投稿する —— 失敗が指すファイルに `subjectType="FILE"` のスレッドを立て、落ちたジョブ名と失敗箇所を書く（コンフリクトなら衝突しているファイルに立てる）。修正側が先に起きて PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` を書いていても立てる（修正側はそのスレッドに対応済みの commit を返信する。往復は常にスレッドで閉じる）（→ [手順 2](#2-指摘を-1-件-1-スレッドで投稿する)）。指摘はスレッドとして存在することが条件なので、PR 本体コメントにはしない。
 3. [ラウンドを閉じる](#ラウンドの閉じ方両側共通)。以降は通常の往復に戻り、全スレッドが resolved になったら本手順 7 をやり直す。修正側の返信が「基盤の問題（コードは直していない）」なら、それが妥当かをログで確かめて resolve し、**1 回だけ**本手順 7 をやり直す。同じ形で 2 回続いたら [8](#8-決裂--打ち切り--人へ渡す) と同じ形で人へ渡す。
 
@@ -339,12 +337,12 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 - **反論する**: `[修正] <なぜこの指摘が当たらないか>` と返信する。**事実**（テストの出力、該当コードの不在、仕様書の該当箇所）を添えられるなら添える。事実を示せればレビュー側は取り下げる。
 
 ```
-mcp__github__add_reply_to_pull_request_comment(owner, repo, pullNumber, commentId, body)
+gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies -f body=...
 ```
 
-`commentId` は**数値の comment ID**（`#discussion_r...` アンカーの番号）。resolve に使う `PRRT_...` の node ID とは別物。
+`commentId` は**数値の comment ID**（`#discussion_r...` アンカーの番号）。resolve も同じ数値 ID で呼ぶ（`ccr/comments/{comment_id}/resolve`）。
 
-**PR 本文に書いた内容が変わる修正（方針を変える・対象を広げる／狭める）を push したら、修正側が `mcp__github__update_pull_request(body=...)` で本文を差分に合わせる。** 本文が古いまま残ると、マージ後の履歴が最終の差分と食い違う。
+**PR 本文に書いた内容が変わる修正（方針を変える・対象を広げる／狭める）を push したら、修正側が `gh api -X PATCH repos/{owner}/{repo}/pulls/<番号> -f body=...` で本文を差分に合わせる。** 本文が古いまま残ると、マージ後の履歴が最終の差分と食い違う。
 
 返信と push が済んだら、**閉じ忘れない**: [手順 5 ラウンドを閉じる](#5-ラウンドを閉じる)へ進む（相手を引く → ポーク → 自己チェックイン → 購読）。**修正側は resolve しない**（[手順 7](#7-やらないこと)）。
 
@@ -358,7 +356,7 @@ mcp__github__add_reply_to_pull_request_comment(owner, repo, pullNumber, commentI
 
 **CI が赤のとき:**
 
-1. **ログを読む。** `mcp__github__actions_list` で head SHA の run を引き、`mcp__github__get_job_logs` で失敗したジョブのログを読む。落ちたステップと最初のエラー行を押さえる。推測で直さない。
+1. **ログを読む。** `gh api repos/{owner}/{repo}/commits/<head SHA>/check-runs` で失敗した check run を引き、`gh api repos/{owner}/{repo}/actions/jobs/<job_id>/logs` で失敗したジョブのログを読む（`<job_id>` は check run の `details_url` 末尾の数値）。落ちたステップと最初のエラー行を押さえる。推測で直さない。
 2. **原因を 3 つに切り分ける。**
 
    | 区分 | 見分け方 | やること |
@@ -441,7 +439,7 @@ mcp__github__add_reply_to_pull_request_comment(owner, repo, pullNumber, commentI
 |---|---|---|
 | 1 | `create_trigger(persistent_session_id, run_once_at)` は相手セッションに届くか | **届く。** `last_run: SUCCEEDED`、発火 `session_id` の suffix がバインド先と一致、相手が実際に行動した。**本番の往復でも届いた** —— レビュー側が R1 を投稿して張ったポークが 15:33:58 に発火し、修正側が起床した |
 | 2 | `fire_trigger` による即時発火は届くか | **届かない。** 発火 `session_id` がバインド先と不一致、`last_run` は記録されず、5 分待っても相手は動かなかった |
-| 3 | 起こされた相手は `mcp__github__*` を保つか | **保つ。** ポークで起きた子が `issue_read` に成功した |
+| 3 | 起こされた相手は GitHub 操作の手段を保つか | **保つ。** ポークで起きた子が issue の読み取りに成功した（記録時は MCP ツール。いまは `gh api`） |
 | 4 | `run_once_at` はどこまで短く置けるか／実発火はいつか | **2 分後でも受理される**（`cron_expression` の「最短 1 時間」は掛からない）。**実発火の遅れは最大 60 秒、実測は 15〜59 秒**（n=5: 59 秒 ／ 15・16・29・53 秒）。**「約 60 秒」ではない** —— 中心値は 60 秒よりかなり小さい。実効遅延 ＝ 設定オフセット ＋ 最大 60 秒 |
 | 5 | 同じ PR を 2 セッションが購読でき、**両方にイベントが配信される**か | **登録は両方通る。封筒の到達は両方向で確認した** —— 初回の往復では「修正側 → レビュー側」のみ、2 回目の往復では**逆向き（レビュー側 → 修正側）の封筒も届いた**。ただし**封筒が起床させたのかは切り分けられていない**（下記）。**起床はポークで持ち、この配信には依存しない** |
 | 6 | 払い出された子が `subscribe_pr_activity` / `send_later` を持つか | **持つ**（`PushNotification` も） |
@@ -451,7 +449,7 @@ mcp__github__add_reply_to_pull_request_comment(owner, repo, pullNumber, commentI
 | 10 | `list_sessions` は何件まで一度に引けるか | **API の上限 100 件まで、1 回で引ける。** 1 セッションあたり約 2.7KB（`session_context` / `external_metadata` / `usage` が全部乗る）なので、20 件（52,123 文字）でもツール結果の上限を超える。ただし超えた結果は弾かれず、ツールが**ファイルに保存する**。`limit=100` で 272,928 文字のファイルになり、`jq` で問題なく読めた（2026-10-18）。以前は `limit=30` の応答 58,833 文字が弾かれたため 20 件に絞っていた。読み方は [手順 1](#1-相手を引く) |
 | 11 | レビュー側（CCW の子）から `ready_wait_merge.sh` でマージまで通るか（`GH_TOKEN` が届くか、agent proxy が REST の merge を通すか） | **通る（green 経路で n=1）。** `GH_TOKEN` / `GITHUB_TOKEN` は CCW セッションに届いている（2026-10-12 に確認）。ある PR で、レビュー側の子が全スレッド resolve 後に `ready_wait_merge.sh` を実行し、**ready 化は proxy が GraphQL を 403 で止めたため REST shim（`ccr/ready_for_review`）へフォールバックして成功、CI green を待って `PUT /pulls/{n}/merge` も proxy を通ってマージされた**（resolve 03:32:24 → ready 03:32:39 → merge 03:36:16 UTC）。**未実走**: GraphQL がそのまま通る経路、CI 赤でレビュー側が draft に戻す経路。**ただし起動そのものが止まることがある**: 別の PR ではレビュー側の子（auto mode）が `git checkout … && git pull … && bash scripts/ci/ready_wait_merge.sh 1503` を叩き、ツール権限判定で拒否された（transcript の `tool_result_meta` が `non_execution_kind: automode-blocked` / `reason_type: classifier` / `decision: reject`。スクリプト内の HTTP 403 ではない）。その後オーナーが `/ready-merge` と打つと、同じ素の Bash 呼び出しが分類器を通ってマージまで進んだ。分類器は、ユーザーが明示的に頼んだかどうかで判定を変える。そのため、通る回と止まる回があった。直接セッションでも、PR の無いブランチで引数なしに叩くだけで `[Merge Without Review]` として拒否されることを再現した（2026-10-13）。既存の `Bash(bash scripts/db/psql_ro.sh*)` に一致する単独呼び出しも `reason_type: classifier` になった。公式ドキュメントのとおり、`bash …*` の許可ルールは auto mode では無効になる。対策は、インタプリタを前置しない許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` を置き、手順 7-2b でスクリプトを直接・単独で叩くこと。`autoMode` の散文ルールはプロジェクトの settings からは読まれないので、この用途には使えない |
 
-**`create_trigger` が出す MCP connector 警告は、既存セッションへの差し込みには当てはまらない。** 文面は「この Routine が fire する**セッション**が connector ツール無しで走る」だが、これは**新規セッションを作る発火**の話で、前提 3 のとおりポークで起きた相手は `mcp__github__*` を保っている。
+**`create_trigger` が出す MCP connector 警告は、既存セッションへの差し込みには当てはまらない。** 文面は「この Routine が fire する**セッション**が connector ツール無しで走る」だが、これは**新規セッションを作る発火**の話で、前提 3 のとおりポークで起きた相手は GitHub 操作の手段を保っている。
 
 **2 回目の往復で分かったのは「封筒は届く」までで、「封筒が起こす」ではない。** 修正側が R1 に着手したとき手元にあった通知は 11 件すべて GitHub の封筒（`pull_request_review.submitted` ＋ `pull_request_review_comment.created` × 10、`current-time` 15:30:36–15:30:37Z）で、**ポークは含まれていなかった**（レビュー側の R1 ポークは 15:33:58 発火で、次のバッチに現れた）。一方、修正側の最初の返信は 15:36:29 で、**ポーク発火の 2 分 31 秒後**でもある。封筒が idle のセッションを起こしたのか、ポークで起きたときにキューが流れたのかは、**受け取った側のログからは区別できない**。初回の「未達」を「届く」に書き換えるのはこの節で最も重い更新なので、確認できた範囲（＝封筒の到達）までしか書かない。
 

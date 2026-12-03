@@ -36,7 +36,7 @@ git merge-base HEAD origin/main
 
 ### 2. 対象 PR を特定する
 
-引数 `#<番号>` は issue 番号と PR 番号のどちらでもよい。`mcp__github__issue_read` で引き、結果に `pull_request` があれば**その番号が PR**（head ブランチ名は `pull_request_read` で読む）。無ければ issue なので、`head` が `claude/issue-<番号>` の open PR を GitHub 側で探す（`mcp__github__list_pull_requests`）。
+引数 `#<番号>` は issue 番号と PR 番号のどちらでもよい。`gh api repos/{owner}/{repo}/issues/<番号>` で引き、結果に `pull_request` があれば**その番号が PR**（head ブランチ名は `gh api repos/{owner}/{repo}/pulls/<番号>` の `head.ref` で読む）。無ければ issue なので、`head` が `claude/issue-<番号>` の open PR を GitHub 側で探す（`gh api -X GET repos/{owner}/{repo}/pulls -f state=open -f head={owner}:claude/issue-<番号>`）。
 
 ### 3. 上流 `mattpocock-skills:code-review` を呼ぶ
 
@@ -72,9 +72,7 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 手順 4 のファイルを読み、指摘ごとに 1 thread を作る。
 
 ```
-mcp__github__pull_request_review_write(method="create", ...)      # pending review を作る
-mcp__github__add_comment_to_pending_review(...)                   # 指摘ごとに 1 回
-mcp__github__pull_request_review_write(method="submit_pending", event="COMMENT", ...)
+gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # event=COMMENT、comments[] に指摘を並べて 1 回で投稿する
 ```
 
 具体の作法（`subjectType` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。
