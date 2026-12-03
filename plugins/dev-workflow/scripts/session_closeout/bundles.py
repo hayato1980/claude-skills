@@ -84,9 +84,12 @@ class Session:
         """役割は revision で見る（tags のフロー語では見ない → dev-workflow の runbook「相手を引く」）。"""
         return self.role_on(issue_branch(issue))
 
-    def role_on(self, head_branch: str) -> str:
+    def reviews(self, head_branch: str) -> bool:
         """revision が対象ブランチ（issue なら `claude/issue-<番号>`、PR なら head ブランチ名）そのものならレビュー側。"""
-        return "レビュー側" if self.revision == head_branch else "修正側"
+        return self.revision == head_branch
+
+    def role_on(self, head_branch: str) -> str:
+        return "レビュー側" if self.reviews(head_branch) else "修正側"
 
 
 @dataclass(frozen=True)

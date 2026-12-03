@@ -105,7 +105,7 @@ def run(argv: list[str]) -> int:
     for s, reason in grouping.excluded:
         print(f"除外: {s.id} — {reason}", file=sys.stderr)
     want_reviewer = args.want == "reviewer"
-    found = [s.id for s in target.bundle(grouping) if (s.revision == target.branch) == want_reviewer]
+    found = [s.id for s in target.bundle(grouping) if s.reviews(target.branch) == want_reviewer]
     if not found:
         print("none")
     elif len(found) == 1:

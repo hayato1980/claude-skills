@@ -87,7 +87,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 ## フロー語の実在確認
 
-払い出す前の門のうち、**ラベル以外**（フロー語の実在・Skill ツールから呼べるか・同じ issue 同じフローの子が
+払い出す前の門のうち、**ラベル以外**（フロー語の実在・Skill ツールから呼べるか・重複セッションが
 走っていないか・マージ済み PR を持つ open な issue = spec でないか）は、**スクリプト `gate` の 1 か所**が判定する。
 規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
 オーナー指定の語も親の案も**同じ門を通す**。
