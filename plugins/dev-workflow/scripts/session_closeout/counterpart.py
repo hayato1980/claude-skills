@@ -32,6 +32,9 @@ class Target:
         # --head があれば対象ブランチはそれ。無ければ issue のブランチ（claude/issue-<番号>）。
         return cls(args.issue, args.pr, args.head or issue_branch(args.issue))
 
+    def tagged(self, s: Session) -> bool:
+        return self.issue in s.issue_numbers() if self.issue is not None else self.pr in s.pr_numbers()
+
     def bundle(self, grouping: Grouping) -> list[Session]:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
 
@@ -47,6 +50,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--since", help="対象の issue（PR）の作成時刻（ISO 8601）。読んだ最も古い行がこれより前に届いたら、"
                     "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に払い出されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
+    ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、この行が対象のタグを持って読んだページに"
+                    "現れたら、続きのページを読まずに判定する（修正側は対象より前に作られうるので --since は使えない）")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -63,7 +68,9 @@ def run(argv: list[str]) -> int:
         return 1
 
     try:
-        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
+        tagged = target.tagged
+        stop = (lambda s: s.id == args.parent and tagged(s)) if args.parent and args.want == "fixer" else None
+        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since, found=stop)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
         return EXIT_INCOMPLETE

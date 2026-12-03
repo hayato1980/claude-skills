@@ -257,3 +257,29 @@ def test_unreadable_created_at_does_not_break_a_listing_read_without_since(
     page = _page(tmp_path, "p1", [_row("session_other", ["issue-7"], created_at="not-a-time")])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
     assert (rc, out.strip()) == (0, "none")
+
+
+def test_parent_of_the_reviewer_ends_a_fixer_search_without_reading_to_the_last_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 修正側が対象より前に作られうるので --since は使えない。レビュー側の親（修正側）の行に届いたら続きを読まない（#83）。
+    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"]), _row("session_fix", ["issue-49"]),
+                                  _row("session_other", ["issue-7"])], has_more=True, last_id="session_other")
+    details = [f"--session={_detail(tmp_path, 'session_fix', 'main')}", f"--session={_detail(tmp_path, 'session_rev', ISSUE_BRANCH)}"]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", "--self-id", "session_rev", str(page), *details],
+                      capsys)
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+def test_parent_not_on_the_pages_read_still_asks_for_more_pages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    page = _page(tmp_path, "p1", [_row("session_other", ["issue-7"])], has_more=True, last_id="session_other")
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix", str(page)], capsys)
+    assert (rc, out) == (EXIT_INCOMPLETE, "")
+    assert 'after_id="session_other"' in err
+
+
+def test_parent_that_is_not_a_fixer_candidate_is_not_returned(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 親が別の issue のセッション（タグが合わない）なら、親だからという理由で相手にしない。
+    page = _page(tmp_path, "p1", [_row("session_parent", ["issue-7"])], has_more=True, last_id="session_parent")
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", str(page)], capsys)
+    assert (rc, out) == (EXIT_INCOMPLETE, "")

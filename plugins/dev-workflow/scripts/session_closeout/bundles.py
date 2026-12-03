@@ -6,6 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -190,6 +191,13 @@ def is_older_than(pages: list[Page], since: datetime | None) -> bool:
     return any(s.created_at is not None and s.created_at < since for s in pages[-1].sessions)
 
 
+def has_session(pages: list[Page], matches: Callable[[Session], bool] | None) -> bool:
+    """続きがあるのに、末尾のページまでに探している行（`matches`）が出たので打ち切ってよい、か。"""
+    if matches is None or not pages or not pages[-1].has_more:
+        return False
+    return any(matches(s) for p in pages for s in p.sessions)
+
+
 def next_after_id(pages: list[Page]) -> str | None:
     """取得順に渡されたページが揃っていれば None、続きがあれば次に渡す `after_id` を返す。
 
@@ -314,7 +322,7 @@ class ListingIncomplete(Exception):
 
 
 def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_all: bool = False,
-                 since: datetime | None = None) -> tuple[list[Page], bool]:
+                 since: datetime | None = None, found: Callable[[Session], bool] | None = None) -> tuple[list[Page], bool]:
     """結果ファイルを読み、ページの不足を検出し、`get_session` の結果で `session_context` を補う。
 
     `confirm_all` のときは、行に載っている `session_context` を信じず、`get_session` の結果がある行だけ確かめ済みとする。
@@ -322,7 +330,7 @@ def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_a
     """
     pages = load_pages(page_paths)
     after_id = next_after_id(pages)  # 順序の誤りはここで検出する
-    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_PAGES) or is_older_than(pages, since)
+    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_PAGES) or is_older_than(pages, since) or has_session(pages, found)
     if after_id is not None and not truncated:
         raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit=100, after_id="{after_id}") の結果を末尾に足す')
     if confirm_all:
