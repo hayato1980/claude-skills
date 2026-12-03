@@ -12,8 +12,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bundles import (ARCHIVED, EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, Grouping, ListingIncomplete, Session, detail_session, group, issue_branch,
-                      needs_context_message, parse_timestamp, read_listing)
+from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
+                      issue_branch, needs_context_message, parse_timestamp, read_listing)
 from .environment import default_repo, default_self_id
 
 
@@ -31,14 +31,6 @@ class Target:
             raise ValueError("--pr には --head（PR の head ブランチ）が要る")
         # --head があれば対象ブランチはそれ。無ければ issue のブランチ（claude/issue-<番号>）。
         return cls(args.issue, args.pr, args.head or issue_branch(args.issue))
-
-    def tagged(self, s: Session) -> bool:
-        return self.issue in s.issue_numbers() if self.issue is not None else self.pr in s.pr_numbers()
-
-    def is_fixer(self, s: Session, repo: str, self_id: str) -> bool:
-        """親の `get_session` の結果が、今の規則どおりの修正側か（アーカイブ済みでない・自分でない・対象のタグ・このリポ・対象ブランチではない）。"""
-        return (s.status != ARCHIVED and s.id != self_id and self.tagged(s) and s.in_repo(repo)
-                and s.revision != self.branch)
 
     def bundle(self, grouping: Grouping) -> list[Session]:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
@@ -85,10 +77,15 @@ def run(argv: list[str]) -> int:
         print(e, file=sys.stderr)
         return 1
 
+    issues = {target.issue} if target.issue is not None else None
+    prs = {target.pr} if target.pr is not None else None
     parent = args.parent and args.want == "fixer" and _parent_detail(args.parent, args.session)
-    if parent and target.is_fixer(parent, repo, args.self_id):
-        print(f"found {parent.id}")
-        return 0
+    if parent:
+        # 親の確認も、ページの行と同じ規則（group と役割の判定）に通す。規則を 2 か所に書かない（判断 0008）。
+        grouping = group([Page([parent], False, None)], args.self_id, issues, repo, prs=prs)
+        if [s for s in target.bundle(grouping) if s.revision != target.branch]:
+            print(f"found {parent.id}")
+            return 0
     if not args.pages:
         print('list_sessions(mine=true, limit=100) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
@@ -101,8 +98,7 @@ def run(argv: list[str]) -> int:
         print(f"結果ファイルを読めない: {e}", file=sys.stderr)
         return 1
 
-    grouping = group(pages, args.self_id, {target.issue} if target.issue is not None else None, repo,
-                     prs={target.pr} if target.pr is not None else None)
+    grouping = group(pages, args.self_id, issues, repo, prs=prs)
     if grouping.needs_context:
         print(needs_context_message(grouping.needs_context), file=sys.stderr)
         return EXIT_NEEDS_CONTEXT
