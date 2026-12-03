@@ -22,7 +22,7 @@ from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
 from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_PAGES, Grouping, ListingIncomplete,
-                      bucket_short, group, issue_branch, needs_context_message, read_listing)
+                      bucket_short, group, issue_branch, needs_context_message, read_listing, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 
 _GH_API = "https://api.github.com"
@@ -164,6 +164,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
 
     try:
         pages, truncated = read_listing(args.pages, args.session)
+        validate_buckets(pages)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
         return EXIT_INCOMPLETE

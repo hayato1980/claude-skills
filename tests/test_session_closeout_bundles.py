@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from session_closeout.bundles import ARCHIVED, group, is_truncated, next_after_id, parse_page, repo_from_remote_url
+from session_closeout.bundles import ARCHIVED, group, is_truncated, next_after_id, parse_page, repo_from_remote_url, validate_buckets
 
 REPO = "acme/widgets"
 
@@ -40,7 +40,7 @@ def _row(
 
 
 def _page_json(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
-    return json.dumps({"ccr": {"data": rows, "has_more": has_more, "last_id": rows[-1]["id"] if rows else None}})
+    return json.dumps({"ccr": {"data": rows, "has_more": has_more, "last_id": rows[-1].get("id") if rows else None}})
 
 
 def _saved_file(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
@@ -136,13 +136,18 @@ class TestStatusBucket:
         row = _row("s9", tags=["issue-1"])
         del row["status_bucket"]
         with pytest.raises(ValueError, match="s9 の status_bucket が想定外: None"):
-            parse_page(_page_json([row]))
+            validate_buckets([parse_page(_page_json([row]))])
 
     def test_unknown_bucket_fails_loud(self) -> None:
         row = _row("s9", tags=["issue-1"])
         row["status_bucket"] = "SESSION_STATUS_BUCKET_SOMETHING_NEW"
         with pytest.raises(ValueError, match="SOMETHING_NEW"):
-            parse_page(_page_json([row]))
+            validate_buckets([parse_page(_page_json([row]))])
+
+    def test_row_without_id_fails_loud_not_with_a_traceback(self) -> None:
+        # 手で抜いた行から id が落ちたとき（#88）。KeyError ではなく、何が欠けたかを言う ValueError にする。
+        with pytest.raises(ValueError, match="id が無い"):
+            parse_page(_page_json([{"session_status": "SESSION_STATUS_IDLE", "tags": ["issue-1"]}]))
 
     def test_archived_session_bucket_is_not_checked(self) -> None:
         row = _row("old", tags=[], status=ARCHIVED)
