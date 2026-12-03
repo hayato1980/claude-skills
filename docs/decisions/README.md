@@ -14,3 +14,4 @@
 | [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない |
 | [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | 払い出された tdd は、シームをオーナーと合意せず、issue に記録して進む |
 | [0010](./0010-dispatch-gate-lives-in-one-script.md) | 払い出す前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く |
+| [0011](./0011-consumer-ci-does-not-run-on-draft-prs.md) | 利用側の CI は draft の PR では回さず、共有の検査（`check-agent-headings`）で揃える |

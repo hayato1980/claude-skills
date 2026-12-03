@@ -13,10 +13,11 @@
 
 ## CI が走る条件
 
-`.github/workflows/ci.yml` は `pull_request` の `opened` / `synchronize` / `reopened` / `ready_for_review` と、main への push で走る。
+`.github/workflows/ci.yml` は `pull_request` の `opened` / `ready_for_review` と、main への push で走る。`test` ジョブは draft の PR では動かない（ジョブの `if` で除く）。
 
-- **往復中（draft）の push でも CI は走り直す**（`synchronize`）。
-- draft → ready の遷移でも走る（`ready_for_review`）。`ready_wait_merge.sh` はこの run を待つ。
+- **draft の PR では CI は走らない。** 往復中（draft）の push でも走らない（`synchronize` を持たない）。手元で `## push 前に流すコマンド` を流してから push する。
+- **ready 化後の push でも再実行されない。** 回し直すには「draft に戻す → 再度 ready」。
+- draft → ready の遷移で走る（`ready_for_review`）。`ready_wait_merge.sh` はこの run を待つ。最初から ready で開いた PR は `opened` で走る。
 - 止めるジョブは `test` だけ（`docs/agents/pr-merge-gate.md`）。
 
 ## push 前に流すコマンド
@@ -28,6 +29,7 @@ shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks
 ruff check .
 python -m pytest tests -q
 python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
+python .github/actions/check-agent-headings/check_draft_ci.py --root .
 npx --yes @anthropic-ai/claude-code plugin validate .
 ```
 
