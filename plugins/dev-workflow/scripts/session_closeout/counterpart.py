@@ -90,7 +90,7 @@ def run(argv: list[str]) -> int:
         print('list_sessions(mine=true, limit=100) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
     try:
-        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
+        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since, require_bucket=False)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
         return EXIT_INCOMPLETE

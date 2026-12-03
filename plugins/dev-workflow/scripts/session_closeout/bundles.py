@@ -118,10 +118,10 @@ def _lenient_timestamp(text: str | None) -> datetime | None:
         return None
 
 
-def _session(row: dict[str, Any]) -> Session:
+def _session(row: dict[str, Any], *, require_bucket: bool = True) -> Session:
     status = row.get("session_status", "")
     bucket = row.get("status_bucket")
-    if status != ARCHIVED and bucket not in KNOWN_BUCKETS:
+    if require_bucket and status != ARCHIVED and bucket not in KNOWN_BUCKETS:
         raise ValueError(f"{row.get('id')} の status_bucket が想定外: {bucket!r}（既知: {sorted(KNOWN_BUCKETS)}）")
     context = row.get("session_context")
     ref = _source_ref(context)
@@ -138,7 +138,7 @@ def _session(row: dict[str, Any]) -> Session:
     )
 
 
-def parse_page(text: str) -> Page:
+def parse_page(text: str, *, require_bucket: bool = True) -> Page:
     """保存された結果ファイル（ラッパー行つき）か、素の JSON のどちらかを読む。"""
     payload: Any = None
     for line in text.splitlines():
@@ -154,17 +154,17 @@ def parse_page(text: str) -> Page:
     if "data" not in body:
         raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
     return Page(
-        sessions=[_session(r) for r in body["data"]],
+        sessions=[_session(r, require_bucket=require_bucket) for r in body["data"]],
         has_more=bool(body.get("has_more")),
         last_id=body.get("last_id"),
     )
 
 
-def load_pages(paths: list[Path]) -> list[Page]:
+def load_pages(paths: list[Path], *, require_bucket: bool = True) -> list[Page]:
     pages = []
     for p in paths:
         try:
-            pages.append(parse_page(p.read_text(encoding="utf-8")))
+            pages.append(parse_page(p.read_text(encoding="utf-8"), require_bucket=require_bucket))
         except ValueError as e:
             raise ValueError(f"{p}: {e}") from e
     return pages
@@ -330,13 +330,13 @@ class ListingIncomplete(Exception):
 
 
 def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_all: bool = False,
-                 since: datetime | None = None) -> tuple[list[Page], bool]:
+                 since: datetime | None = None, require_bucket: bool = True) -> tuple[list[Page], bool]:
     """結果ファイルを読み、ページの不足を検出し、`get_session` の結果で `session_context` を補う。
 
     `confirm_all` のときは、行に載っている `session_context` を信じず、`get_session` の結果がある行だけ確かめ済みとする。
     戻り値は (ページ, 打ち切ったか)。不足は ListingIncomplete、読めない入力は ValueError / OSError。
     """
-    pages = load_pages(page_paths)
+    pages = load_pages(page_paths, require_bucket=require_bucket)
     after_id = next_after_id(pages)  # 順序の誤りはここで検出する
     truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_PAGES) or is_older_than(pages, since)
     if after_id is not None and not truncated:

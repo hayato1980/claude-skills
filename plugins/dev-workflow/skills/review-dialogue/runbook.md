@@ -49,7 +49,7 @@
 **判定はスクリプトが持つ。** 候補の絞り込み・自分の除外・向き・曖昧なときの拒否は `scripts/ci/session_closeout.sh counterpart` の 1 か所だけにあり（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）、この文書にも他のスキルにも写さない。MCP を呼んで結果ファイルを渡す手順だけが prose に残る。
 
 0. **レビュー側が修正側を引くとき（`--want fixer`）だけ、先に親を確かめる。** `mcp__claude-code-remote__get_session()` を `session_id` を省略して呼び（自分の記録が返る）、`parent_session_id` を読む。それを `get_session(session_id=<その id>)` で引いて保存し、手順 2 で `--parent <その id>` と `--session <保存ファイル>` として渡す。払い出されたレビュー側の親は修正側なので、その結果で修正側と確かめられれば、スクリプトは一覧を読まずに `found <親>` を返す（アーカイブされていない古いセッションが散らばるアカウントで rc=2 が続く問題 → #83）。親が無い・修正側でない（アーカイブ済み・別の issue・レビュー側と同じブランチ）ときは、そのまま手順 1 へ進む。
-1. 一覧を取る。結果は大きく、ツールが**ファイルに保存する**ので、保存されたパスをそのまま使う（`limit` は API の上限 100）。`list_sessions` の結果がファイルに保存されず、画面にそのまま返ってきたときは、その JSON（`{"ccr":{"data":[…],…}}`）をそのままファイルに書いて渡してよい（`get_session` と同じ扱い）。相手をスクリプトを通さず自分で決めない。
+1. 一覧を取る。結果は大きく、ツールが**ファイルに保存する**ので、保存されたパスをそのまま使う（`limit` は API の上限 100）。`list_sessions` の結果がファイルに保存されず、画面にそのまま返ってきたときは、その JSON（`{"ccr":{"data":[…],…}}`）をそのままファイルに書いて渡してよい（`get_session` と同じ扱い）。**行が多く、長い文字列（`post_turn_summary` など）で書き写せないときは、まず `limit` を 20 前後に下げて取り直す**（足りなければ手順 3 の rc=2 の経路でページを重ねる）。それでも書き写せず手で抜くときは、`counterpart` が読む次の項目だけを行ごとに残す: `id`・`session_status`・`tags`・`created_at`（`--since` を渡すときだけ効く）と、外側の `{"ccr":{"data":[…],"has_more":…,"last_id":…}}`。**`status_bucket` や `title` などは要らない**（`gate` / `judge` が読む一覧は別で、こちらは厳格）。行を落とさない・id を書き間違えない。相手をスクリプトを通さず自分で決めない。
 
    ```
    mcp__claude-code-remote__list_sessions(mine=true, limit=100)

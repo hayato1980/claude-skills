@@ -325,3 +325,14 @@ def test_parent_is_ignored_when_looking_for_the_reviewer(tmp_path: Path, capsys:
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--parent", "session_fix", str(_first_page_without_the_parent(tmp_path)),
                        detail], capsys)
     assert rc == EXIT_INCOMPLETE and out == ""
+
+
+def test_hand_trimmed_rows_without_status_bucket_still_find_the_counterpart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 画面に返った長い一覧を手で抜くとき、counterpart が要る項目だけ残せば通る（#88）。status_bucket は要らない。
+    rows = [{"id": sid, "session_status": "SESSION_STATUS_IDLE", "tags": ["issue-49"], "created_at": "2026-01-01T00:00:00Z"}
+            for sid in ("session_fix", "session_rev")]
+    revisions = {"session_fix": "main", "session_rev": ISSUE_BRANCH}
+    rc, out, _ = _ask(tmp_path, capsys, rows, revisions, "--want", "fixer", "--issue", "49")
+    assert (rc, out.strip()) == (0, "found session_fix")
