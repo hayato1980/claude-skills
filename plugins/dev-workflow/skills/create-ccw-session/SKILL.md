@@ -28,7 +28,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | 同上 | `## タグの決め方` | `create_session` の `tags` 第 3 要素（領域／種別）をどこから取るか |
 | 同上 | `## モデル表に足す行` | 共通のモデル表に足す、リポ固有スキルの行 |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
-| `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo。`issue_read` に渡す |
+| `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo。`gh api repos/{owner}/{repo}/issues/<番号>` に渡す |
 
 `ccw-dispatch.md` が無い、または上の見出しが欠けているときは、**推測で進めず、ユーザーに聞いて止まる**
 （`source_url` を誤ると別のリポジトリで子が走る）。
@@ -314,7 +314,7 @@ PR のときの `create_session` の引数は次のとおり。ほかは上の�
 | `title` | `PR #<番号> [review-dialogue] <PR タイトル逐語>` |
 | `tags` | `["review-dialogue", "pr-<PR番号>", "<第 3 要素>"]`（第 3 要素は上の表と同じ決め方） |
 | `prompt` | ``PR #<PR番号> に取り組む。Skill ツールで `dev-workflow:review-dialogue` を引数 `#<PR番号>` で発動する。`` — 読み替えの指示は書かない |
-| `source_revision` / `outcome_branch` | PR の **head ブランチ名**そのもの（`pull_request_read` で読む） |
+| `source_revision` / `outcome_branch` | PR の **head ブランチ名**そのもの（`gh api repos/{owner}/{repo}/pulls/<PR番号>` の `head.ref` で読む） |
 
 **修正側は、その PR を作ったセッション（＝払い出すこのセッション自身）。** 修正側は `pr-<PR番号>` タグを持たないので、
 **`create_session` の前に自分へ付ける**:
@@ -335,7 +335,7 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
 
 1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、保存ファイル（保存されず画面に返ったときは、その JSON をファイルに書いて渡す → runbook 手順 1）を
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 の**呼び方と終了コードの扱い**（2 = 次のページ、
-   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `issue_read` から。打ち切りの根拠になる）。
+   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。打ち切りの根拠になる）。
    判定の規則（候補・自分の除外・revision）はスクリプトの 1 か所だけにあり、ここには写さない。
    - `found <session_id>` → 既に走っている。払い出さず、既存のものに任せる —— 2 本走らせると往復の「相手を引く」で相手が
      2 件ヒットし、どちらも起こせなくなる。

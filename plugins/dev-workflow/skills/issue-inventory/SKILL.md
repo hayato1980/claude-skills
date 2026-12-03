@@ -8,7 +8,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 **`/triage` ではない。** `/triage` は自分が作っていない issue（外部からのバグ報告・要望）を agent-ready にするための入口。このスキルは既に agent-ready（またはそれに近い）open issue の**山**から、次の数件を選び出す出口側の作業。
 
-このスキルは tracker への書き込み（ラベル変更・コメント・クローズ）を確認なしで行える（`allowed-tools`）。`deferred` ラベルの作成を確認なしで行えるのは `gh` 経路だけで、MCP のラベル作成ツールは許可に入れていない（現行の GitHub MCP にラベル作成ツールが無いため。ある環境では許可プロンプトが出る）。許可の歯止めは手順 7 の**まとめて 1 回の承認**にある —— 承認前に書き込まない。
+このスキルは tracker への書き込み（ラベル変更・コメント・クローズ）を確認なしで行える（`allowed-tools`）。`deferred` ラベルの作成（`gh api repos/{owner}/{repo}/labels -f name=deferred`）も同じ許可で行える。許可の歯止めは手順 7 の**まとめて 1 回の承認**にある —— 承認前に書き込まない。
 
 ## 発動トリガー
 
@@ -25,7 +25,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 **tracker（どのリポジトリの課題か）**: 対象リポジトリに `docs/agents/issue-tracker.md` があればそれに従う。無ければ `git remote -v` から決める。どちらからも決まらなければユーザーに tracker を聞いて停止する（推測で進めない）。
 
-**操作手段（GitHub の場合）**: `issue-tracker.md` の有無や記述に関係なく、実行環境で決める。`gh api`（REST）を使う。クラウドの実行環境では GraphQL が通らず、`gh issue` / `gh pr` などの porcelain も使えない。`gh` が無ければユーザーに伝えて停止する（判断: `gh api` を正とし、MCP は併記しない。MCP が使えない環境で読み替えを毎回考えさせないため）。以降の手順の「ラベル取得操作」などは、ここで決めた手段で行う。
+**操作手段（GitHub の場合）**: `issue-tracker.md` の有無や記述に関係なく、実行環境で決める。`gh api`（REST）を使う。クラウドの実行環境では GraphQL が通らず、`gh issue` / `gh pr` などの porcelain も使えない。`gh` が無ければユーザーに伝えて停止する（→ [判断 0012](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0012-github-operations-use-gh-api-rest.md)）。以降の手順の「ラベル取得操作」などは、ここで決めた手段で行う。
 
 対象リポジトリに `docs/agents/triage-labels.md` があれば、ここで一緒に読む。手順 3・4・7 の**リポジトリ固有の扱い**（棚卸しで除外するラベル、払い出せないラベル、評価の補正）はそこに書かれている。
 
@@ -35,7 +35,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 - 両方あれば通常モードで進む。
 - `deferred` が無ければ「ラベル無しモード」に落ちる。今回の棚卸しはラベル無しモードのまま最後まで進める（停止しない）。
-  - 手順 1 で決めた操作手段にラベル作成の手段がある（`gh` が使える、またはこのセッションの MCP にラベル作成ツールがある）なら、`deferred` の作成を手順 7 の書き込み提案に含める（承認後に実行する。ここでは作らない）。
+  - `gh api` が使えるなら、`deferred` の作成（`gh api repos/{owner}/{repo}/labels -f name=deferred ...`、付与は `issues/<番号>/labels`）を手順 7 の書き込み提案に含める（承認後に実行する。ここでは作らない）。
   - 無ければ、出力の末尾に「`deferred` ラベルが無いため見送り判断はラベルに残せません。オーナーに作成を依頼してください」と 1 行添える。
 - `duplicate` が無い場合も同様に 1 行案内して続行する（GitHub ではデフォルトで存在するため、通常は起きない）。
 

@@ -36,7 +36,7 @@ git merge-base HEAD origin/main
 
 ### 2. 対象 PR を特定する
 
-引数 `#<番号>` は issue 番号と PR 番号のどちらでもよい。`gh api repos/{owner}/{repo}/issues/<番号>` で引き、結果に `pull_request` があれば**その番号が PR**（head ブランチ名は `gh api repos/{owner}/{repo}/pulls/<番号>` の `head.ref` で読む）。無ければ issue なので、`head` が `claude/issue-<番号>` の open PR を GitHub 側で探す（`gh api -X GET repos/{owner}/{repo}/pulls -f state=open -f head={owner}:claude/issue-<番号>`）。
+引数 `#<番号>` は issue 番号と PR 番号のどちらでもよい。`gh api repos/{owner}/{repo}/issues/<番号>` で引き、結果に `pull_request` があれば**その番号が PR**（head ブランチ名は `gh api repos/{owner}/{repo}/pulls/<番号>` の `head.ref` で読む）。無ければ issue なので、`head` が `claude/issue-<番号>` の open PR を GitHub 側で探す（`gh api -X GET repos/{owner}/{repo}/pulls -f state=open -F head={owner}:claude/issue-<番号>`）。
 
 ### 3. 上流 `mattpocock-skills:code-review` を呼ぶ
 
@@ -62,7 +62,7 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 
 - `axis`: `Standards` か `Spec`
 - `file`: 該当ファイルパス
-- `line`: 行に紐づく指摘のみ持たせる（紐づかなければ省略し、手順 5 で `subjectType=FILE` として扱う）
+- `line`: 行に紐づく指摘のみ持たせる（紐づかなければ省略し、手順 5 で `subject_type=file` として扱う）
 - `body`: 投稿本文。先頭に役割マーカー `[レビュー]` を含める（→ [役割マーカー](./runbook.md#3-本文の先頭に役割マーカーを置く)）
 
 **このファイルの書き出しを、投稿より先の完了条件にする。** 書き出しを終えるまで手順 5 へ進まない —— 投稿が途中で失敗しても、同じセッションがこのファイルを読み直して続きから投稿し直せるようにするため。投稿という副作用の前に完了条件を 1 つ置く効果もある。`.scratch/` は `.gitignore` に入れておく（レビュー側は push しないのでこのファイル自体が commit されることはないが、念のため）。
@@ -72,10 +72,11 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 手順 4 のファイルを読み、指摘ごとに 1 thread を作る。
 
 ```
-gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # event=COMMENT、comments[] に指摘を並べて 1 回で投稿する
+gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # 行に紐づく指摘: event=COMMENT、comments[]（path・line・side・body）を並べて 1 回で投稿する
+gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subject_type=file -f commit_id=... -f body=...   # ファイル単位の指摘: 1 件ずつ
 ```
 
-具体の作法（`subjectType` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。
+具体の作法（`subject_type` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。
 
 ### 6. 購読と自己チェックインを張る
 

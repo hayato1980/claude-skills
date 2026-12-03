@@ -178,8 +178,8 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 |---|---|
 | 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
-| issue・PR を読む | `issue_read`、`list_pull_requests`、`pull_request_read`、`search_issues` |
+| issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |
-| 着地させる | `add_issue_comment`、`issue_write` |
+| 着地させる | `gh api repos/{owner}/{repo}/issues/<番号>/comments`（コメント）、`issues`（起票）、`issues/<番号>/labels`（ラベル） |
 | 払い出す | `create_session`（引数は `create-ccw-session`） |
 | 片付ける | `archive_session`（戻すときは `unarchive_session`） |

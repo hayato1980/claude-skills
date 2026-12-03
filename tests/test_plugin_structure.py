@@ -9,21 +9,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from conftest import PLUGIN, REPO_ROOT, SCRIPTS, TEMPLATES
 
 SKILLS = ["issue-inventory", "review-dialogue", "create-ccw-session", "ready-merge", "session-closeout", "retro-closeout"]
-FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
-
-
-def frontmatter(path: Path) -> dict[str, str]:
-    m = FRONTMATTER.match(path.read_text(encoding="utf-8"))
-    assert m, f"frontmatter がありません: {path}"
-    fields: dict[str, str] = {}
-    for line in m.group(1).splitlines():
-        if ":" in line and not line.startswith((" ", "-")):
-            key, _, value = line.partition(":")
-            fields[key.strip()] = value.strip().strip('"')
+def frontmatter(path: Path) -> dict[str, object]:
+    """先頭の YAML 文書（--- で囲まれた部分）を YAML の読み取り器に評価させる（判断 0007）。"""
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---\n"), f"frontmatter がありません: {path}"
+    fields = next(yaml.safe_load_all(text))
     return fields
 
 
@@ -36,7 +31,7 @@ def test_skill_has_matching_name_and_description(name: str) -> None:
 
 def test_ready_merge_is_owner_invoked_only() -> None:
     fm = frontmatter(PLUGIN / "skills" / "ready-merge" / "SKILL.md")
-    assert fm["disable-model-invocation"] == "true"
+    assert fm["disable-model-invocation"] is True
     assert fm["allowed-tools"] == "Bash(scripts/ci/ready_wait_merge.sh*)"
 
 

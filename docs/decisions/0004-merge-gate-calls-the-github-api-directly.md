@@ -2,7 +2,7 @@
 
 ## 背景
 
-CCW には `gh` CLI が無い。draft PR を ready 化し、CI を待ち、green ならマージする一連を 1 コマンドにしたい。
+CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.md) の時点では `gh api` が通る。ただし下の決めたことは、5・6 の別の事情で変わらない）。draft PR を ready 化し、CI を待ち、green ならマージする一連を 1 コマンドにしたい。
 
 ## 決めたこと
 

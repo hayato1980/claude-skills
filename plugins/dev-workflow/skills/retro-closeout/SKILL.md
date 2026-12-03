@@ -15,7 +15,7 @@ Use this skill when: このセッションが作った PR がマージされ、�
 
 **修正側は、PR がマージされたらオーナーの指示を待たずにこのスキルを実行する。** 起きる経路は、レビュー側がマージ後に張るポーク（→ [runbook](../review-dialogue/runbook.md) 7-2b）か、PR 購読の merged イベント（オーナーがマージしたとき）。merged イベントは届く保証が無く、届かずに残ったセッションは親の [`session-closeout`](../session-closeout/SKILL.md) が拾う。
 
-`pull_request_read(method="get")` で `merged` が true でなければ、何もせず終わる。
+`gh api repos/{owner}/{repo}/pulls/<PR番号> --jq .merged` で `merged` が true でなければ、何もせず終わる。
 
 ---
 

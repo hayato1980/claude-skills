@@ -61,7 +61,7 @@
    scripts/ci/session_closeout.sh counterpart --want <reviewer|fixer> --issue <番号> [--since <対象の作成時刻>] [--parent <自分の parent_session_id>] [<list_sessions の保存ファイル（取得順）>...] [--session <get_session の保存ファイル>]...
    ```
 
-   対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head <PR の head ブランチ>` を足す。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。**`--since` は `--want reviewer` のときだけ渡す**（修正側は対象より前に作られうる —— issue を持たない PR では PR を作ったセッション自身で、直接作業なら issue より前にもいる。`fixer` に渡すと古い行で打ち切られ、後ろのページの修正側を `none` と誤判定してポークが空振りする）。`--since` には対象の issue（`issue_read`）、PR を対象にするなら PR（`pull_request_read`）の `created_at` をそのまま渡す。相手のセッションは対象より前には作られないので、読んだ最も古い行がこの時刻より前に届いた時点で、スクリプトは続きのページを読まずに判定する（アーカイブ済みが溜まったアカウントで、`none` を言い切るために何ページも読まされない → #59）。省略すると今までどおり最後のページまで読む（`--want fixer` ではこれが正しい）。レビュー側を引くときは必ず渡す。自分の除外は、スクリプトが環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（接頭辞の違い `cse_` / `session_` も吸収する）。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
+   対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head <PR の head ブランチ>` を足す。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。**`--since` は `--want reviewer` のときだけ渡す**（修正側は対象より前に作られうる —— issue を持たない PR では PR を作ったセッション自身で、直接作業なら issue より前にもいる。`fixer` に渡すと古い行で打ち切られ、後ろのページの修正側を `none` と誤判定してポークが空振りする）。`--since` には対象の issue（`gh api repos/{owner}/{repo}/issues/<番号>`）、PR を対象にするなら PR（`gh api repos/{owner}/{repo}/pulls/<番号>`）の `created_at` をそのまま渡す。相手のセッションは対象より前には作られないので、読んだ最も古い行がこの時刻より前に届いた時点で、スクリプトは続きのページを読まずに判定する（アーカイブ済みが溜まったアカウントで、`none` を言い切るために何ページも読まされない → #59）。省略すると今までどおり最後のページまで読む（`--want fixer` ではこれが正しい）。レビュー側を引くときは必ず渡す。自分の除外は、スクリプトが環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（接頭辞の違い `cse_` / `session_` も吸収する）。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
 
 3. 終了コードで次を決める。
    - **2** → ページが足りない。stderr の `after_id` で `list_sessions(mine=true, limit=100, after_id=…)` を引き、保存ファイルを**末尾に足して**呼び直す。アーカイブ済みだけのページが 2 枚続けば、スクリプトがそこで打ち切る（実測 → #31）。
@@ -164,10 +164,11 @@ mcp__claude-code-remote__list_triggers(include_completed=true)
 ### 2. 指摘を 1 件 1 スレッドで投稿する
 
 ```
-gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # event=COMMENT、comments[] に指摘を並べて 1 回で投稿する
+gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # 行に紐づく指摘: event=COMMENT、comments[]（path・line・side・body）を並べて 1 回で投稿する
+gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subject_type=file -f commit_id=... -f body=...   # ファイル単位の指摘: 1 件ずつ
 ```
 
-- **行に紐づく指摘**は `subjectType="LINE"`、**紐づかない指摘**は `subjectType="FILE"` で該当ファイルに寄せる。
+- **行に紐づく指摘**は `reviews` の `comments[]`（`subject_type=line` 相当）で 1 回にまとめ、**紐づかない指摘**は `pulls/<番号>/comments`（`subject_type=file`）で該当ファイルに寄せて 1 件ずつ投稿する。REST の `reviews` の `comments[]` は `subject_type` を持てない。
 - **PR 本体コメントを指摘に使わない。** resolve できないので合意判定に載らない。本体コメントはサマリと決裂報告の専用。
 - どのファイルにも寄せられない指摘は、差分レビューの出力として粒度が粗すぎる。ファイルを名指しできる形まで具体化する。
 - `event` は **`COMMENT` のみ**。`APPROVE` / `REQUEST_CHANGES` は GitHub が自分の PR への承認・変更要求を拒否するため使えない（修正側・レビュー側・PR 作者はすべて同一アカウント）。
@@ -208,7 +209,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 
 **ready 化の前に、PR 本文が最終の差分と一致しているかを見る。** 食い違っていれば、**指摘スレッドとして投稿**し（PR 本体コメントにしない。[手順 2](#2-指摘を-1-件-1-スレッドで投稿する)）、直るまで resolve しない。直す責任は修正側（[修正側の手順 3](#3-指摘に応える)）。投稿したら[ラウンドを閉じ](#ラウンドの閉じ方両側共通)、全スレッドが resolved になったら本手順 7 をやり直す（同じターンで `mergeable_state` の確認や ready 化に進まない）。この確認は 7-1 より前にあるので、`needs-owner-merge` の経路でも行う。
 
-**ready 化の前に、コンフリクトが無いかを見る。** `pull_request_read(method="get")` の `mergeable_state` が `dirty` なら ready にせず、draft のまま下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く）。GitHub はコンフリクトを抱えた PR では `pull_request` 系の workflow を起動しないので、そのまま ready にすると `ready_wait_merge.sh` は check run を待ってタイムアウトするだけになる。`mergeable_state` は計算が遅れて `unknown` を返すことがあるので、そのときは数十秒おいて 1 回だけ取り直し、それでも `unknown` なら先へ進む（タイムアウト行で拾う）。
+**ready 化の前に、コンフリクトが無いかを見る。** `gh api repos/{owner}/{repo}/pulls/<番号> --jq .mergeable_state` の値 が `dirty` なら ready にせず、draft のまま下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く）。GitHub はコンフリクトを抱えた PR では `pull_request` 系の workflow を起動しないので、そのまま ready にすると `ready_wait_merge.sh` は check run を待ってタイムアウトするだけになる。`mergeable_state` は計算が遅れて `unknown` を返すことがあるので、そのときは数十秒おいて 1 回だけ取り直し、それでも `unknown` なら先へ進む（タイムアウト行で拾う）。
 
 #### 7-1. オーナーマージ対象かを判定する
 
@@ -226,7 +227,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 
 7-1 で当たった行が「判断の新設・変更」のとき、7-2a へ進む前に行う。1 行の PR 本体コメントだけでは、オーナーは何が変わったかを差分を開いて読み解くことになるため。
 
-新設・変更した判断の記録 1 件ごとに、そのファイルへ `subjectType="FILE"` のスレッドを立て（[手順 2](#2-指摘を-1-件-1-スレッドで投稿する)と同じ道具）、本文を次の形で書く。ビフォーは merge-base の版（`git show <merge-base>:<path>`）、アフターは PR の head の版から引用し、要約で済ませない。
+新設・変更した判断の記録 1 件ごとに、そのファイルへ `subject_type=file` のスレッドを立て（[手順 2](#2-指摘を-1-件-1-スレッドで投稿する)と同じ道具）、本文を次の形で書く。ビフォーは merge-base の版（`git show <merge-base>:<path>`）、アフターは PR の head の版から引用し、要約で済ませない。
 
 ```markdown
 [レビュー] 判断の変更の承認依頼（オーナー宛て。修正側は返信しない）
@@ -280,14 +281,14 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | マージ時に `Pull Request is not mergeable`（HTTP `405`） | マージコンフリクト | 下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く） |
 | マージ時に HTTP `409`（`Head branch was modified`） | 合意した後に head が変わった（修正側の push など） | **PR を取り直し、head SHA を、スクリプトを起動した時点の head（＝全スレッドを resolve して ready 化したときの SHA。起動前に控えておく）と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
 | それ以外（API 失敗等） | スクリプトが途中で止まった | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |
-| ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`update_pull_request` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、購読とチェックインは落とす |
+| ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、購読とチェックインは落とす |
 
 **CI が赤だったとき（コンフリクトも同じ）:**
 
 **直すのは修正側**（→ [修正側の手順 4](#4-ci-赤マージコンフリクトを自分で直す)）。レビュー側はゲートを閉じて知らせるだけ。
 
 1. **レビュー側が自分で PR を draft に戻す**（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI 側に「失敗時に draft へ戻す」ジョブがあっても、トークンの権限不足で戻らないことがある。直っていれば二重に戻すことになるが無害。**draft に戻さないと、修正の push 後に再 ready 化しても CI が回らない**（push では再実行されず、draft → ready の遷移でしか走り直さない。対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。
-2. CI の失敗を**指摘として**投稿する —— 失敗が指すファイルに `subjectType="FILE"` のスレッドを立て、落ちたジョブ名と失敗箇所を書く（コンフリクトなら衝突しているファイルに立てる）。修正側が先に起きて PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` を書いていても立てる（修正側はそのスレッドに対応済みの commit を返信する。往復は常にスレッドで閉じる）（→ [手順 2](#2-指摘を-1-件-1-スレッドで投稿する)）。指摘はスレッドとして存在することが条件なので、PR 本体コメントにはしない。
+2. CI の失敗を**指摘として**投稿する —— 失敗が指すファイルに `subject_type=file` のスレッドを立て、落ちたジョブ名と失敗箇所を書く（コンフリクトなら衝突しているファイルに立てる）。修正側が先に起きて PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` を書いていても立てる（修正側はそのスレッドに対応済みの commit を返信する。往復は常にスレッドで閉じる）（→ [手順 2](#2-指摘を-1-件-1-スレッドで投稿する)）。指摘はスレッドとして存在することが条件なので、PR 本体コメントにはしない。
 3. [ラウンドを閉じる](#ラウンドの閉じ方両側共通)。以降は通常の往復に戻り、全スレッドが resolved になったら本手順 7 をやり直す。修正側の返信が「基盤の問題（コードは直していない）」なら、それが妥当かをログで確かめて resolve し、**1 回だけ**本手順 7 をやり直す。同じ形で 2 回続いたら [8](#8-決裂--打ち切り--人へ渡す) と同じ形で人へ渡す。
 
 **購読とチェックインはマージを確認してから落とす。** ready にした直後に落とすと、赤で往復に戻ったときに相手の応答で起きられない。
@@ -350,7 +351,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 
 **CI が赤になった、またはコンフリクトが出たら、修正側が自分で判断して直す。** レビュー側のスレッドを待たない —— PR activity の CI 失敗通知・コンフリクト通知で起きたら、その場で取りかかる。レビュー側は push しないので、待っても誰も直さない。**ただし PR が ready（draft でない）の間は push しない**（次の段落）。
 
-**前提:** CI は push では再実行されず、draft → ready の遷移でしか走り直さないのが普通（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。ready 化はレビュー側だけが行う。ただし**赤のまま ready に残っていたら、修正側が draft に戻してよい**（`update_pull_request(draft=true)`。ゲートを閉じる方向の操作なので）。CI 側の「失敗時に draft へ戻す」ジョブは、トークンの権限不足で戻せないことがある。
+**前提:** CI は push では再実行されず、draft → ready の遷移でしか走り直さないのが普通（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。ready 化はレビュー側だけが行う。ただし**赤のまま ready に残っていたら、修正側が draft に戻してよい**（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`。ゲートを閉じる方向の操作なので）。CI 側の「失敗時に draft へ戻す」ジョブは、トークンの権限不足で戻せないことがある。
 
 **PR が ready（draft でない）の間は push しない。直すのは draft に戻ってから。** 修正側には、レビュー側がいまマージを試みているかが見えないので、見える状態（draft かどうか）で決める。ready の間に push すると head が変わり、レビュー側のマージが 409（`Head branch was modified`）で止まる。push で CI が走り直さないリポでは、取り込み後の head は CI も通っていない（走り直すリポでも、`ready_wait_merge.sh` が待っていた run とは別の head になる）。ready のままコンフリクトに気づいたら、直さずに待つ。**ただし、レビュー側が動いていない ready（7-2a の `--no-merge` で CI green のまま止まりオーナーのマージ待ち、など）なら待っても誰も動かない**。push せず、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。CI を待っている間に main が動いて衝突した場合は、マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2b の表）。上の「赤のまま ready に残っていたら draft に戻してよい」は、戻したあとなら push してよい、という意味でそのまま残る。
 
@@ -413,14 +414,14 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 
 | やること | ツール |
 |---|---|
-| スレッドを作る | `pull_request_review_write(create)` → `add_comment_to_pending_review` → `submit_pending` |
-| スレッド一覧と node ID | `pull_request_read(method="get_review_comments")` |
-| スレッドに返信 | `add_reply_to_pull_request_comment`（**数値の comment ID**） |
-| 解決 / 再オープン | `resolve_review_thread` / `pull_request_review_write(unresolve_thread)`（**node ID `PRRT_...`**） |
+| スレッドを作る | `gh api repos/{owner}/{repo}/pulls/<番号>/reviews`（行に紐づく指摘）／`pulls/<番号>/comments`（`subject_type=file`） |
+| スレッド一覧と comment ID | `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` |
+| スレッドに返信 | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<comment_id>/replies`（**数値の comment ID**） |
+| 解決 / 再オープン | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/comments/<comment_id>/resolve`（再オープンは `.../unresolve`。**数値の comment ID**） |
 | ready にする（オーナーマージ対象。CI を見届けて止める） | `scripts/ci/ready_wait_merge.sh --no-merge <PR番号>`（バックグラウンド。先頭に `bash` を付けず単独で → 7-2a） |
 | ready 化 → CI 待ち → マージ | `scripts/ci/ready_wait_merge.sh <PR番号>`（バックグラウンド。先頭に `bash` を付けず単独で → 7-2b） |
-| draft に戻す（CI 赤） | `update_pull_request(draft=true)` |
-| オーナーマージ対象の印 | `issue_write` でラベル `needs-owner-merge` を付ける |
+| draft に戻す（CI 赤） | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft` |
+| オーナーマージ対象の印 | `gh api repos/{owner}/{repo}/issues/<番号>/labels -f 'labels[]=needs-owner-merge'` でラベルを付ける |
 | 購読 / 解除 | `subscribe_pr_activity` / `unsubscribe_pr_activity` |
 | 相手を引く | `list_sessions`（`mine=true, limit=100`）→ `scripts/ci/session_closeout.sh counterpart`（手順 1） |
 | 相手を起こす | `create_trigger`（`persistent_session_id` ＋ `run_once_at`） |
@@ -439,7 +440,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 |---|---|---|
 | 1 | `create_trigger(persistent_session_id, run_once_at)` は相手セッションに届くか | **届く。** `last_run: SUCCEEDED`、発火 `session_id` の suffix がバインド先と一致、相手が実際に行動した。**本番の往復でも届いた** —— レビュー側が R1 を投稿して張ったポークが 15:33:58 に発火し、修正側が起床した |
 | 2 | `fire_trigger` による即時発火は届くか | **届かない。** 発火 `session_id` がバインド先と不一致、`last_run` は記録されず、5 分待っても相手は動かなかった |
-| 3 | 起こされた相手は GitHub 操作の手段を保つか | **保つ。** ポークで起きた子が issue の読み取りに成功した（記録時は MCP ツール。いまは `gh api`） |
+| 3 | 起こされた相手は GitHub 操作の手段を保つか | **保つ。** ポークで起きた子が issue の読み取りに成功した（記録時は MCP ツール。`gh api` での再確認は未実測） |
 | 4 | `run_once_at` はどこまで短く置けるか／実発火はいつか | **2 分後でも受理される**（`cron_expression` の「最短 1 時間」は掛からない）。**実発火の遅れは最大 60 秒、実測は 15〜59 秒**（n=5: 59 秒 ／ 15・16・29・53 秒）。**「約 60 秒」ではない** —— 中心値は 60 秒よりかなり小さい。実効遅延 ＝ 設定オフセット ＋ 最大 60 秒 |
 | 5 | 同じ PR を 2 セッションが購読でき、**両方にイベントが配信される**か | **登録は両方通る。封筒の到達は両方向で確認した** —— 初回の往復では「修正側 → レビュー側」のみ、2 回目の往復では**逆向き（レビュー側 → 修正側）の封筒も届いた**。ただし**封筒が起床させたのかは切り分けられていない**（下記）。**起床はポークで持ち、この配信には依存しない** |
 | 6 | 払い出された子が `subscribe_pr_activity` / `send_later` を持つか | **持つ**（`PushNotification` も） |
