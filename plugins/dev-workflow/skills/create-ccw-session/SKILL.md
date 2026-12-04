@@ -92,7 +92,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
 オーナー指定の語も親の案も**同じ門を通す**。
 
-1. `list_sessions(mine=true, limit=100)` を引き、保存ファイルを作る（作法・終了コード 2 / 3 の扱いは
+1. `list_sessions(mine=true, limit=100)` を引き、`scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>` で記録から結果を取り出してファイルにする（`gate` には `status_bucket` も要るが、記録の結果にはそのまま入っている。`pull` が使えないときの予備、終了コード 2 / 3 の扱いは
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 と同じ）。
 2. 流す: `scripts/ci/session_closeout.sh gate --issue <番号> --flow <フロー語> <保存ファイル>...`
    （`--flow` はプラグイン名の接頭辞なしの語。`#<PR番号>` だけのレビュー払い出しには使わない）。
@@ -333,7 +333,7 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
 するので必ず該当する）は、`claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を
 待たずに**自分自身で** review-dialogue セッションを払い出す。
 
-1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、保存ファイル（保存されず画面に返ったときは、その JSON をファイルに書いて渡す → runbook 手順 1）を
+1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、結果を `scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>` で記録から取り出したファイル（`pull` が使えないときの予備は runbook 手順 1）を
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 の**呼び方と終了コードの扱い**（2 = 次のページ、
    3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。打ち切りの根拠になる）。
    判定の規則（候補・自分の除外・revision）はスクリプトの 1 か所だけにあり、ここには写さない。

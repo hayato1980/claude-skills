@@ -7,6 +7,7 @@
 #
 # プラグイン本体の場所は ~/.claude/plugins/installed_plugins.json から探す。
 # 使い方: scripts/ci/session_closeout.sh [counterpart|events|gate] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
+#       scripts/ci/session_closeout.sh pull --tool <list_sessions|get_session> [--last N] --out <dir>  （引数は語ごとに --help）
 set -euo pipefail
 
 readonly PLUGIN_KEY="dev-workflow@hayato"

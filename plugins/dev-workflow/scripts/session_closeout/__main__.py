@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` で別の問い合わせになる → counterpart.py / events.py / gate.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
 終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 2 = ページが足りない（次の `after_id` を stderr に出す）/
@@ -137,6 +137,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .counterpart import run as run_counterpart
 
         return run_counterpart(args_in[1:])
+    if args_in[:1] == ["pull"]:
+        from .pull import run as run_pull
+
+        return run_pull(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 
