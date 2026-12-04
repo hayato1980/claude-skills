@@ -28,7 +28,7 @@ def _call(tool: str, call_id: str) -> dict[str, Any]:
     return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": call_id, "name": PREFIX + tool, "input": {}}]}}
 
 
-def _result(call_id: str, text: str) -> dict[str, Any]:
+def _result(call_id: str, text: str | list[dict[str, str]]) -> dict[str, Any]:
     return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call_id, "content": text}]}}
 
 
@@ -131,3 +131,16 @@ def test_no_result_for_the_tool_fails_instead_of_printing_nothing(
     rc, paths, err = _pull(tmp_path, capsys, "--tool", "list_sessions")
     assert (rc, paths) == (1, [])
     assert "list_sessions" in err
+
+
+def test_result_whose_content_is_a_list_of_text_blocks_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 実測: tool_result.content は文字列ではなく {"type": "text", "text": …} の配列で返ることがある。封筒内の行は字下げされる。
+    payload = {"data": [{"id": "session_c"}], "has_more": False}
+    indented = _envelope(payload).replace('{"ccr"', '    {"ccr"')
+    blocks = [{"type": "text", "text": indented}, {"type": "text", "text": "More rows exist than this page shows."}]
+    _transcript(tmp_path, monkeypatch, [_call("list_sessions", "t1"), _result("t1", blocks)])
+    rc, paths, _ = _pull(tmp_path, capsys, "--tool", "list_sessions")
+    assert rc == 0
+    assert [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths] == [{"ccr": payload}]

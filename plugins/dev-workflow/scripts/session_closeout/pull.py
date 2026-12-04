@@ -25,7 +25,8 @@ def _results(lines: list[str], tool: str) -> list[str]:
             if part.get("type") == "tool_use" and part.get("name") == _TOOL_PREFIX + tool:
                 calls.add(part["id"])
             elif part.get("type") == "tool_result" and part.get("tool_use_id") in calls:
-                out.append(part["content"])
+                body = part["content"]
+                out.append(body if isinstance(body, str) else "\n".join(b.get("text", "") for b in body))
     return out
 
 
