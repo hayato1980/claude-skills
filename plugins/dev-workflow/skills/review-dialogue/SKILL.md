@@ -41,10 +41,12 @@ git merge-base HEAD origin/main
 ### 3. 上流 `mattpocock-skills:code-review` を呼ぶ
 
 ```
-Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>。Standards の基準文書として <standards.md の絶対パス> も読むこと。Spec の基準は issue #<番号> の本文（「追記（オーナー承認済み）」を含む）。実装が本文の方針と違うのに、PR 本文やシームの記録に理由が無ければ Spec の指摘にすること")
+Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>。Standards の基準文書として <standards.md の絶対パス> も読むこと。Spec の基準は issue #<番号> の本文（「追記（オーナー承認済み）」を含む）。実装が本文の方針と違うのに、PR 本文と issue #<番号> の「シーム」見出しのコメントのどちらにも理由が無ければ Spec の指摘にすること")
 ```
 
 **`<standards.md の絶対パス>` は、このスキルを読み込んだときに示される base directory に `standards.md` を足して組み立てる。** このスキルはプラグインのキャッシュから読み込まれ、利用側のリポには `standards.md` が無い。上流が「リポを探す」手順では見つからず、SKILL.md からの相対パス（`./standards.md`）も利用側の作業ディレクトリからは解決できないので、**絶対パスで渡す**。渡し口は args の 1 つだけ。パスだけを args に足すと上流は spec の候補と取り違えるため、**「Standards の基準文書として」と役割を文に書く**。中身は上流にも SKILL.md にも写さない。
+
+**`<番号>` は手順 2 で特定した issue の番号。** 上流は spec を「コミットメッセージの issue 参照」から探すので、足した文で、本文（追記を含む）が基準であること、理由の置き場が PR 本文と issue の「シーム」見出しのコメント（修正側が最初のテストの前に残す記録）であることを明示する。
 
 **手順 1 で確定した基準点を渡した状態で呼ぶ。** 上流の Process 手順 1 は「基準点の指定が無ければユーザーに聞く」だが、人のいない子セッションはここで止まりうる。基準点を渡すことで、その分岐に一度も入らせない。
 
