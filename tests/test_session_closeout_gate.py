@@ -246,3 +246,35 @@ class TestAllowDuplicate:
         rc, out, _ = _gate(tmp_path, capsys, "no-such-flow", [_row("session_A", ["no-such-flow", "issue-72"])], "--allow-duplicate")
         assert rc == EXIT_STOP
         assert [line.split()[1] for line in out.strip().splitlines()] == ["flow-not-found"]
+
+
+def _page_more(tmp_path: Path, rows: list[dict[str, Any]]) -> Path:
+    p = tmp_path / "page_more.json"
+    p.write_text(json.dumps({"ccr": {"data": rows, "has_more": True, "last_id": "s_last"}}), encoding="utf-8")
+    return p
+
+
+def _gate_since(tmp_path: Path, capsys: pytest.CaptureFixture[str], created_ats: list[str]) -> tuple[int, str, str]:
+    rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
+    page = _page_more(tmp_path, rows)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z", str(page)],
+              fetch=_open_issue)
+    cap = capsys.readouterr()
+    return rc, cap.out, cap.err
+
+
+def test_since_judges_without_more_pages_once_the_page_reaches_back_before_the_issue(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo_skill(tmp_path, "tdd")
+    rc, out, _ = _gate_since(tmp_path, capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"])
+    assert (rc, out.strip()) == (0, "pass")
+
+
+def test_since_still_asks_for_pages_while_every_row_is_newer_than_the_issue(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo_skill(tmp_path, "tdd")
+    rc, out, err = _gate_since(tmp_path, capsys, ["2026-12-04T10:00:00Z"])
+    assert (rc, out) == (2, "")
+    assert 'after_id="s_last"' in err

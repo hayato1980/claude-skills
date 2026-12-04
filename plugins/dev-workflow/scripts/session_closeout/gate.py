@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, ListingIncomplete, bucket_short, group, issue_branch,
-                      needs_context_message, read_listing, validate_buckets)
+                      needs_context_message, parse_timestamp, read_listing, validate_buckets)
 from .environment import default_repo, default_self_id
 from .judge import IssueState
 
@@ -61,13 +61,16 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     ap.add_argument("--allow-duplicate", action="store_true",
                     help="同じ issue の重複セッション（修正側＝push する側、またはレビューの同じフロー）が走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
+    ap.add_argument("--since", help="払い出す issue の作成時刻（ISO 8601）。読んだ最も古い行がこれより前に届いたら、"
+                    "続きのページを読まずに判定する（重複セッションは issue より前には作られない）。無ければ最後のページまで読む")
     args = ap.parse_args(argv)
     try:
         repo = args.repo or default_repo()
+        since = parse_timestamp(args.since) if args.since else None
         if not args.self_id:
             raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
                              "自分の除外が黙って無効になるので止める")
-        pages, _ = read_listing(args.pages, args.session)
+        pages, _ = read_listing(args.pages, args.session, since=since)
         validate_buckets(pages)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)

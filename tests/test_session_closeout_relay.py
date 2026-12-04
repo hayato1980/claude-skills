@@ -65,3 +65,55 @@ def test_relay_keeps_cwd_so_relative_result_paths_resolve(tmp_path: Path) -> Non
     )
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["bundles"] == []
+
+
+def _fake_version(cfg: Path, version: str) -> Path:
+    """プラグインのキャッシュに見立てた版。本体は、自分の版名と受け取った引数を出すだけのスクリプト。"""
+    root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / version
+    (root / "scripts").mkdir(parents=True)
+    script = root / "scripts" / "session_closeout.sh"
+    script.write_text(f'#!/usr/bin/env bash\necho "{version} $*"\n')
+    script.chmod(0o755)
+    return root
+
+
+def test_plugin_root_runs_that_version_instead_of_the_recorded_one(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    old, new = _fake_version(cfg, "old"), _fake_version(cfg, "new")
+    (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(
+        {"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(old)}]}}))
+    proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(new), "gate", "--issue", "1")
+    assert (proc.returncode, proc.stdout.strip()) == (0, "new gate --issue 1")
+
+
+def test_without_plugin_root_the_recorded_version_runs(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    old, _new = _fake_version(cfg, "old"), _fake_version(cfg, "new")
+    (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(
+        {"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(old)}]}}))
+    proc = _run(_repo(tmp_path), cfg, "gate", "--issue", "1")
+    assert (proc.returncode, proc.stdout.strip()) == (0, "old gate --issue 1")
+
+
+def test_plugin_root_outside_the_cache_stops_with_exit_1(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    outside = tmp_path / "elsewhere" / "dev-workflow"
+    (outside / "scripts").mkdir(parents=True)
+    script = outside / "scripts" / "session_closeout.sh"
+    script.write_text('#!/usr/bin/env bash\necho ran\n')
+    script.chmod(0o755)
+    proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(outside), "gate")
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert "plugins/cache" in proc.stderr
+
+
+def test_plugin_root_in_the_cache_but_not_dev_workflow_stops_with_exit_1(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    other = cfg / "plugins" / "cache" / "hayato" / "other-plugin" / "v1"
+    (other / "scripts").mkdir(parents=True)
+    script = other / "scripts" / "session_closeout.sh"
+    script.write_text('#!/usr/bin/env bash\necho ran\n')
+    script.chmod(0o755)
+    proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(other), "gate")
+    assert (proc.returncode, proc.stdout) == (1, "")

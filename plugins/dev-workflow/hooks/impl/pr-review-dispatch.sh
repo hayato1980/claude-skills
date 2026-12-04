@@ -101,10 +101,13 @@ head="${head#*:}"  # owner:branch 形の owner: を外す
 [[ "$head" =~ ^claude/issue-([0-9]+)$ ]] || exit 0
 issue="${BASH_REMATCH[1]}"
 
+# 中継に渡す根は、この hook 自身の置き場から組み立てる（CLAUDE_PLUGIN_ROOT は旧版のプロセスで旧版を指すので信じない）。
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+
 msg="あなたは claude/issue-${issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、"
 msg+="オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の「PR 作成後の自動レビュー払い出し」を"
 msg+="今すぐ実行せよ（対象 issue: #${issue}、ブランチ claude/issue-${issue}）。"
-msg+="list_sessions(mine=true, limit=100) の保存ファイルを scripts/ci/session_closeout.sh counterpart --want reviewer --issue ${issue} --since <issue_read の created_at> に渡す"
+msg+="list_sessions(mine=true, limit=100) の保存ファイルを scripts/ci/session_closeout.sh --plugin-root ${root} counterpart --want reviewer --issue ${issue} --since <issue_read の created_at> に渡す"
 msg+="（終了コード 2 = 次のページを足す、3 = get_session の結果を --session で足す。呼び方は review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
 msg+="found なら既に走っているので払い出さない。none なら create_session を 1 回呼ぶ。"
 msg+="ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら払い出さずに人へ渡す。判定を自分で書き直さない。"

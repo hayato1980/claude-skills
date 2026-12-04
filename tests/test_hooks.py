@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import HOOKS
+from conftest import HOOKS, PLUGIN
 
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
 DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
@@ -66,7 +66,7 @@ class TestPrReviewDispatch:
     def test_reminder_hands_the_lookup_to_the_counterpart_script(self) -> None:
         # 判断 0008: 相手引きの規則はスクリプトの 1 か所だけ。hook はその呼び方と、結果ごとの動作だけを渡す。
         ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "scripts/ci/session_closeout.sh counterpart --want reviewer --issue 7" in ctx
+        assert f"scripts/ci/session_closeout.sh --plugin-root {PLUGIN} counterpart --want reviewer --issue 7" in ctx
         assert "found なら" in ctx and "払い出さない" in ctx
         assert "none なら" in ctx and "create_session" in ctx
         assert "ambiguous" in ctx and "人へ渡す" in ctx
