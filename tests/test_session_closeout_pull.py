@@ -104,6 +104,7 @@ def test_pulled_files_go_straight_into_counterpart(
     row = {"id": "session_x", "session_status": "SESSION_STATUS_IDLE", "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
            "tags": ["issue-49"], "title": "t"}
     _transcript(tmp_path, monkeypatch, [_call("list_sessions", "t1"), _result("t1", _envelope({"data": [row], "has_more": False}))])
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_unrelated")  # counterpart は自分の session id を環境から読む
     rc, paths, _ = _pull(tmp_path, capsys, "--tool", "list_sessions")
     assert rc == 0
     rc = main(["counterpart", "--repo", "acme/widgets", "--want", "reviewer", "--issue", "49", *paths])
