@@ -11,13 +11,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .envelope import ccr_line
+
 _CATCHALL_KEY = "internal_anthropic_catchall"
 
 
 def _payload(text: str) -> Any:
-    for line in text.splitlines():
-        if line.lstrip().startswith('{"ccr"'):
-            return json.loads(line)
+    line = ccr_line(text)
+    if line is not None:
+        return json.loads(line)
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
