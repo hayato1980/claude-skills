@@ -11,6 +11,8 @@ Use this skill when: 払い出した子セッションが溜まり、終わっ�
 
 **親セッションで走らせる。** 判断の質がそのまま成果になる作業なので、直接開いたセッションなら `/model opus` に上げてから回す。
 
+**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根）を絶対パスにしたもの。中継はその版のスクリプトを呼ぶので、読み込んだスキル本文と呼ばれる本体の版が食い違わない（→ README「各リポに置く中継スクリプト」）。
+
 ## 発動トリガー
 
 - 「終わったセッションを片付けて」「セッションを締めて」
@@ -32,7 +34,7 @@ mcp__claude-code-remote__list_sessions(mine=true, limit=100)   # 結果はファ
 ```
 
 ```bash
-scripts/ci/session_closeout.sh <保存されたファイル（取得順）>... [--session <get_session の保存ファイル>]... [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
+scripts/ci/session_closeout.sh --plugin-root <根> <保存されたファイル（取得順）>... [--session <get_session の保存ファイル>]... [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
 - **ファイルは取得した順に並べる。** 終了コード 2 はページ不足で、stderr に出た `after_id` で `list_sessions` を呼び足し、保存されたファイルを末尾に足して再実行する。全ページを取るのは、相手が直近のセッションに限らないため。ただし**アーカイブ済みだけのページが 2 枚続いたら、そこで打ち切る**（一覧は新しい順で、実測では 3 ページ目以降が全件アーカイブ済み。数千件のアカウントで全ページを引かないため）。打ち切ったことは出力に「打ち切り: …」と出る（json は `truncated_after_archived_pages`）。枚数は固定（変える引数は無い）。空の最終ページを手で作って渡さない。最終ページ（`has_more=false`）が末尾以外にあると順序の誤りとして止まる。ただし**途中のページの抜けは検出できない**（ページの JSON は自分がどの `after_id` で引かれたかを持たない）ので、呼び足したファイルを飛ばさない
@@ -176,7 +178,7 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh` |
+| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh --plugin-root <根>` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |

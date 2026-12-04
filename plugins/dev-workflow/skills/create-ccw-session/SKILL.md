@@ -9,6 +9,8 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 対象: $ARGUMENTS
 
+**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根。`review-dialogue` が `standards.md` の絶対パスを組み立てるのと同じ考え方）を絶対パスにしたもの。中継はその版のスクリプトを呼ぶので、スキル本文と呼ばれる本体が食い違わない（→ README「各リポに置く中継スクリプト」）。
+
 引数が空（issue 番号も無い）なら、番号を指定するようユーザーに聞き返して終わる。
 
 **フローはオーナーの承認が必須。** フロー語が**明示されたらそれに従い**、親は判断しない。**無ければ親が
@@ -107,9 +109,9 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
 オーナー指定の語も親の案も**同じ門を通す**。
 
-1. `list_sessions(mine=true, limit=100)` を引き、`scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>` で記録から結果を取り出してファイルにする（`gate` には `status_bucket` も要るが、記録の結果にはそのまま入っている。`pull` が使えないときの予備、終了コード 2 / 3 の扱いは
+1. `list_sessions(mine=true, limit=100)` を引き、`scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_sessions --out <dir>` で記録から結果を取り出してファイルにする（`gate` には `status_bucket` も要るが、記録の結果にはそのまま入っている。`pull` が使えないときの予備、終了コード 2 / 3 の扱いは
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 と同じ）。
-2. 流す: `scripts/ci/session_closeout.sh gate --issue <番号> --flow <フロー語> <保存ファイル>...`
+2. 流す: `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語> --since <issue の created_at> <保存ファイル>...`（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。読んだ最も古い行がこれより前に届けば、続きのページを求めずに判定する）
    （`--flow` はプラグイン名の接頭辞なしの語。`#<PR番号>` だけのレビュー払い出しには使わない）。
 3. 結果の扱い:
    - 標準出力が `pass`（終了コード 0）→ 手順 5 へ進む。
@@ -348,9 +350,9 @@ mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"]
 するので必ず該当する）は、`claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を
 待たずに**自分自身で** review-dialogue セッションを払い出す。
 
-1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、結果を `scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>` で記録から取り出したファイル（`pull` が使えないときの予備は runbook 手順 1）を
+1. 既存のレビューが無いか確かめる。`list_sessions(mine=true, limit=100)` を引き、結果を `scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_sessions --out <dir>` で記録から取り出したファイル（`pull` が使えないときの予備は runbook 手順 1）を
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 の**呼び方と終了コードの扱い**（2 = 次のページ、
-   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。打ち切りの根拠になる）。
+   3 = `get_session` で補う）で `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号> --since <issue の created_at> …` に渡す（`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` から。打ち切りの根拠になる）。
    判定の規則（候補・自分の除外・revision）はスクリプトの 1 か所だけにあり、ここには写さない。
    - `found <session_id>` → 既に走っている。払い出さず、既存のものに任せる —— 2 本走らせると往復の「相手を引く」で相手が
      2 件ヒットし、どちらも起こせなくなる。
@@ -475,7 +477,7 @@ PR をマージしても "Other" のまま変わらない。
 | 追加指示を送る | `mcp__claude-code-remote__send_message` |
 | 止める | `mcp__claude-code-remote__interrupt_session` |
 | 終わったセッションを片付ける | `mcp__claude-code-remote__archive_session`（知見の着地と後続の払い出しを済ませてから） |
-| 払い出し済み・往復の相手を引く | `mcp__claude-code-remote__list_sessions`（`mine=true`, `limit=100`）の保存ファイルを `scripts/ci/session_closeout.sh counterpart` に渡す。作法の正準は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 |
+| 払い出し済み・往復の相手を引く | `mcp__claude-code-remote__list_sessions`（`mine=true`, `limit=100`）の保存ファイルを `scripts/ci/session_closeout.sh --plugin-root <根> counterpart` に渡す。作法の正準は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 |
 
 **`list_sessions` の `tags` 引数では絞り込めない。** この引数は OAuth caller 専用で、セッションの中から呼ぶとエラーに
 なる。**払い出し時に `tags` を付けているのはこのスキルなので、引く側が何を頼りにするかはここの責任範囲にある。**
