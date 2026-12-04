@@ -49,7 +49,7 @@
 **判定はスクリプトが持つ。** 候補の絞り込み・自分の除外・向き・曖昧なときの拒否は `scripts/ci/session_closeout.sh counterpart` の 1 か所だけにあり（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）、この文書にも他のスキルにも写さない。MCP を呼んで結果ファイルを渡す手順だけが prose に残る。
 
 0. **レビュー側が修正側を引くとき（`--want fixer`）だけ、先に親を確かめる。** `mcp__claude-code-remote__get_session()` を `session_id` を省略して呼び（自分の記録が返る）、`parent_session_id` を読む。それを `get_session(session_id=<その id>)` で引いて保存し、手順 2 で `--parent <その id>` と `--session <保存ファイル>` として渡す。払い出されたレビュー側の親は修正側なので、その結果で修正側と確かめられれば、スクリプトは一覧を読まずに `found <親>` を返す（アーカイブされていない古いセッションが散らばるアカウントで rc=2 が続く問題 → #83）。親が無い・修正側でない（アーカイブ済み・別の issue・レビュー側と同じブランチ）ときは、そのまま手順 1 へ進む。
-1. 一覧を取る。結果は大きく、ツールが**ファイルに保存する**ので、保存されたパスをそのまま使う（`limit` は API の上限 100）。`list_sessions` の結果がファイルに保存されず、画面にそのまま返ってきたときは、その JSON（`{"ccr":{"data":[…],…}}`）をそのままファイルに書いて渡してよい（`get_session` と同じ扱い）。**行が長く書き写せないときは、各行を `counterpart` が読む項目だけに抜いてよい。** 残す項目は `scripts/ci/session_closeout.sh counterpart --help` の `pages` の説明が正本（この文書には写さない）。行を落とさない・id を書き間違えない。`gate` に渡す一覧は別で、`status_bucket` も要る。相手をスクリプトを通さず自分で決めない。
+1. 一覧を取る（`limit` は API の上限 100）。**結果が保存されたか画面に返ったかを見分けず、取った直後に `scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>`（直近 2 ページ以上を取り出すなら `--last N`）を呼ぶ。** セッションの記録から直近の結果を取り出してファイルに書き、パスを取得順に 1 行ずつ出すので、それをそのまま `counterpart` に渡す（`get_session` の結果は `--tool get_session`）。記録が読めないときは rc=1 と理由が出る。**`pull` が使えないときの予備:** 保存されたパスをそのまま使う。保存されず画面に返ったときは、その JSON（`{"ccr":{"data":[…],…}}`）をそのままファイルに書いて渡してよい（`get_session` と同じ扱い）。**行が長く書き写せないときは、各行を `counterpart` が読む項目だけに抜いてよい。** 残す項目は `scripts/ci/session_closeout.sh counterpart --help` の `pages` の説明が正本（この文書には写さない）。行を落とさない・id を書き間違えない。`gate` に渡す一覧は別で、`status_bucket` も要る。相手をスクリプトを通さず自分で決めない。
 
    ```
    mcp__claude-code-remote__list_sessions(mine=true, limit=100)
@@ -65,7 +65,7 @@
 
 3. 終了コードで次を決める。
    - **2** → ページが足りない。stderr の `after_id` で `list_sessions(mine=true, limit=100, after_id=…)` を引き、保存ファイルを**末尾に足して**呼び直す。アーカイブ済みだけのページが 2 枚続けば、スクリプトがそこで打ち切る（実測 → #31）。
-   - **3** → `list_sessions` の行に `session_context` が無い（実測では常に無い → #30）。stderr の id を `get_session(session_id)` で引き、保存ファイルを `--session` で 1 つずつ足して呼び直す。**候補が 1 つでも必ず引く**（違う相手を起こしても手順上は成功に見えるため）。`get_session` の呼び出し自体が失敗した id は、呼び直さず「相手を引けなかった」として人へ渡す。`get_session` の結果がファイルに保存されず画面にそのまま返ってきたときは、その JSON をそのままファイルに書いて `--session` に渡してよい（`list_events` の結果と同じ扱い）。
+   - **3** → `list_sessions` の行に `session_context` が無い（実測では常に無い → #30）。stderr の id を `get_session(session_id)` で引き、保存ファイルを `--session` で 1 つずつ足して呼び直す。**候補が 1 つでも必ず引く**（違う相手を起こしても手順上は成功に見えるため）。`get_session` の呼び出し自体が失敗した id は、呼び直さず「相手を引けなかった」として人へ渡す。`get_session` の結果は `scripts/ci/session_closeout.sh pull --tool get_session --out <dir>` で記録から取り出して `--session` に渡す（複数 id を引いたら `--last <件数>`）。`pull` が使えず、結果が画面にそのまま返ってきたときの予備として、その JSON をそのままファイルに書いて渡してよい（`list_events` の結果と同じ扱い）。
    - **1** → 入力・読み取りの失敗。「相手を引けなかった」を明示して手順 3 へ進み、チェックインの中で人へ渡す。
    - **0** → 標準出力の 1 行で決める。
      - `found <session_id>` → それが相手。手順 2 へ。

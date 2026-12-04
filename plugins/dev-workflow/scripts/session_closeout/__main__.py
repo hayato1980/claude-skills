@@ -137,6 +137,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .counterpart import run as run_counterpart
 
         return run_counterpart(args_in[1:])
+    if args_in[:1] == ["pull"]:
+        from .pull import run as run_pull
+
+        return run_pull(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 
