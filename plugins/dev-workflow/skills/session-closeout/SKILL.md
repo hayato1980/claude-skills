@@ -178,7 +178,7 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh` |
+| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh --plugin-root <根>` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |

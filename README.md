@@ -93,6 +93,15 @@
 `session-closeout` も同じ形で、[`templates/session_closeout.sh`](./plugins/dev-workflow/templates/session_closeout.sh) を `scripts/ci/session_closeout.sh` に置き、許可ルール `Bash(scripts/ci/session_closeout.sh*)` を足す。対象リポは `git remote origin` から読む（設定ファイルは要らない）。
 
 中継は、先頭に `--plugin-root <dir>` があればその版の `scripts/session_closeout.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは読み込まれた自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない（SessionStart の更新でキャッシュには新しい版が並ぶが、`installed_plugins.json` の記録が追いつかない間は、記録を引く従来の経路だと古い版が動いて `pull` / `gate` が無いと言って落ちる）。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める（任意の場所のスクリプトは実行しない）。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
+
+写しの取り込み方（各リポで 1 回。テンプレートが変わったらやり直す）:
+
+```bash
+cp "<プラグインの根>/templates/session_closeout.sh" scripts/ci/session_closeout.sh
+chmod +x scripts/ci/session_closeout.sh
+```
+
+`<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。写しが古いかは、`scripts/ci/session_closeout.sh --plugin-root <根> gate --help` を流せば分かる。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_session_closeout_relay.py` が確かめる。
 **`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、払い出す前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
 `session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = 払い出す前の門で、通れば終了コード 0、止まれば 4、無ければ締めの判定）。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。

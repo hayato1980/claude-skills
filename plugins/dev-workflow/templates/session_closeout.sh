@@ -34,9 +34,15 @@ if [ -n "$requested_root" ]; then
   resolved_root="$(CDPATH='' \command cd -- "$requested_root" 2>/dev/null && pwd -P)" || resolved_root=""
   resolved_cache="$(CDPATH='' \command cd -- "$CACHE_DIR" 2>/dev/null && pwd -P)" || resolved_cache=""
   # 実体のパスで比べる（`..` やシンボリックリンクでキャッシュの外へ抜けさせない）。
+  # キャッシュからの相対が <マーケット>/dev-workflow/<版> のちょうど 3 要素のときだけ通す（`case` の `*` は `/` をまたぐので使わない）。
+  is_cache_version=0
   case "$resolved_root" in
-    "${resolved_cache}"/*/dev-workflow/*) is_cache_version=1 ;;
-    *) is_cache_version=0 ;;
+    "${resolved_cache}"/*)
+      IFS=/ read -r market plugin version extra <<<"${resolved_root#"${resolved_cache}"/}"
+      if [ -n "$market" ] && [ "$plugin" = "dev-workflow" ] && [ -n "$version" ] && [ -z "$extra" ]; then
+        is_cache_version=1
+      fi
+      ;;
   esac
   if [ -z "$resolved_cache" ] || [ "$is_cache_version" -ne 1 ] || [ ! -x "${resolved_root}/scripts/session_closeout.sh" ]; then
     echo "--plugin-root '${requested_root}' は ${CACHE_DIR}/<マーケット>/dev-workflow/<版> の下の dev-workflow ではありません。任意の場所のスクリプトは実行しません。" >&2

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from conftest import PLUGIN, TEMPLATES
+from conftest import PLUGIN, REPO_ROOT, TEMPLATES
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -117,3 +117,30 @@ def test_plugin_root_in_the_cache_but_not_dev_workflow_stops_with_exit_1(tmp_pat
     script.chmod(0o755)
     proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(other), "gate")
     assert (proc.returncode, proc.stdout) == (1, "")
+
+
+def _stub_at(root: Path) -> Path:
+    (root / "scripts").mkdir(parents=True)
+    script = root / "scripts" / "session_closeout.sh"
+    script.write_text('#!/usr/bin/env bash\necho ran\n')
+    script.chmod(0o755)
+    return root
+
+
+def test_plugin_root_nested_dev_workflow_under_another_plugin_stops(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    nested = _stub_at(cfg / "plugins" / "cache" / "hayato" / "other-plugin" / "v1" / "x" / "dev-workflow" / "y")
+    proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(nested), "gate")
+    assert (proc.returncode, proc.stdout) == (1, "")
+
+
+def test_plugin_root_deeper_than_the_version_directory_stops(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, None)
+    deep = _stub_at(cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / "v1" / "sub" / "dir")
+    proc = _run(_repo(tmp_path), cfg, "--plugin-root", str(deep), "gate")
+    assert (proc.returncode, proc.stdout) == (1, "")
+
+
+def test_this_repos_relay_copy_matches_the_template() -> None:
+    # 写しが古いまま残ると、新しい中継の機能（--plugin-root）が効かない。ファイル同士の一致だけを見る。
+    assert (REPO_ROOT / "scripts" / "ci" / "session_closeout.sh").read_bytes() == (TEMPLATES / "session_closeout.sh").read_bytes()
