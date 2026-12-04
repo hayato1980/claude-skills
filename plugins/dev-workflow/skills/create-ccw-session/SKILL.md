@@ -92,7 +92,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 規則はここに写さない（写すと古い親セッションが旧い規則のまま払い出す → [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。
 オーナー指定の語も親の案も**同じ門を通す**。
 
-1. `list_sessions(mine=true, limit=100)` を引き、保存ファイルを作る（作法・終了コード 2 / 3 の扱いは
+1. `list_sessions(mine=true, limit=100)` を引き、`scripts/ci/session_closeout.sh pull --tool list_sessions --out <dir>` で記録から結果を取り出してファイルにする（`gate` には `status_bucket` も要るが、記録の結果にはそのまま入っている。`pull` が使えないときの予備、終了コード 2 / 3 の扱いは
    [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 と同じ）。
 2. 流す: `scripts/ci/session_closeout.sh gate --issue <番号> --flow <フロー語> <保存ファイル>...`
    （`--flow` はプラグイン名の接頭辞なしの語。`#<PR番号>` だけのレビュー払い出しには使わない）。
