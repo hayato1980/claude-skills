@@ -80,9 +80,9 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 
 具体の作法（`subject_type` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。
 
-### 6. 購読と自己チェックインを張る
+### 6. ポークと自己チェックインを張る（購読はしない）
 
-投稿を終えたら、**両側共通の**[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)（相手を引く → ポーク → 自己チェックインを張り直す → 購読する）をそのまま実行してターンを終える。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
+投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)の 1〜3（相手を引く → ポーク → 自己チェックインを張り直す）を実行してターンを終える。手順 4（購読）は修正側だけが行う（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
@@ -94,4 +94,4 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 - **表に無い中身の判断待ち**（issue がオーナー判断とした差分・受け入れ条件の未達など）はラベルにせず、draft のまま `[レビュー] オーナー判断待ち` と `ready-for-human` で人へ渡す（runbook 7-1）。
 - **`needs-owner-merge` 付き** → `scripts/ci/ready_wait_merge.sh --no-merge <PR番号>`（バックグラウンド・単独）で ready 化し、**CI の結果を見届けて**マージせずに止まる。赤なら draft に戻して往復へ（runbook 7-2a）。
 - **それ以外** → ready 化の前に `mergeable_state` を見て、`dirty` なら ready にせず下の CI 赤と同じく修正側へ返す。そうでなければ `scripts/ci/ready_wait_merge.sh <PR番号>` を**バックグラウンドで**、**先頭に `bash` を付けず、ほかのコマンドと `&&` でつながず単独で**起動し（許可ルールに一致させるため）、green ならマージまで。auto mode の権限判定で拒否されたら迂回せず、runbook 7-2b の表どおり人へ渡す。CI が赤、またはマージ時にコンフリクト（`405 not mergeable`）なら**自分で draft に戻し**、失敗を指摘スレッドとして投稿して往復に戻る。**原因の判断と修正は修正側の仕事**（→ runbook [修正側の手順 4](./runbook.md#4-ci-赤マージコンフリクトを自分で直す)）なので、レビュー側は直さない。
-- 購読とチェックインを落とすのは、マージ（または ready 化後の CI green）を確認してから。
+- チェックインを消すのは、マージ（または ready 化後の CI green）を確認してから。

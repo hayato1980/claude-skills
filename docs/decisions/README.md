@@ -18,3 +18,4 @@
 | [0012](./0012-github-operations-use-gh-api-rest.md) | GitHub の操作は `gh api`（REST）を正とし、MCP は併記しない |
 | [0013](./0013-parent-proposes-flow-and-owner-decides.md) | フローは親が案を出し、オーナーが決める（`ask-matt` はファイルとして読む） |
 | [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | 払い出しの引数で、title・prompt・source_url・outcome_branch を固定する |
+| [0015](./0015-reviewer-does-not-subscribe-to-the-pr.md) | レビュー側は PR を購読しない（起床はポークとチェックインで持つ） |
