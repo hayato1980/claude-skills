@@ -1,6 +1,6 @@
 ---
 name: retro-closeout
-description: "PR がマージされた修正側のセッションが、自分自身の retro を回し、改善案と後続を承認表 1 枚で着地させ、最後にレビュー側と自分をアーカイブする。「PR がマージされた」「retro を回して締めて」「振り返ってセッションを閉じて」、またはレビュー側からのマージ通知のポークで発動。"
+description: "PR がマージされた修正側のセッションが、自分自身の retro を回し、改善案と後続を承認表 1 枚で着地させ、最後にレビュー側と自分をアーカイブする（自分宛ての予約が残るときは自分を残す）。「PR がマージされた」「retro を回して締めて」「振り返ってセッションを閉じて」、またはレビュー側からのマージ通知のポークで発動。"
 argument-hint: "[PR番号]"
 allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__list_events, mcp__claude-code-remote__list_triggers, mcp__claude-code-remote__delete_trigger, mcp__claude-code-remote__unsubscribe_pr_activity, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__add_repo, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(find:*), Bash(grep:*), Bash(jq:*), Bash(sort:*), Bash(tail:*), Read
 ---
@@ -58,7 +58,7 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
   - `keep-self <予約の名前>`: アーカイブの行はレビュー側だけにし、自分は残す（理由列に予約の名前を書く）。
   - 終了コード 2（続きのページがある）: stderr の cursor で `list_triggers` を呼び足し、保存ファイルを末尾に足して再実行する。
   - 上以外（終了コード 1・中継が無い・失敗した・出力が上の 2 つでない）: 判定できていない。自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
-- 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ
+- 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ。アーカイブする対象が 1 つも無い（`keep-self` かつレビュー側が `none`）ときは、アーカイブ行を出さず、自分を残す理由だけを書いた表を出して返事を待つ
 
 ### 5. 実行する
 

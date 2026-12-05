@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py / self_archive.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
 終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 2 = ページが足りない（次の `after_id` を stderr に出す）/

@@ -8,7 +8,7 @@
 # プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
-# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|events|gate] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
+# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|events|gate|self-archive] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
 #       scripts/ci/session_closeout.sh pull --tool <list_sessions|get_session> [--last N] --out <dir>  （引数は語ごとに --help）
 set -euo pipefail
 
