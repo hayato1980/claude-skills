@@ -141,6 +141,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .pull import run as run_pull
 
         return run_pull(args_in[1:])
+    if args_in[:1] == ["self-archive"]:
+        from .self_archive import run as run_self_archive
+
+        return run_self_archive(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 
