@@ -82,7 +82,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 
 ### 6. ポークと自己チェックインを張る（購読はしない）
 
-投稿を終えたら、**両側共通の**[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)の 1〜3（相手を引く → ポーク → 自己チェックインを張り直す）を実行してターンを終える。手順 4 の購読は修正側だけで、レビュー側は PR を購読しない（購読の通知は、往復の役に立たない起床を増やすだけだった → [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
+投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)の 1〜3（相手を引く → ポーク → 自己チェックインを張り直す）を実行してターンを終える。手順 4（購読）は修正側だけが行う（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
