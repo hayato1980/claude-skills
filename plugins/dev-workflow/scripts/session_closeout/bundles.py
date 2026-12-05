@@ -22,7 +22,8 @@ KNOWN_BUCKETS = frozenset({BUCKET_WORKING, BUCKET_BLOCKED, BUCKET_FAILED, _BUCKE
 
 EXIT_INCOMPLETE = 2
 EXIT_NEEDS_CONTEXT = 3
-STOP_AFTER_ARCHIVED_PAGES = 2  # アーカイブ済みだけのページがこの枚数続いたら打ち切る（SKILL.md と一致させる）
+STOP_AFTER_ARCHIVED_SESSIONS = 200  # 末尾からアーカイブ済みの行がこの件数続いたら打ち切る。ページ数ではなく件数で数える（1 ページの件数を変えても判定が変わらない。#98）
+LIST_SESSIONS_LIMIT = 20  # `list_sessions` を呼ぶときの `limit`。散文（runbook 手順 1）と stderr の指示の値の正本はここ（#98）
 
 
 def repo_from_remote_url(url: str) -> str:
@@ -179,15 +180,27 @@ def load_pages(paths: list[Path]) -> list[Page]:
 
 
 def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
-    """続きがあるのに、末尾の `stop_after` 枚がアーカイブ済みだけなので打ち切ってよい、か。
+    """続きがあるのに、末尾から `stop_after` 件がアーカイブ済みの行なので打ち切ってよい、か。
 
-    一覧は新しい順なので、アーカイブ済みだけのページが続けばその先も古いアーカイブ済みとみなす（実測: #31）。
-    空のページ（`has_more=true` なのに 0 件）は連続に数えない。取得の失敗や手で作ったページの疑いがあり、
+    一覧は新しい順なので、アーカイブ済みの行が続けばその先も古いアーカイブ済みとみなす（実測: #31）。
+    ページ数ではなく行数で数える。ページ数だと `limit` を小さくしただけで打ち切りが早まり、
+    その先の生きたセッションを落とす（#98）。
+    空のページ（`has_more=true` なのに 0 件）は連続に数えず、そこで数えるのをやめる。取得の失敗や手で作ったページの疑いがあり、
     それで「古いアーカイブ済みが続いた」と決めると未取得の生きたセッションを落とすため、続きを引かせる。
     """
-    if stop_after is None or not pages or not pages[-1].has_more or len(pages) < stop_after:
+    if stop_after is None or not pages or not pages[-1].has_more:
         return False
-    return all(p.sessions and all(s.status == ARCHIVED for s in p.sessions) for p in pages[-stop_after:])
+    run = 0
+    for page in reversed(pages):
+        if not page.sessions:
+            return False
+        for s in reversed(page.sessions):
+            if s.status != ARCHIVED:
+                return run >= stop_after
+            run += 1
+            if run >= stop_after:
+                return True
+    return False
 
 
 def is_older_than(pages: list[Page], since: datetime | None) -> bool:
@@ -279,7 +292,7 @@ class Grouping:
     archived: int
     needs_context: list[Session]
     pr_bundles: dict[int, list[Session]] = field(default_factory=dict)  # `pr-<番号>` タグの束（issue を持たない PR）
-    truncated_after: int | None = None  # 打ち切ったとき、続けて読んだアーカイブ済みだけのページ数
+    truncated_after: int | None = None  # 打ち切ったとき、末尾から続いたアーカイブ済みの件数
 
 
 def _wanted(n: int, only: set[int] | None, narrowed: bool) -> bool:
@@ -346,9 +359,9 @@ def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_a
     """
     pages = load_pages(page_paths)
     after_id = next_after_id(pages)  # 順序の誤りはここで検出する
-    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_PAGES) or is_older_than(pages, since)
+    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since)
     if after_id is not None and not truncated:
-        raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit=100, after_id="{after_id}") の結果を末尾に足す')
+        raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}, after_id="{after_id}") の結果を末尾に足す')
     if confirm_all:
         pages = [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
     return fill_session_context(pages, load_details(session_paths)), truncated
