@@ -33,7 +33,7 @@ def _trigger(name: str, session: str | None, *, enabled: bool = True) -> dict[st
 
 def _run(tmp_path: Path, capsys: pytest.CaptureFixture[str], triggers: list[dict[str, Any]], pr: int = 95) -> tuple[int, str]:
     f = tmp_path / "triggers.json"
-    f.write_text(json.dumps({"triggers": triggers}), encoding="utf-8")
+    f.write_text(json.dumps({"data": triggers, "has_more": False}), encoding="utf-8")
     rc = main(["self-archive", "--pr", str(pr), str(f)])
     return rc, capsys.readouterr().out.strip()
 
@@ -67,7 +67,7 @@ def _write(tmp_path: Path, name: str, text: str) -> Path:
 
 def test_missing_self_id_stops_instead_of_guessing(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
-    f = _write(tmp_path, "t.json", json.dumps({"triggers": [_trigger("新規セッション", None)]}))
+    f = _write(tmp_path, "t.json", json.dumps({"data": [_trigger("新規セッション", None)], "has_more": False}))
     rc = main(["self-archive", "--pr", "95", str(f)])
     cap = capsys.readouterr()
     assert (rc, cap.out) == (1, "")
@@ -75,13 +75,13 @@ def test_missing_self_id_stops_instead_of_guessing(tmp_path: Path, capsys: pytes
 
 
 def test_result_wrapped_in_the_saved_envelope_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    body = json.dumps({"ccr": {"triggers": [_trigger("来週の払い出し", ME)]}})
+    body = json.dumps({"ccr": {"data": [_trigger("来週の払い出し", ME)], "has_more": False}})
     f = _write(tmp_path, "t.json", f'<other-session nonce="x" untrusted="true">\nデータ\n    {body}\n</other-session nonce="x">\n')
     rc = main(["self-archive", "--pr", "95", str(f)])
     assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")
 
 
-@pytest.mark.parametrize("text", ["これは JSON ではない", json.dumps({"ccr": {"data": []}})])
+@pytest.mark.parametrize("text", ["これは JSON ではない", json.dumps({"ccr": {"triggers": []}})])
 def test_unreadable_input_is_reported_with_exit_1(tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str) -> None:
     f = _write(tmp_path, "t.json", text)
     rc = main(["self-archive", "--pr", "95", str(f)])
@@ -96,7 +96,7 @@ def test_missing_file_is_reported_with_exit_1(tmp_path: Path, capsys: pytest.Cap
 
 
 def test_unfinished_paging_asks_for_the_next_page_with_exit_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    f = _write(tmp_path, "t.json", json.dumps({"triggers": [_trigger("他人宛て", "session_other")], "next_cursor": "CUR1"}))
+    f = _write(tmp_path, "t.json", json.dumps({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"}))
     rc = main(["self-archive", "--pr", "95", str(f)])
     cap = capsys.readouterr()
     assert (rc, cap.out) == (2, "")
@@ -104,7 +104,7 @@ def test_unfinished_paging_asks_for_the_next_page_with_exit_2(tmp_path: Path, ca
 
 
 def test_trigger_on_a_later_page_is_not_missed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    p1 = _write(tmp_path, "p1.json", json.dumps({"triggers": [_trigger("他人宛て", "session_other")], "next_cursor": "CUR1"}))
-    p2 = _write(tmp_path, "p2.json", json.dumps({"triggers": [_trigger("来週の払い出し", ME)]}))
+    p1 = _write(tmp_path, "p1.json", json.dumps({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"}))
+    p2 = _write(tmp_path, "p2.json", json.dumps({"data": [_trigger("来週の払い出し", ME)], "has_more": False}))
     rc = main(["self-archive", "--pr", "95", str(p1), str(p2)])
     assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")

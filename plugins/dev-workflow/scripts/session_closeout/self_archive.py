@@ -1,11 +1,11 @@
 """`self-archive`: retro-closeout が自分をアーカイブしてよいかを判定する。
 
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
-入力は `list_triggers(enabled=true, limit=100)` の結果ファイル（取得順。`pull --tool list_triggers` で取り出せる。
-保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
+入力は `list_triggers(enabled=true, limit=100)` の結果ファイル（取得順。実際の形は `{"data": […], "has_more": …, "next_cursor": …}`。
+`pull --tool list_triggers` で取り出せる。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
 残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `[往復] PR #<--pr>` で始まらない（番号は最後まで一致）。
 `[往復] PR #<番号> → …` の名前の形は review-dialogue の runbook が決めている。
-終了コード: 0 = 判定を出した / 2 = 最後のページに `next_cursor` が残っている（stderr に出す）/
+終了コード: 0 = 判定を出した / 2 = 最後のページに `has_more` / `next_cursor` が残っている（stderr に出す）/
 1 = 自分の session id が決まらない、または入力を読めない（どれも自分をアーカイブ対象にしない）。
 """
 
@@ -27,9 +27,9 @@ def _read_page(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8")
     line = ccr_line(text)
     payload = json.loads(line) if line is not None else json.loads(text)
-    body = payload.get("ccr", payload) if isinstance(payload, dict) else {"triggers": payload}
-    if not isinstance(body, dict) or not isinstance(body.get("triggers"), list):
-        raise ValueError("list_triggers の結果として読めない: triggers の配列が無い")
+    body = payload.get("ccr", payload) if isinstance(payload, dict) else None
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise ValueError("list_triggers の結果として読めない: data の配列が無い")
     return body
 
 
@@ -49,13 +49,13 @@ def run(argv: list[str]) -> int:
     except (OSError, ValueError) as e:
         print(f"結果ファイルを読めない: {e}", file=sys.stderr)
         return 1
-    if bodies[-1].get("next_cursor"):
-        print(f"続きのページがある。list_triggers を cursor={bodies[-1]['next_cursor']} で呼び足し、"
+    if bodies[-1].get("has_more") or bodies[-1].get("next_cursor"):
+        print(f"続きのページがある。list_triggers を cursor={bodies[-1].get('next_cursor')} で呼び足し、"
               "保存したファイルを末尾に足して再実行する。", file=sys.stderr)
         return EXIT_INCOMPLETE
     kept: list[str] = []
     for body in bodies:
-        for trigger in body["triggers"]:
+        for trigger in body["data"]:
             own_roundtrip = re.match(rf"\[往復\] PR #{args.pr}(?!\d)", trigger.get("name", "")) is not None
             if trigger.get("enabled") and trigger.get("persistent_session_id") == args.self_id and not own_roundtrip:
                 kept.append(trigger["name"])

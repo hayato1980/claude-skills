@@ -9,7 +9,7 @@
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
 # 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|events|gate|self-archive] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
-#       scripts/ci/session_closeout.sh pull --tool <list_sessions|get_session> [--last N] --out <dir>  （引数は語ごとに --help）
+#       scripts/ci/session_closeout.sh pull --tool <list_sessions|get_session|list_triggers> [--last N] --out <dir>  （引数は語ごとに --help）
 set -euo pipefail
 
 readonly PLUGIN_KEY="dev-workflow@hayato"

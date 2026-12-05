@@ -214,3 +214,13 @@ def test_result_whose_content_is_a_list_of_text_blocks_is_read(
     rc, paths, _ = _pull(tmp_path, capsys, "--tool", "list_sessions")
     assert rc == 0
     assert [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths] == [{"ccr": payload}]
+
+
+def test_list_triggers_result_returned_without_a_ccr_wrapper_is_written_as_the_same_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload = {"data": [{"name": "来週の払い出し", "enabled": True}], "has_more": False}
+    _transcript(tmp_path, monkeypatch, [_call("list_triggers", "t1"), _result("t1", json.dumps(payload, ensure_ascii=False))])
+    rc, paths, _ = _pull(tmp_path, capsys, "--tool", "list_triggers")
+    assert rc == 0
+    assert [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths] == [payload]
