@@ -60,7 +60,7 @@
 | 小計（観測） | 57 | | 10,121,449 | | |
 | 合計との差（未割り当て） | | | 647,852 | | `get_session` の合計 − 上の小計 |
 
-差の 647,852 は、`result` の `usage` に入らず、次ターンの累計（`modelUsage`）に繰り越された呼び出し 3 回分（176,843・231,464・237,477。直前ターンの最後の呼び出しの文脈と一致）。
+差の 647,852 は、`result` の `usage` に入らず、次ターンの累計（`modelUsage`）に繰り越された呼び出しの分。直前ターンの最後の呼び出しの文脈（176,843・231,464・237,477）の和は 645,784 で、**残り 2,068 の出所は確かめていない**（非キャッシュ入力などの端数と思われるが、未確認）。
 
 ### #92 review（`session_015GbAvMvTFJWyF5hrUjuAwY`、opus）
 
@@ -229,41 +229,49 @@ MCP のツール結果は、大きいと「Output has been saved to <path>」と
 ```python
 import sys, json
 
+# 入力合計 = キャッシュ読み + キャッシュ書き + 非キャッシュ入力。キー名は出所ごとに違うので、対応をここだけに置く。
+SESSION_KEYS = ("cache_read_tokens", "cache_write_tokens", "input_tokens")                    # get_session の usage
+TURN_KEYS = ("cache_read_input_tokens", "cache_creation_input_tokens", "input_tokens")        # result・assistant の usage
+
+def input_total(usage, keys):
+    return sum(usage[k] for k in keys)
+
 def load(path):
     """MCP の出力ファイルから、nonce 付きの注意書きを除いた JSON 本体を読む。"""
     for line in open(path, encoding="utf-8"):
-        s = line.strip()
-        if s.startswith('{"ccr"'):
-            return json.loads(s)["ccr"]
+        stripped = line.strip()
+        if stripped.startswith('{"ccr"'):
+            return json.loads(stripped)["ccr"]
     raise SystemExit(f"{path}: JSON の行が見つからない")
 
-def ctx(u):  # 文脈の大きさ = キャッシュ読み + キャッシュ書き + 非キャッシュ入力
-    return u["cache_read_input_tokens"] + u["cache_creation_input_tokens"] + u["input_tokens"]
-
 for path in sys.argv[1:]:
-    d = load(path)
-    if "external_metadata" in d:                      # get_session の結果
-        m = d["external_metadata"]; u = m["usage"]
-        tot = u["cache_read_tokens"] + u["cache_write_tokens"] + u["input_tokens"]
-        print(f'{d["id"]} {d["configured_model"]} 入力合計={tot:,} 出力={u["output_tokens"]:,} '
-              f'cost=${u["cost_usd"]:.2f} 最後の文脈={m["context_usage"]["used_tokens"]:,}')
+    doc = load(path)
+    if "external_metadata" in doc:                    # get_session の結果
+        meta = doc["external_metadata"]
+        usage = meta["usage"]
+        print(f'{doc["id"]} {doc["configured_model"]} 入力合計={input_total(usage, SESSION_KEYS):,} '
+              f'出力={usage["output_tokens"]:,} cost=${usage["cost_usd"]:.2f} '
+              f'最後の文脈={meta["context_usage"]["used_tokens"]:,}')
         continue
     calls = {}                                        # assistant: request_id で重複を除く（1 呼び出し = 複数イベント）
-    for e in d["data"]:
-        if "assistant" in e:
-            c = e["assistant"]["internal_anthropic_catchall"]
-            msg = c["message"]; r = calls.setdefault(c["request_id"], {"t": e["created_at"], "u": msg["usage"], "tools": []})
-            r["tools"] += [b["name"] for b in msg["content"] if b.get("type") == "tool_use"]
-        elif "result" in e:                           # result: 1 件 = 1 ターン（起こされてから止まるまで）
-            c = e["result"]["internal_anthropic_catchall"]; u = c["usage"]
-            n = len(c["begun_message_ids"])
-            print(f'turn#{c["result_index"]} {e["created_at"][:19]} uuid={e["result"]["uuid"][:8]} '
-                  f'calls={n} 平均文脈={ctx(u)//n:,} 入力合計={ctx(u):,} 出力={u["output_tokens"]:,} '
-                  f'cache_write={u["cache_creation_input_tokens"]:,} 冒頭={c["result"][:30]!r}')
-    prev = None
-    for rid, r in sorted(calls.items(), key=lambda x: x[1]["t"]):
-        print(f'call {r["t"][11:19]} 文脈={ctx(r["u"]):,} 今回の cache_write={r["u"]["cache_creation_input_tokens"]:,} '
-              f'tools={",".join(r["tools"])}')
+    for event in doc["data"]:
+        if "assistant" in event:
+            body = event["assistant"]["internal_anthropic_catchall"]
+            message = body["message"]
+            call = calls.setdefault(body["request_id"],
+                                    {"time": event["created_at"], "usage": message["usage"], "tools": []})
+            call["tools"] += [block["name"] for block in message["content"] if block.get("type") == "tool_use"]
+        elif "result" in event:                       # result: 1 件 = 1 ターン（起こされてから止まるまで）
+            body = event["result"]["internal_anthropic_catchall"]
+            usage = body["usage"]
+            n_calls = len(body["begun_message_ids"])
+            total = input_total(usage, TURN_KEYS)
+            print(f'turn#{body["result_index"]} {event["created_at"][:19]} uuid={event["result"]["uuid"][:8]} '
+                  f'calls={n_calls} 平均文脈={total // n_calls:,} 入力合計={total:,} 出力={usage["output_tokens"]:,} '
+                  f'cache_write={usage["cache_creation_input_tokens"]:,} 冒頭={body["result"][:30]!r}')
+    for call in sorted(calls.values(), key=lambda c: c["time"]):
+        print(f'call {call["time"][11:19]} 文脈={input_total(call["usage"], TURN_KEYS):,} '
+              f'今回の cache_write={call["usage"]["cache_creation_input_tokens"]:,} tools={",".join(call["tools"])}')
 ```
 
 動作の確認: 実際の `list_events`（assistant）の保存ファイルで呼び出し行が出ること、`get_session`・`result` は実物と同じ構造の合成ファイルで出ることを確かめた。実物の `result` ファイルは今回は画面に返ったため、保存ファイルでの確認はしていない。

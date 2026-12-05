@@ -112,6 +112,8 @@ chmod +x scripts/ci/session_closeout.sh
 
 手順として今も効いている判断は [`docs/decisions/`](./docs/decisions/)。
 
+調査の結果（手順や判断を変える前に数字で確かめたこと。集計に使ったコマンドつき）は [`docs/research/`](./docs/research/)。`docs/agents/`（利用側が読む契約）にも `docs/decisions/`（判断の記録）にも合わないので、調査結果の置き場として分けた。
+
 ## 検証
 
 ```bash
