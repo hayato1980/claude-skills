@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, main
+from session_closeout.bundles import STOP_AFTER_ARCHIVED_SESSIONS
 from session_closeout.judge import IssueState, PullRequest
 
 
@@ -185,22 +186,28 @@ class TestCompletionFromGetSession:
 
 
 class TestTruncation:
-    def _archived_page(self, tmp_path: Path, name: str) -> Path:
-        row = {**_row(name, ["issue-1"]), "session_status": "SESSION_STATUS_ARCHIVED"}
-        return _write(tmp_path, name, [row], has_more=True, last_id=name)
+    def _archived_page(self, tmp_path: Path, name: str, rows: int = 1) -> Path:
+        data = [{**_row(f"{name}-{i}", ["issue-1"]), "session_status": "SESSION_STATUS_ARCHIVED"} for i in range(rows)]
+        return _write(tmp_path, name, data, has_more=True, last_id=name)
 
     def test_truncates_explicitly_instead_of_asking_for_more(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        pages = [str(self._archived_page(tmp_path, n)) for n in ("p1", "p2")]
-        assert main(["--repo", REPO, *pages], fetch=_merged) == 0
+        page = str(self._archived_page(tmp_path, "p1", STOP_AFTER_ARCHIVED_SESSIONS))
+        assert main(["--repo", REPO, page], fetch=_merged) == 0
         out = capsys.readouterr().out
-        assert "打ち切り" in out and "2 ページ" in out
+        assert "打ち切り" in out and f"{STOP_AFTER_ARCHIVED_SESSIONS} 件" in out
 
-    def test_default_k_is_documented_value(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        pages = [str(self._archived_page(tmp_path, n)) for n in ("p1", "p2")]
+    def test_the_run_may_span_several_small_pages(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        per_page = STOP_AFTER_ARCHIVED_SESSIONS // 10
+        pages = [str(self._archived_page(tmp_path, f"p{i}", per_page)) for i in range(10)]
         assert main(["--repo", REPO, *pages], fetch=_merged) == 0
         assert "打ち切り" in capsys.readouterr().out
 
-    def test_without_enough_archived_pages_still_incomplete(self, tmp_path: Path) -> None:
+    def test_two_small_pages_are_not_enough_even_though_two_big_pages_were(self, tmp_path: Path) -> None:
+        per_page = STOP_AFTER_ARCHIVED_SESSIONS // 10
+        pages = [str(self._archived_page(tmp_path, f"p{i}", per_page)) for i in range(2)]
+        assert main(["--repo", REPO, *pages], fetch=_merged) == EXIT_INCOMPLETE
+
+    def test_without_enough_archived_sessions_still_incomplete(self, tmp_path: Path) -> None:
         assert main(["--repo", REPO, str(self._archived_page(tmp_path, "p1"))], fetch=_merged) == EXIT_INCOMPLETE
 
 

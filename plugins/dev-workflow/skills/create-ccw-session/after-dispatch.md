@@ -8,7 +8,7 @@
 | 追加指示を送る | `mcp__claude-code-remote__send_message` |
 | 止める | `mcp__claude-code-remote__interrupt_session` |
 | 終わったセッションを片付ける | `mcp__claude-code-remote__archive_session`（知見の着地と後続の払い出しを済ませてから） |
-| 払い出し済み・往復の相手を引く | `list_sessions(mine=true, limit=100)` の保存ファイルを `scripts/ci/session_closeout.sh --plugin-root <根> counterpart` に渡す。作法の正準は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 |
+| 払い出し済み・往復の相手を引く | `list_sessions(mine=true)`（件数と呼び足しは runbook 手順 1）の保存ファイルを `scripts/ci/session_closeout.sh --plugin-root <根> counterpart` に渡す。作法の正準は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1 |
 
 - **`list_sessions` の `tags` 引数では絞り込めない**（OAuth caller 専用で、セッションの中から呼ぶとエラー）。突き合わせの規則はスクリプトの 1 か所にあり、ここには写さない。
 - **子が `IDLE` でも止まっているとは限らない。** `post_turn_summary` の `status_detail` にある次のチェックインの UTC 時刻（書き方は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 3）がまだ過ぎていなければ、正常に待っている。`send_message` で起こさない。過ぎていたら止まっていると判断する。

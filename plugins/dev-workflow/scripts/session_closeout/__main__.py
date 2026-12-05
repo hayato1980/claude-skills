@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py / self_archive.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
 終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 2 = ページが足りない（次の `after_id` を stderr に出す）/
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_PAGES, Grouping, ListingIncomplete,
+from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
                       bucket_short, group, issue_branch, needs_context_message, read_listing, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 
@@ -79,7 +79,7 @@ def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: d
     lines.append("")
     lines.append(f"archive 済み（除外）: {grouping.archived} 件")
     if grouping.truncated_after:
-        lines.append(f"打ち切り: archive 済みだけのページが {grouping.truncated_after} ページ続いたので、それ以降は引いていない")
+        lines.append(f"打ち切り: archive 済みの行が末尾から {grouping.truncated_after} 件続いたので、それ以降は引いていない")
     for s, reason in grouping.excluded:
         lines.append(f"対象外: {s.id} — {reason}")
     return "\n".join(lines)
@@ -110,7 +110,7 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
             for n, sessions in grouping.pr_bundles.items()
         ],
         "archived": grouping.archived,
-        "truncated_after_archived_pages": grouping.truncated_after,
+        "truncated_after_archived_sessions": grouping.truncated_after,
         "excluded": [{"id": s.id, "reason": r} for s, r in grouping.excluded],
     }
     return json.dumps(out, ensure_ascii=False, indent=2)
@@ -141,6 +141,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .pull import run as run_pull
 
         return run_pull(args_in[1:])
+    if args_in[:1] == ["self-archive"]:
+        from .self_archive import run as run_self_archive
+
+        return run_self_archive(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 
@@ -176,7 +180,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         print(f"結果ファイルを読めない: {e}", file=sys.stderr)
         return 1
     grouping = group(pages, args.self_id, set(args.issue) if args.issue else None, repo,
-                     truncated_after=STOP_AFTER_ARCHIVED_PAGES if truncated else None,
+                     truncated_after=STOP_AFTER_ARCHIVED_SESSIONS if truncated else None,
                      prs=set(args.pr) if args.pr else None)
     if grouping.needs_context:
         print(needs_context_message(grouping.needs_context), file=sys.stderr)

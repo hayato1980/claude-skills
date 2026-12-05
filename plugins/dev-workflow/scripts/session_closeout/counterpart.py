@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
+from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
                       issue_branch, needs_context_message, parse_timestamp, read_listing)
 from .environment import default_repo, default_self_id
 
@@ -87,7 +87,7 @@ def run(argv: list[str]) -> int:
             print(f"found {parent.id}")
             return 0
     if not args.pages:
-        print('list_sessions(mine=true, limit=100) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
+        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
     try:
         pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
