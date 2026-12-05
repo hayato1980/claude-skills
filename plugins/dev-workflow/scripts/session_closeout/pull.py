@@ -59,7 +59,7 @@ def _saved_text(path: str) -> str:
     return _blocks(data) if isinstance(data, list) else raw
 
 
-def _payload(text: str) -> str:
+def _payload(text: str, tool: str) -> str:
     if any(m in text for m in _TRUNCATED_MARKERS):
         raise ValueError("結果は途中で打ち切られて保存されている（JSON が欠けている）")
     for pattern in _SAVED_PATTERNS:
@@ -68,6 +68,9 @@ def _payload(text: str) -> str:
             text = _saved_text(found.group(1))
             break
     line = ccr_line(text)
+    if line is None and tool == "list_triggers":
+        # list_triggers の結果は {"ccr":…} で包まれず、素の JSON で返る。
+        return json.dumps(json.loads(text), ensure_ascii=False)
     if line is None:
         raise ValueError('結果の本文に {"ccr":…} の行が無い')
     return line
@@ -90,7 +93,7 @@ def _positive(text: str) -> int:
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh pull", description=__doc__)
-    ap.add_argument("--tool", required=True, choices=["list_sessions", "get_session"], help="取り出す MCP のツール名")
+    ap.add_argument("--tool", required=True, choices=["list_sessions", "get_session", "list_triggers"], help="取り出す MCP のツール名")
     ap.add_argument("--last", type=_positive, default=1,
                     help="直近 N 件の呼び出しの結果を、取得順に出す（既定 1）。ページを足したら、これまでのページ数を渡して全ページを取り直す")
     ap.add_argument("--out", type=Path, required=True,
@@ -108,7 +111,7 @@ def run(argv: list[str]) -> int:
         paths: list[Path] = []
         for call_id, text in results[-args.last:]:
             path = args.out / f"{args.tool}-{call_id}.json"
-            path.write_text(_payload(text), encoding="utf-8")
+            path.write_text(_payload(text, args.tool), encoding="utf-8")
             paths.append(path)
     except (OSError, ValueError, KeyError) as e:
         print(f"記録から結果を取り出せない: {e}", file=sys.stderr)

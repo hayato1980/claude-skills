@@ -1,6 +1,6 @@
 ---
 name: retro-closeout
-description: "PR がマージされた修正側のセッションが、自分自身の retro を回し、改善案と後続を承認表 1 枚で着地させ、最後にレビュー側と自分をアーカイブする。「PR がマージされた」「retro を回して締めて」「振り返ってセッションを閉じて」、またはレビュー側からのマージ通知のポークで発動。"
+description: "PR がマージされた修正側のセッションが、自分自身の retro を回し、改善案と後続を承認表 1 枚で着地させ、最後にレビュー側と自分をアーカイブする（自分宛ての予約が残るときは自分を残す）。「PR がマージされた」「retro を回して締めて」「振り返ってセッションを閉じて」、またはレビュー側からのマージ通知のポークで発動。"
 argument-hint: "[PR番号]"
 allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__list_events, mcp__claude-code-remote__list_triggers, mcp__claude-code-remote__delete_trigger, mcp__claude-code-remote__unsubscribe_pr_activity, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__add_repo, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(find:*), Bash(grep:*), Bash(jq:*), Bash(sort:*), Bash(tail:*), Read
 ---
@@ -53,8 +53,13 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
 - **起票の基準と重複の確認は `session-closeout` 手順 4 のとおり。** retro の改善案も例外にしない
 - **着地先に `hayato1980/claude-skills` を足す。** retro の改善案のうち、このプラグインや共有スキルの本文を変えるべきものはそこへ起票する。重複の確認もそのリポに対して行う。公開リポなので、対象リポの名前・パス・ホスト名・業務ドメインの語を書かない。固有の事情抜きで説明できないものは対象リポに起票する。書けないセッションでは `add_repo(owner="hayato1980", repo="claude-skills", access="push")` を 1 回だけ呼ぶ。**拒否されたら、対象リポには起票しない。** 承認表のその行は操作を「文面を渡す」にし、手順 5 の報告に起票の文面（タイトルと本文）をそのまま書いてオーナーに渡す
 - **払い出しはしない。** 後続 issue は親の [`issue-inventory`](../issue-inventory/SKILL.md) が拾う
-- 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ
+- **自分をアーカイブしてよいかは `self-archive` が決める。** `list_triggers(enabled=true, limit=100)` を呼び、`scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_triggers --out <dir>` で記録から結果を取り出し、`scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号> <保存ファイル>...`（取得順）に渡す。規則の正本は `self-archive --help`。結果の扱い:
+  - `archive-self`: アーカイブの行は「レビュー側 → 自分」。
+  - `keep-self <予約の名前>`: アーカイブの行はレビュー側だけにし、自分は残す（理由列に予約の名前を書く）。
+  - 終了コード 2（続きのページがある）: stderr の cursor で `list_triggers` を呼び足し、保存ファイルを末尾に足して再実行する。
+  - 上以外（終了コード 1・中継が無い・失敗した・出力が上の 2 つでない）: 判定できていない。自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
+- 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ。アーカイブする対象が 1 つも無い（`keep-self` かつレビュー側が `none`）ときは、アーカイブ行を出さず、自分を残す理由だけを書いた表を出して返事を待つ
 
 ### 5. 実行する
 
-コメント → 起票 → **報告**（「文面を渡す」行の文面を含む） → アーカイブ（**レビュー側 → 自分**）の順。自分をアーカイブした時点でコンテナが解放されるので、報告はその前に書く。
+コメント → 起票 → **報告**（「文面を渡す」行の文面を含む） → アーカイブ（**レビュー側 → 自分**。`keep-self` のときは自分を除く）の順。自分をアーカイブした時点でコンテナが解放されるので、報告はその前に書く。
