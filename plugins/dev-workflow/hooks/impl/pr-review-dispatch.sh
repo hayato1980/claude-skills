@@ -3,7 +3,7 @@
 # PostToolUse hook (matcher: mcp__github__create_pull_request と Bash):
 # 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビュー払い出しを思い出させる。
 #
-# 背景: 手順は create-ccw-session スキル本文にあるが、子はこのスキルを発動しない。PR 作成直後は
+# 背景: 手順は create-ccw-session の child-review-dispatch.md にあるが、子はこのスキルを発動しない。PR 作成直後は
 # ハーネスの「subscribe してターンを終える」が勝ち、レビューが払い出されないまま止まっていた。
 # モデルが文書を読むかどうかに依存しないよう、PR 作成のタイミングで additionalContext を差し込む。
 #
@@ -31,7 +31,7 @@
 set -uo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
-  echo "pr-review-dispatch: jq が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
+  echo "pr-review-dispatch: jq が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
   exit 1
 fi
 
@@ -94,7 +94,7 @@ else
     (.tool_input.head? // empty) // ((.tool_response? // empty) | pr_head) // empty' 2>/dev/null)"
 fi
 if [ -z "$head" ]; then
-  echo "pr-review-dispatch: PostToolUse の入力から head ブランチを読めませんでした。claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
+  echo "pr-review-dispatch: PostToolUse の入力から head ブランチを読めませんでした。claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
   exit 0
 fi
 head="${head#*:}"  # owner:branch 形の owner: を外す
@@ -105,7 +105,7 @@ issue="${BASH_REMATCH[1]}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 msg="あなたは claude/issue-${issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、"
-msg+="オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の「PR 作成後の自動レビュー払い出し」を"
+msg+="オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の ${root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー払い出し」を"
 msg+="今すぐ実行せよ（対象 issue: #${issue}、ブランチ claude/issue-${issue}）。"
 msg+="list_sessions(mine=true)（件数と呼び足しは review-dialogue の runbook「ラウンドの閉じ方」手順 1）の保存ファイルを scripts/ci/session_closeout.sh --plugin-root ${root} counterpart --want reviewer --issue ${issue} --since <issue_read の created_at> に渡す"
 msg+="（終了コード 2 = 次のページを足す、3 = get_session の結果を --session で足す。呼び方は review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
