@@ -72,6 +72,12 @@ class TestPrReviewDispatch:
         assert "ambiguous" in ctx and "人へ渡す" in ctx
         assert "tags に issue-7 を含み" not in ctx  # 規則の写しは残さない
 
+    def test_reminder_does_not_pin_a_list_sessions_limit(self) -> None:
+        # #98: 件数の正本はスクリプト（runbook 手順 1）。hook が 100 件を指示すると、1 回約 2.6 万字が PR のたびに文脈へ入る。
+        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "limit=100" not in ctx
+        assert "runbook" in ctx and "手順 1" in ctx
+
     def test_head_is_read_from_tool_response_when_tool_input_has_none(self) -> None:
         resp = {"head": {"ref": "claude/issue-88"}}
         proc = run_dispatch(None, tool_response=resp)
