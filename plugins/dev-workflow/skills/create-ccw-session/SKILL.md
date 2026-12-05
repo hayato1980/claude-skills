@@ -122,7 +122,9 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 **既定は `claude-opus-5-5`。** 次の語だけ `claude-sonnet-5-5`（→ [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)）:
 
-`tdd` / `wizard` / `research` / `prototype` / `resolving-merge-conflicts`、と `## モデル表に足す行` の行。
+`tdd` / `wizard` / `research` / `prototype` / `resolving-merge-conflicts`
+
+リポ固有スキルは、`## モデル表に足す行` に行があればそこに書いたモデル（実験を回すだけのスキルを sonnet にする等）、無ければ既定の opus。
 
 - `review-dialogue` は opus から動かさない。sonnet 側に Haiku を置かない。
 - モデル名の直指定（`sonnet` / `opus` / `haiku`）は受け付けない。表が実態に合わないなら表を直す。

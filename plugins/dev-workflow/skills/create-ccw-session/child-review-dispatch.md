@@ -2,7 +2,7 @@
 
 **読むのは、`create-ccw-session` で払い出された子（修正側）。** 親が払い出すときは読まない。hook `pr-review-dispatch.sh`（PR 作成時）と `tdd-seam-policy.sh`（PR を作るフローの発動時）がこのファイルの絶対パスを差し込む。根拠は [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)。
 
-**`<根>`** はこのファイルの `../..`（プラグインの根）の絶対パス。hook の差し込み文にも `--plugin-root` として入っている。
+**`<根>`** は、このファイルのあるディレクトリ（`create-ccw-session/`）の `../..`（プラグインの根）の絶対パス。hook の差し込み文にも `--plugin-root` として入っている。
 
 ## レビューの払い出し
 
