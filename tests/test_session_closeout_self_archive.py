@@ -57,3 +57,54 @@ def test_triggers_for_others_or_disabled_do_not_keep_me(tmp_path: Path, capsys: 
     rc, out = _run(tmp_path, capsys, [_trigger("他人宛て", "session_other"), _trigger("停止中", ME, enabled=False),
                                       _trigger("新規セッション", None)])
     assert (rc, out) == (0, "archive-self")
+
+
+def _write(tmp_path: Path, name: str, text: str) -> Path:
+    f = tmp_path / name
+    f.write_text(text, encoding="utf-8")
+    return f
+
+
+def test_missing_self_id_stops_instead_of_guessing(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
+    f = _write(tmp_path, "t.json", json.dumps({"triggers": [_trigger("新規セッション", None)]}))
+    rc = main(["self-archive", "--pr", "95", str(f)])
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (1, "")
+    assert "session id" in cap.err
+
+
+def test_result_wrapped_in_the_saved_envelope_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    body = json.dumps({"ccr": {"triggers": [_trigger("来週の払い出し", ME)]}})
+    f = _write(tmp_path, "t.json", f'<other-session nonce="x" untrusted="true">\nデータ\n    {body}\n</other-session nonce="x">\n')
+    rc = main(["self-archive", "--pr", "95", str(f)])
+    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")
+
+
+@pytest.mark.parametrize("text", ["これは JSON ではない", json.dumps({"ccr": {"data": []}})])
+def test_unreadable_input_is_reported_with_exit_1(tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str) -> None:
+    f = _write(tmp_path, "t.json", text)
+    rc = main(["self-archive", "--pr", "95", str(f)])
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (1, "")
+    assert cap.err.strip()
+
+
+def test_missing_file_is_reported_with_exit_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(["self-archive", "--pr", "95", str(tmp_path / "none.json")])
+    assert (rc, capsys.readouterr().out) == (1, "")
+
+
+def test_unfinished_paging_asks_for_the_next_page_with_exit_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    f = _write(tmp_path, "t.json", json.dumps({"triggers": [_trigger("他人宛て", "session_other")], "next_cursor": "CUR1"}))
+    rc = main(["self-archive", "--pr", "95", str(f)])
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (2, "")
+    assert "CUR1" in cap.err
+
+
+def test_trigger_on_a_later_page_is_not_missed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p1 = _write(tmp_path, "p1.json", json.dumps({"triggers": [_trigger("他人宛て", "session_other")], "next_cursor": "CUR1"}))
+    p2 = _write(tmp_path, "p2.json", json.dumps({"triggers": [_trigger("来週の払い出し", ME)]}))
+    rc = main(["self-archive", "--pr", "95", str(p1), str(p2)])
+    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")

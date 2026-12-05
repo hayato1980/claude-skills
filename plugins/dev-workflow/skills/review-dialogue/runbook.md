@@ -96,6 +96,8 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 
 ### 2. 相手を起こす（ポーク）
 
+**予約の名前 `[往復] PR #<PR 番号> → …` の形は、`session_closeout self-archive` が「自分の往復の予約」の判定に使う。** 変えるときは `self_archive.py` も直す（直さないと往復のポークが無関係な予約に見えて、修正側が自分を残してしまう）。
+
 ```
 mcp__claude-code-remote__create_trigger(
   name="[往復] PR #<PR 番号> → <相手の役割>",

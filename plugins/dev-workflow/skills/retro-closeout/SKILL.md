@@ -53,7 +53,11 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
 - **起票の基準と重複の確認は `session-closeout` 手順 4 のとおり。** retro の改善案も例外にしない
 - **着地先に `hayato1980/claude-skills` を足す。** retro の改善案のうち、このプラグインや共有スキルの本文を変えるべきものはそこへ起票する。重複の確認もそのリポに対して行う。公開リポなので、対象リポの名前・パス・ホスト名・業務ドメインの語を書かない。固有の事情抜きで説明できないものは対象リポに起票する。書けないセッションでは `add_repo(owner="hayato1980", repo="claude-skills", access="push")` を 1 回だけ呼ぶ。**拒否されたら、対象リポには起票しない。** 承認表のその行は操作を「文面を渡す」にし、手順 5 の報告に起票の文面（タイトルと本文）をそのまま書いてオーナーに渡す
 - **払い出しはしない。** 後続 issue は親の [`issue-inventory`](../issue-inventory/SKILL.md) が拾う
-- **自分をアーカイブしてよいかは `self-archive` が決める。** `list_triggers(enabled=true)` の結果を保存し、`scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号> <保存ファイル>` に渡す。`archive-self` → アーカイブの行は「レビュー側 → 自分」。`keep-self <予約の名前>` → 自分宛ての無関係な予約が残っているので、アーカイブの行はレビュー側だけにし、自分は残す（理由列に予約の名前を書く）。判定の規則（自分宛て・有効・`[往復] PR #<この PR>` 以外）はスクリプトにあり、ここには写さない
+- **自分をアーカイブしてよいかは `self-archive` が決める。** `list_triggers(enabled=true, limit=100)` を呼び、`scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_triggers --out <dir>` で記録から結果を取り出し、`scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号> <保存ファイル>...`（取得順）に渡す。規則の正本は `self-archive --help`。結果の扱い:
+  - `archive-self`: アーカイブの行は「レビュー側 → 自分」。
+  - `keep-self <予約の名前>`: アーカイブの行はレビュー側だけにし、自分は残す（理由列に予約の名前を書く）。
+  - 終了コード 2（続きのページがある）: stderr の cursor で `list_triggers` を呼び足し、保存ファイルを末尾に足して再実行する。
+  - 上以外（終了コード 1・中継が無い・失敗した・出力が上の 2 つでない）: 判定できていない。自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
 - 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ
 
 ### 5. 実行する

@@ -90,7 +90,7 @@ def _positive(text: str) -> int:
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh pull", description=__doc__)
-    ap.add_argument("--tool", required=True, choices=["list_sessions", "get_session"], help="取り出す MCP のツール名")
+    ap.add_argument("--tool", required=True, choices=["list_sessions", "get_session", "list_triggers"], help="取り出す MCP のツール名")
     ap.add_argument("--last", type=_positive, default=1,
                     help="直近 N 件の呼び出しの結果を、取得順に出す（既定 1）。ページを足したら、これまでのページ数を渡して全ページを取り直す")
     ap.add_argument("--out", type=Path, required=True,
