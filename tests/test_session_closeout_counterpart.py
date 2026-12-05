@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
-from session_closeout.bundles import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT
+from session_closeout.bundles import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -152,21 +152,43 @@ def test_more_pages_are_required_before_deciding(tmp_path: Path, capsys: pytest.
     assert 'after_id="session_a"' in err
 
 
-def test_two_trailing_archived_pages_end_the_search(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _archived_rows(prefix: str, n: int) -> list[dict[str, Any]]:
+    return [_row(f"{prefix}{i}", ["issue-49"], archived=True) for i in range(n)]
+
+
+def test_enough_trailing_archived_sessions_end_the_search(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     live = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"])], has_more=True, last_id="a")
-    old1 = _page(tmp_path, "p2", [_row("s_old1", ["issue-49"], archived=True)], has_more=True, last_id="b")
-    old2 = _page(tmp_path, "p3", [_row("s_old2", ["issue-49"], archived=True)], has_more=True, last_id="c")
+    old = _page(tmp_path, "p2", _archived_rows("s_old", STOP_AFTER_ARCHIVED_SESSIONS), has_more=True, last_id="b")
     detail = _detail(tmp_path, "session_rev", ISSUE_BRANCH)
-    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(live), str(old1), str(old2), f"--session={detail}"], capsys)
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(live), str(old), f"--session={detail}"], capsys)
     assert (rc, out.strip()) == (0, "found session_rev")
 
 
-def test_one_trailing_archived_page_is_not_enough_to_stop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_small_pages_of_archived_sessions_do_not_end_the_search_earlier(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # limit=20 で取っても、100 件ずつ 2 ページ分（打ち切りの根拠）に届くまでは続きを求める（#98）。
     live = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"])], has_more=True, last_id="a")
-    old1 = _page(tmp_path, "p2", [_row("s_old1", ["issue-49"], archived=True)], has_more=True, last_id="b")
+    old1 = _page(tmp_path, "p2", _archived_rows("s_old1_", 20), has_more=True, last_id="b")
+    old2 = _page(tmp_path, "p3", _archived_rows("s_old2_", 20), has_more=True, last_id="c")
+    rc, _, err = _run(["--want", "fixer", "--issue", "49", str(live), str(old1), str(old2)], capsys)
+    assert rc == EXIT_INCOMPLETE
+    assert 'after_id="c"' in err
+
+
+def test_too_few_trailing_archived_sessions_do_not_stop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    live = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"])], has_more=True, last_id="a")
+    old1 = _page(tmp_path, "p2", _archived_rows("s_old1_", STOP_AFTER_ARCHIVED_SESSIONS - 1), has_more=True, last_id="b")
     rc, _, err = _run(["--want", "reviewer", "--issue", "49", str(live), str(old1)], capsys)
     assert rc == EXIT_INCOMPLETE
     assert 'after_id="b"' in err
+
+
+def test_the_instruction_to_fetch_more_asks_for_the_same_small_page_size(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # スクリプトの stderr が指示する limit と、runbook が指示する limit を食い違わせない（#98）。値の正本はスクリプト。
+    page = _page(tmp_path, "p1", [_row("session_a", ["issue-7"])], has_more=True, last_id="session_a")
+    _, _, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
+    assert f"limit={LIST_SESSIONS_LIMIT}" in err
+    rc, _, err = _run(["--want", "fixer", "--issue", "49"], capsys)
+    assert rc == EXIT_INCOMPLETE and f"limit={LIST_SESSIONS_LIMIT}" in err
 
 
 def test_repo_defaults_to_git_remote_origin_like_the_closeout_call(

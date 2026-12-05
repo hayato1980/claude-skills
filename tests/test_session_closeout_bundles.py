@@ -228,29 +228,46 @@ class TestRowWithoutSessionContext:
         assert g.needs_context == []
 
 
-class TestStopAfterArchivedPages:
-    """アーカイブ済みだけのページが続いたら、続きを引かずに打ち切る（#31）。"""
+class TestStopAfterArchivedSessions:
+    """アーカイブ済みの行が末尾から続いたら、続きを引かずに打ち切る（#31）。数えるのはページ数ではなく行数（#98: 1 ページの件数を変えても判定が変わらない）。"""
 
-    def _archived(self, sid: str, *, has_more: bool = True) -> Any:
-        return parse_page(_page_json([_row(sid, tags=["issue-1"], status=ARCHIVED)], has_more=has_more))
+    def _archived(self, sid: str, rows: int = 1, *, has_more: bool = True) -> Any:
+        data = [_row(f"{sid}{i}", tags=["issue-1"], status=ARCHIVED) for i in range(rows)]
+        return parse_page(_page_json(data, has_more=has_more))
 
     def _live(self, sid: str) -> Any:
         return parse_page(_page_json([_row(sid, tags=["issue-1"])], has_more=True))
 
-    def test_stops_after_k_trailing_all_archived_pages(self) -> None:
-        pages = [self._live("a"), self._archived("b"), self._archived("c")]
-        assert is_truncated(pages, stop_after=2) is True
+    def test_stops_after_k_trailing_archived_sessions(self) -> None:
+        pages = [self._live("a"), self._archived("b", 2), self._archived("c")]
+        assert is_truncated(pages, stop_after=3) is True
 
-    def test_keeps_asking_before_k_pages(self) -> None:
-        pages = [self._live("a"), self._archived("b")]
+    def test_keeps_asking_before_k_sessions(self) -> None:
+        pages = [self._live("a"), self._archived("b", 2)]
+        assert is_truncated(pages, stop_after=3) is False
+
+    def test_small_pages_do_not_stop_earlier_than_big_ones(self) -> None:
+        # 100 件 × 2 ページで止まっていた件数は、20 件 × 2 ページでは止まらず、20 件 × 10 ページで止まる。
+        small = [self._archived(f"s{i}-", 20) for i in range(2)]
+        assert is_truncated(small, stop_after=200) is False
+        small = [self._archived(f"s{i}-", 20) for i in range(10)]
+        assert is_truncated(small, stop_after=200) is True
+
+    def test_a_live_session_resets_the_run(self) -> None:
+        pages = [self._archived("a", 5), self._live("b")]
         assert is_truncated(pages, stop_after=2) is False
 
-    def test_a_live_page_resets_the_run(self) -> None:
-        pages = [self._archived("a"), self._live("b")]
+    def test_run_stops_at_a_live_session_in_the_middle_of_a_page(self) -> None:
+        mixed = parse_page(_page_json([_row("live", tags=["issue-1"]), _row("old", tags=["issue-1"], status=ARCHIVED)], has_more=True))
+        assert is_truncated([mixed, self._archived("c")], stop_after=2) is True
+        assert is_truncated([mixed, self._archived("c")], stop_after=3) is False
+
+    def test_an_empty_page_is_not_counted_as_archived(self) -> None:
+        pages = [self._archived("a", 5), parse_page(_page_json([], has_more=True))]
         assert is_truncated(pages, stop_after=2) is False
 
     def test_complete_listing_is_not_reported_as_truncated(self) -> None:
-        pages = [self._archived("a"), self._archived("b", has_more=False)]
+        pages = [self._archived("a", 3), self._archived("b", 3, has_more=False)]
         assert is_truncated(pages, stop_after=2) is False
 
     def test_default_never_truncates(self) -> None:
