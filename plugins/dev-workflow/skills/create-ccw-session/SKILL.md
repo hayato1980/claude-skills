@@ -29,6 +29,12 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。
 
+## 発動トリガー
+
+- 「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」
+- 「この issue を CCW で進めて」「子セッションを立てて」→ フロー語が無いので、親が[フロー案](#フロー案の出し方)を出す
+- `/create-ccw-session #NNN [<フロー語>]`（正式名 `/dev-workflow:create-ccw-session`）
+
 ## 手順
 
 1. **issue を読む**（`gh api repos/{owner}/{repo}/issues/<番号>`）。フロー語が明示されたら `title` と `labels` だけでよい。
@@ -68,7 +74,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 ラベル以外の門（フロー語の実在・Skill ツールから呼べるか・重複セッション・spec）は **`gate` の 1 か所**が判定する。規則はここに写さない（→ [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。指定語も親の案も同じ門を通す。
 
 1. `list_sessions(mine=true, limit=100)` を引き、`scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_sessions --out <dir>` でファイルにする（予備と終了コード 2 / 3 は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）。
-2. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語> --since <issue の created_at> <保存ファイル>...`（`--flow` は接頭辞なしの語）。
+2. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語> --since <issue の created_at> <保存ファイル>...`（`--flow` は接頭辞なしの語。`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` の値）。
 3. 結果:
    - `pass`（0）→ 手順 5 へ。
    - `stop <コード> <理由>`（4）→ 払い出さず、理由をそのまま返す。指定語は聞き返し、親の案は語を選び直す。**近い語に読み替えない。** `spec-issue` はオーナーが「このまま払い出す」と明示したときだけ `--allow-spec`、`duplicate-session` はそのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞き、「そのまま進める」のときだけ `--allow-duplicate` で流し直す。
