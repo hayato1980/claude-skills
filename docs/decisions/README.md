@@ -16,3 +16,5 @@
 | [0010](./0010-dispatch-gate-lives-in-one-script.md) | 払い出す前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く |
 | [0011](./0011-consumer-ci-does-not-run-on-draft-prs.md) | 利用側の CI は draft の PR では回さず、共有の検査（`check-agent-headings`）で揃える |
 | [0012](./0012-github-operations-use-gh-api-rest.md) | GitHub の操作は `gh api`（REST）を正とし、MCP は併記しない |
+| [0013](./0013-parent-proposes-flow-and-owner-decides.md) | フローは親が案を出し、オーナーが決める（`ask-matt` はファイルとして読む） |
+| [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | 払い出しの引数で、title・prompt・source_url・outcome_branch を固定する |

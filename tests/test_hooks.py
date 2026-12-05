@@ -54,6 +54,13 @@ class TestPrReviewDispatch:
         assert "#1429" in ctx and "claude/issue-1429" in ctx
         assert "/code-review は回さない" in ctx
 
+    def test_reminder_points_at_the_child_only_file(self) -> None:
+        # #96: 子だけが読む手順は SKILL.md から分けてある。差し込み文はそのファイルの実在する絶対パスを指す。
+        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
+        path = HOOKS.parent / "skills" / "create-ccw-session" / "child-review-dispatch.md"
+        assert str(path) in ctx
+        assert path.is_file()
+
     def test_reminder_pins_the_fixer_side_wording(self) -> None:
         # #32: 最初の返信の前に runbook の修正側の手順を読む。要点 3 つは本文にも書く。
         ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
@@ -339,12 +346,13 @@ class TestTddSeamPolicy:
         assert "払い出された tdd のシーム" in ctx
 
     def test_paths_in_the_policy_point_at_real_plugin_files(self, tmp_path: Path) -> None:
-        # 修正側が読む先（SKILL.md の節・standards.md）は、プラグインの実ファイルの絶対パスで渡す。
+        # 修正側が読む先（child-tdd-seam.md・standards.md）は、プラグインの実ファイルの絶対パスで渡す。
         root = HOOKS.parent
         proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-1"),
                         env_extra={"CLAUDE_PLUGIN_ROOT": str(root)})
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        for rel in ("skills/create-ccw-session/SKILL.md", "skills/review-dialogue/standards.md"):
+        for rel in ("skills/create-ccw-session/child-tdd-seam.md", "skills/create-ccw-session/child-review-dispatch.md",
+                    "skills/review-dialogue/standards.md"):
             path = root / rel
             assert str(path) in ctx
             assert path.is_file()

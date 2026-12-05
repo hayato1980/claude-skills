@@ -3,7 +3,7 @@
 # PostToolUse hook (matcher: Skill):
 # この本体は 2 つの役目を持つ。hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
 #   1. （本来の役目・判断 0009）払い出された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
-#      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の「払い出された tdd のシーム」）を思い出させる。
+#      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「払い出された tdd のシーム」）を思い出させる。
 #   2. （#74 の保険・判断 0009 の追記）PR を作るフロー（FLOWS_THAT_OPEN_A_PR）が claude/issue-<N> で発動されたとき、
 #      PR 作成後のレビュー払い出しを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
@@ -19,7 +19,7 @@
 #   - 現在のブランチが `claude/issue-<N>`（対象ブランチ）のときだけ。prompt では判定しない（#35）。
 #     ブランチは入力の `cwd`（無ければ CLAUDE_PROJECT_DIR、さらに無ければ $PWD）で git に聞く。
 #     直接作業のセッションはブランチ名が乱数なので反応しない（上流どおりオーナーと合意する）。
-# 手順の本文は SKILL.md の 1 か所にだけあり（判断 0009）、ここには写さない。差し込むのは、上流の合意手順を
+# 手順の本文は create-ccw-session/child-tdd-seam.md の 1 か所にだけあり（判断 0009）、ここには写さない。差し込むのは、上流の合意手順を
 # 置き換えることと、読む先（節と standards.md の絶対パス）だけ。
 # 上流 tdd の本文とこの差し込みのどちらが先に読まれるかは文書化されていないので、文面はどちらの順でも
 # 上流の合意手順を置き換えるように書く。
@@ -27,7 +27,7 @@
 set -uo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
-  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、create-ccw-session スキルの「払い出された tdd のシーム」を読んでください。" >&2
+  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、create-ccw-session スキルの child-tdd-seam.md「払い出された tdd のシーム」を読んでください。" >&2
   exit 1
 fi
 
@@ -46,7 +46,8 @@ issue="${BASH_REMATCH[1]}"
 
 # CLAUDE_PLUGIN_ROOT は信じない: 旧版のプロセスでは旧版の場所を指したまま（中継経由で新しい版の本体が動くため）。
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-section="${root}/skills/create-ccw-session/SKILL.md"
+section="${root}/skills/create-ccw-session/child-tdd-seam.md"
+dispatch="${root}/skills/create-ccw-session/child-review-dispatch.md"
 standards="${root}/skills/review-dialogue/standards.md"
 
 msg=""
@@ -62,6 +63,6 @@ fi
 # PR 作成後のレビュー払い出しを思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
 # 既存のレビューの確認（counterpart）があるので 2 本は立たない。
 msg+="${msg:+ }claude/issue-${issue} の PR（draft）を作ったら、subscribe してターンを終える前に、オーナーの指示を待たず、"
-msg+="create-ccw-session スキル（dev-workflow）の「PR 作成後の自動レビュー払い出し」を自分で実行する（対象 issue: #${issue}）。"
+msg+="create-ccw-session スキル（dev-workflow）の ${dispatch} の「PR 作成後の自動レビュー払い出し」を自分で実行する（対象 issue: #${issue}）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'

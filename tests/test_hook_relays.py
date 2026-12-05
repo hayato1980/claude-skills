@@ -186,6 +186,6 @@ def test_new_body_reads_its_own_files_not_claude_plugin_root(tmp_path: Path) -> 
     payload = json.dumps({"tool_input": {"skill": "mattpocock-skills:tdd"}, "cwd": str(repo)})
     proc = run_relay(old, "tdd-seam-policy.sh", cfg, stdin=payload)
     ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert str(new / "skills" / "create-ccw-session" / "SKILL.md") in ctx
+    assert str(new / "skills" / "create-ccw-session" / "child-tdd-seam.md") in ctx
     assert str(new / "skills" / "review-dialogue" / "standards.md") in ctx
     assert str(old) not in ctx

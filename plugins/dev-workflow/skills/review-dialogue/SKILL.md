@@ -10,7 +10,7 @@ Use this skill when: acting as the review side of a payout for issue #NNN or for
 
 ## 発動トリガー
 
-- Skill ツールで `dev-workflow:review-dialogue` を引数 `#NNN` で発動（`create-ccw-session` がレビュー払い出しの prompt で「Skill ツールで発動する」と指示する。`create_session` は `/` で始まる prompt を拒むので、スラッシュ形では呼ばれない → [`create-ccw-session`](../create-ccw-session/SKILL.md)「レビューの払い出し」）
+- Skill ツールで `dev-workflow:review-dialogue` を引数 `#NNN` で発動（`create-ccw-session` がレビュー払い出しの prompt で「Skill ツールで発動する」と指示する。`create_session` は `/` で始まる prompt を拒むので、スラッシュ形では呼ばれない → [`create-ccw-session`](../create-ccw-session/SKILL.md#create_session-の引数)）
 - 引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー払い出し。手順 2 で見分ける）
 - 「#NNN を review-dialogue に出して」「#NNN のレビューを走らせて」
 
@@ -21,7 +21,7 @@ Use this skill when: acting as the review side of a payout for issue #NNN or for
 
 ## 前提
 
-対象の実装ブランチ（issue なら `claude/issue-<番号>`、issue を持たない PR ならその head ブランチ名）が `source_revision` としてチェックアウド済み（→ `create-ccw-session` の「レビューの払い出し」）。このブランチを `head` とする open PR が対象。
+対象の実装ブランチ（issue なら `claude/issue-<番号>`、issue を持たない PR ならその head ブランチ名）が `source_revision` としてチェックアウド済み（→ `create-ccw-session` の「`create_session` の引数」）。このブランチを `head` とする open PR が対象。
 
 ## 手順
 
