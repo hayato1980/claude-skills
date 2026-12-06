@@ -281,13 +281,16 @@ def test_unreadable_created_at_does_not_break_a_listing_read_without_since(
     assert (rc, out.strip()) == (0, "none")
 
 
-def _parent_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = "main", archived: bool = False) -> str:
-    # get_session の実測の形: 行と違い session_context・tags・session_status を持つ。
+def _parent_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = "main", archived: bool = False,
+                   parent: str | None = None) -> str:
+    # get_session の実測の形: 行と違い session_context・tags・session_status・parent_session_id を持つ。
     repo: dict[str, Any] = {"url": REPO_URL}
     if revision:
         repo["revision"] = revision
     body = {"id": sid, "tags": tags, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
             "session_context": {"sources": [{"git_repository": repo}]}}
+    if parent:
+        body["parent_session_id"] = parent
     p = tmp_path / f"parent-{sid}.json"
     p.write_text(json.dumps({"ccr": body}), encoding="utf-8")
     return f"--session={p}"
@@ -362,17 +365,8 @@ def test_hand_trimmed_rows_without_status_bucket_still_find_the_counterpart(
 
 def _child_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = ISSUE_BRANCH, archived: bool = False,
                   parent: str | None = "cse_unrelated") -> str:
-    # 自分が払い出したレビュー側の get_session: revision が対象ブランチで、parent_session_id が自分。
-    repo: dict[str, Any] = {"url": REPO_URL}
-    if revision:
-        repo["revision"] = revision
-    body: dict[str, Any] = {"id": sid, "tags": tags, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
-                            "session_context": {"sources": [{"git_repository": repo}]}}
-    if parent:
-        body["parent_session_id"] = parent
-    p = tmp_path / f"child-{sid}.json"
-    p.write_text(json.dumps({"ccr": body}), encoding="utf-8")
-    return f"--session={p}"
+    # 自分が払い出したレビュー側: revision が対象ブランチで、parent_session_id が自分（既定）。
+    return _parent_detail(tmp_path, sid, tags=tags, revision=revision, archived=archived, parent=parent)
 
 
 def test_reviewer_is_found_from_the_child_without_reading_any_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

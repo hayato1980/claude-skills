@@ -69,6 +69,8 @@ class Session:
     context_known: bool = True
     # list_sessions の行の created_at（ISO 8601）。無い行は None（打ち切りの根拠にしない）。
     created_at: datetime | None = None
+    # get_session の `parent_session_id`（`session_` 接頭辞に揃える）。list_sessions の行からは読まない。
+    parent_id: str | None = None
 
     def issue_numbers(self) -> list[int]:
         return [int(m.group(1)) for t in self.tags if (m := _ISSUE_TAG.match(t))]
@@ -253,17 +255,18 @@ def parse_session_detail(text: str) -> tuple[str, SourceRef]:
     return body["id"], _source_ref(body["session_context"])
 
 
+def normalize_session_id(raw: str) -> str:
+    """CCR の環境変数は `cse_<id>`、list_sessions / get_session の id は `session_<id>`（接尾辞が同じ）。`session_` に揃える。"""
+    return "session_" + raw.removeprefix("cse_").removeprefix("session_")
+
+
 def detail_session(text: str) -> Session:
     """`get_session` の結果ファイルから、行と同じ形の Session を作る（タグ・状態・リポジトリ・revision を持つ）。"""
     body = _detail_body(text)
     ref = _source_ref(body["session_context"])
     return Session(id=body["id"], status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
-                   revision=ref.revision, repo_url=ref.url, title=body.get("title", ""))
-
-
-def detail_parent_id(text: str) -> str | None:
-    """`get_session` の結果ファイルから `parent_session_id` を読む。無ければ None。"""
-    return _detail_body(text).get("parent_session_id") or None
+                   revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
+                   parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
 
 
 def load_details(paths: list[Path]) -> dict[str, SourceRef]:
