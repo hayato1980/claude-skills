@@ -25,6 +25,9 @@
 #     ふつうの直接作業はブランチ名が乱数（claude/<形容詞-名詞-hash>）になるので反応しない。
 #   - 失うもの: 直接セッションで最初にフローを打っても、head が claude/issue-<N> でなければ反応しない
 #     （head ブランチ名での一般化は #25）。
+# #116: Bash の判定は、heredoc の演算子と本文を除き行継続をつないだ写しを 1 行ずつ見て行う（改行区切りの 2 行目以降や、先行する
+# heredoc の後ろの gh api も PR 作成と見なす）。当たる行のどれか 1 つが POST（または -f/--input 付き）なら作成。head はその行から読み、
+# heredoc 本文の "head" は `--input -` のときだけ読む。
 # jq 不在は黙って成功にしない: stderr に出して exit 1（non-blocking）。黙ると、この hook が
 # 防ぎたい「レビューが払い出されないまま止まる」がそのまま起きる。
 # 入力が読めないときは判定対象外として何も出さず exit 0。
@@ -57,18 +60,36 @@ if [ "$tool" = "Bash" ]; then
   # #74: GitHub MCP が使えない環境では PR を gh api で作る。`gh api repos/<o>/<r>/pulls` への POST だけを PR 作成とみなす。
   # PR 作成以外の Bash は判定対象外: 何も出さず黙って exit 0。
   command="$(printf '%s' "$input" | jq -r '.tool_input.command? // empty' 2>/dev/null)"
-  # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
-  [[ "$command" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || exit 0
-  [[ "$command" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || exit 0
-  # メソッド・フラグの判定は、heredoc の本文とフィールドの値（引用符の中）を除いた写しで行う。
-  # 値の中の「-X GET」「-f」に引っかからないようにするため。head の読み取りは元のコマンドから行う。
-  judge="${command%%<<*}"
-  judge="$(printf '%s' "$judge" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
-  if [[ "$judge" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
-    [ "${BASH_REMATCH[2]^^}" = "POST" ] || exit 0
-  else
-    [[ "$judge" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
-  fi
+  # 判定は、heredoc の演算子と本文を除き、行継続（\ 改行）をつなげた写しを 1 行ずつ見て行う（#116）。
+  # 先行する `git commit -F - <<'EOF'` の本文や、heredoc 本文中の「gh api …/pulls」の文字列を PR 作成と見なさず、
+  # 改行区切りの 2 行目以降の gh api も拾う。head は PR 作成と判定した行から読む（`--input -` のときだけ、その行以降の heredoc 本文から読む）。
+  logical_lines="$(printf '%s\n' "$command" | awk '
+    skip != "" { t = $0; sub(/^[ \t]+/, "", t); if ($0 == skip || t == skip) skip = ""; next }
+    { gsub(/<<</, "   ")  # here-string は heredoc ではない
+      while (match($0, /<<-?[ \t]*(\x27[A-Za-z_][A-Za-z0-9_]*\x27|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)/)) {
+        tag = substr($0, RSTART, RLENGTH); sub(/^<<-?[ \t]*/, "", tag); gsub(/[\x27"\\]/, "", tag)
+        if (skip == "") skip = tag
+        $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH)
+      }
+      print }' | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')"
+  # gh api …/pulls に当たる行をすべて見て、どれか 1 つが POST（または -f/--input 付き）なら PR 作成と見なす。
+  # 一覧の GET の後ろに作成の行が続く形（gh api …/pulls -q …（改行）gh api …/pulls -X POST …）を取りこぼさない。
+  while IFS= read -r line; do
+    # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
+    [[ "$line" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || continue
+    [[ "$line" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || continue
+    # メソッド・フラグの判定は、フィールドの値（引用符の中）を除いた写しで行う。値の中の「-X GET」「-f」に引っかからないようにするため。
+    cand="$(printf '%s' "$line" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
+    if [[ "$cand" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
+      [ "${BASH_REMATCH[2]^^}" = "POST" ] || continue
+    else
+      [[ "$cand" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || continue
+    fi
+    created=1
+    created_line="$line"
+    break
+  done <<<"$logical_lines"
+  [ "${created:-}" = 1 ] || exit 0
   # 作成に失敗した（GitHub のエラー応答）なら、PR は無いので何も出さない。
   failed="$(printf '%s' "$input" | jq -r '
     (.tool_response? // empty) as $r
@@ -76,14 +97,18 @@ if [ "$tool" = "Bash" ]; then
       or (($r | if type == "object" then .stdout? else . end | if type == "string" then (try fromjson catch null) else . end)
           | (type == "object" and has("message") and (has("number") | not)))' 2>/dev/null)"
   [ "$failed" = "true" ] && exit 0
-  if [[ "$command" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
+  # head は PR 作成の行から読む（前段の heredoc 本文や別の行の head=… を拾わない）。
+  # heredoc 本文の "head" を読むのは、その行が `--input -` のときだけ（本文は gh api の行以降に限る）。
+  if [[ "$created_line" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
     head="${BASH_REMATCH[2]}"
-  elif [[ "$command" =~ --input[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]] && [ "${BASH_REMATCH[1]}" != "-" ]; then
+  elif [[ "$created_line" =~ --input[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]] && [ "${BASH_REMATCH[1]}" != "-" ]; then
     file="${BASH_REMATCH[1]}"
     dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
     [[ "$file" = /* ]] || file="${dir:-$PWD}/${file}"
     head="$(jq -r "${PR_HEAD_JQ}"' (.head? | head_ref) // empty' "$file" 2>/dev/null)"
-  elif [[ "$command" =~ \"head\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+  elif [[ "$created_line" =~ --input[[:space:]=]+[\"\']?-([[:space:]]|$) ]] \
+      && body="$(printf '%s\n' "$command" | awk '/gh[[:space:]]+api/ && /\/pulls/ { f = 1 } f')" \
+      && [[ "$body" =~ \"head\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
     head="${BASH_REMATCH[1]}"  # --input - <<EOF の本文
   fi
   if [ -z "$head" ]; then
