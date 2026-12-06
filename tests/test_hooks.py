@@ -227,7 +227,11 @@ class TestPrReviewDispatchViaGhApi:
     @pytest.mark.parametrize(
         "cmd",
         [
+            "echo hi && gh api repos/o/r/pulls --input pr.json",
+            "git push x\ngh api repos/o/r/pulls --input pr.json",
             "git push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "gh api repos/o/r/pulls -q '.[].number'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "jq . <<<foo\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
             "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
             "git commit -F - <<'EOF'\nmsg\nEOF\ngit push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
             "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls --input pr.json",

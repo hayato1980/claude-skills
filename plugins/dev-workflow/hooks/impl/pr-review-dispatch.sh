@@ -62,28 +62,30 @@ if [ "$tool" = "Bash" ]; then
   # 改行区切りの 2 行目以降の gh api も拾う。head の読み取りは元のコマンド（heredoc 本文を含む）から行う。
   scan="$(printf '%s\n' "$command" | awk '
     skip != "" { t = $0; sub(/^[ \t]+/, "", t); if ($0 == skip || t == skip) skip = ""; next }
-    { while (match($0, /<<-?[ \t]*(\x27[A-Za-z_][A-Za-z0-9_]*\x27|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)/)) {
+    { gsub(/<<</, "   ")  # here-string は heredoc ではない
+      while (match($0, /<<-?[ \t]*(\x27[A-Za-z_][A-Za-z0-9_]*\x27|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)/)) {
         tag = substr($0, RSTART, RLENGTH); sub(/^<<-?[ \t]*/, "", tag); gsub(/[\x27"\\]/, "", tag)
         if (skip == "") skip = tag
         $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH)
       }
       print }' | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')"
-  judge=""
+  # gh api …/pulls に当たる行をすべて見て、どれか 1 つが POST（または -f/--input 付き）なら PR 作成と見なす。
+  # 一覧の GET の後ろに作成の行が続く形（gh api …/pulls -q …（改行）gh api …/pulls -X POST …）を取りこぼさない。
   while IFS= read -r line; do
     # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
     [[ "$line" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || continue
     [[ "$line" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || continue
-    judge="$line"
+    # メソッド・フラグの判定は、フィールドの値（引用符の中）を除いた写しで行う。値の中の「-X GET」「-f」に引っかからないようにするため。
+    cand="$(printf '%s' "$line" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
+    if [[ "$cand" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
+      [ "${BASH_REMATCH[2]^^}" = "POST" ] || continue
+    else
+      [[ "$cand" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || continue
+    fi
+    created=1
     break
   done <<<"$scan"
-  [ -n "$judge" ] || exit 0
-  # メソッド・フラグの判定は、フィールドの値（引用符の中）を除いた写しで行う。値の中の「-X GET」「-f」に引っかからないようにするため。
-  judge="$(printf '%s' "$judge" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
-  if [[ "$judge" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
-    [ "${BASH_REMATCH[2]^^}" = "POST" ] || exit 0
-  else
-    [[ "$judge" =~ [[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$) ]] || exit 0
-  fi
+  [ "${created:-}" = 1 ] || exit 0
   # 作成に失敗した（GitHub のエラー応答）なら、PR は無いので何も出さない。
   failed="$(printf '%s' "$input" | jq -r '
     (.tool_response? // empty) as $r
