@@ -242,6 +242,20 @@ def test_since_stops_reading_when_the_page_reaches_back_before_the_target_was_cr
     assert (rc, out.strip()) == (0, "none")
 
 
+def test_since_at_the_fixers_own_creation_settles_on_the_first_page_even_when_the_issue_is_days_old(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # #109: issue は 6 日前（2026-11-30）、修正側は 5 分前（2026-12-06T05:40）に作られた。レビュー側は修正側より後にしか作られない。
+    # --since に修正側の作成時刻を渡せば、先頭ページの最も古い行（修正側より前）で打ち切れ、続きのページがあっても 1 ページで none になる。
+    page = _page(tmp_path, "p1", [_row("session_other_new", ["issue-8"], created_at="2026-12-06T05:42:00Z"),
+                                  _row("session_before_fixer", ["issue-8"], created_at="2026-12-05T10:00:00Z")], has_more=True)
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--since", "2026-12-06T05:40:36Z", str(page)], capsys)
+    assert (rc, out.strip()) == (0, "none")
+    # 同じ 1 ページに issue の作成時刻（6 日前）を渡すと、打ち切れず続きのページを求められる。これが #109 の症状。
+    rc, _, _ = _run(["--want", "reviewer", "--issue", "49", "--since", "2026-11-30T09:00:00Z", str(page)], capsys)
+    assert rc == EXIT_INCOMPLETE
+
+
 def test_since_keeps_asking_for_pages_while_every_row_is_newer_than_the_target(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
