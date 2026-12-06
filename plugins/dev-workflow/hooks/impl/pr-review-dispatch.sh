@@ -62,7 +62,7 @@ if [ "$tool" = "Bash" ]; then
   command="$(printf '%s' "$input" | jq -r '.tool_input.command? // empty' 2>/dev/null)"
   # 判定は、heredoc の演算子と本文を除き、行継続（\ 改行）をつなげた写しを 1 行ずつ見て行う（#116）。
   # 先行する `git commit -F - <<'EOF'` の本文や、heredoc 本文中の「gh api …/pulls」の文字列を PR 作成と見なさず、
-  # 改行区切りの 2 行目以降の gh api も拾う。head の読み取りは元のコマンド（heredoc 本文を含む）から行う。
+  # 改行区切りの 2 行目以降の gh api も拾う。head は PR 作成と判定した行から読む（`--input -` のときだけ、その行以降の heredoc 本文から読む）。
   logical_lines="$(printf '%s\n' "$command" | awk '
     skip != "" { t = $0; sub(/^[ \t]+/, "", t); if ($0 == skip || t == skip) skip = ""; next }
     { gsub(/<<</, "   ")  # here-string は heredoc ではない
