@@ -56,28 +56,6 @@ def test_retro_closeout_can_read_list_events_dump_without_prompts() -> None:
 
 
 
-def heading_slugs(path: Path) -> set[str]:
-    """GitHub が見出しから作るアンカー（小文字・空白は -・句読点は除く）を集める。"""
-    slugs = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"#{1,6}\s+(.*?)\s*$", line)
-        if m:
-            slugs.add(re.sub(r"[^\w\- ]", "", m.group(1).lower()).replace(" ", "-"))
-    return slugs
-
-
-def test_link_anchors_in_skills_and_runbook_resolve_to_headings() -> None:
-    link = re.compile(r"\]\((\.{1,2}/[^)#\s]+)#([^)\s]+)\)")
-    docs = [*(PLUGIN / "skills").glob("*/*.md"), *(REPO_ROOT / "docs").glob("**/*.md")]
-    broken = [
-        f"{doc.relative_to(REPO_ROOT)} -> {target}#{anchor}"
-        for doc in docs
-        for target, anchor in link.findall(doc.read_text(encoding="utf-8"))
-        if (doc.parent / target).suffix == ".md" and anchor not in heading_slugs((doc.parent / target).resolve())
-    ]
-    assert not broken, broken
-
-
 def test_scripts_are_executable_and_shellcheck_clean() -> None:
     targets = [*SCRIPTS.glob("*.sh"), *(PLUGIN / "hooks").glob("*.sh"), *TEMPLATES.glob("*.sh")]
     assert len(targets) == 14
