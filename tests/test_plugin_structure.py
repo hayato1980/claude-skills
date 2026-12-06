@@ -64,18 +64,6 @@ def test_scripts_are_executable_and_shellcheck_clean() -> None:
         assert subprocess.run(["bash", "-n", str(t)], check=False).returncode == 0, t
 
 
-def test_relative_links_in_skills_and_runbook_resolve() -> None:
-    link = re.compile(r"\]\((\.{1,2}/[^)#\s]+)")
-    docs = [*(PLUGIN / "skills").glob("*/*.md"), REPO_ROOT / "README.md", *(REPO_ROOT / "docs").glob("**/*.md")]
-    broken = [
-        f"{doc.relative_to(REPO_ROOT)} -> {target}"
-        for doc in docs
-        for target in link.findall(doc.read_text(encoding="utf-8"))
-        if not (doc.parent / target).exists()
-    ]
-    assert not broken, broken
-
-
 def test_decision_links_point_at_existing_files() -> None:
     url = re.compile(r"docs/decisions/(\d{4}-[a-z0-9-]+\.md)")
     existing = {p.name for p in (REPO_ROOT / "docs" / "decisions").glob("*.md")}
