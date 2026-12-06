@@ -261,6 +261,11 @@ def detail_session(text: str) -> Session:
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""))
 
 
+def detail_parent_id(text: str) -> str | None:
+    """`get_session` の結果ファイルから `parent_session_id` を読む。無ければ None。"""
+    return _detail_body(text).get("parent_session_id") or None
+
+
 def load_details(paths: list[Path]) -> dict[str, SourceRef]:
     details: dict[str, SourceRef] = {}
     for p in paths:

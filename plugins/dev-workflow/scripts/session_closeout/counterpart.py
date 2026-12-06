@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
+from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, Grouping, ListingIncomplete, Page, Session, detail_parent_id, detail_session, group,
                       issue_branch, needs_context_message, parse_timestamp, read_listing)
 from .environment import default_repo, default_self_id
 
@@ -48,6 +48,25 @@ def _parent_detail(parent_id: str, session_paths: list[Path]) -> Session | None:
     return None
 
 
+def _child_detail(child_id: str, session_paths: list[Path], self_id: str) -> Session | None:
+    """`--session` に渡された `get_session` の結果のうち、自分が払い出した子（parent_session_id が自分）のものを読む。無ければ None。"""
+    for p in session_paths:
+        try:
+            text = p.read_text(encoding="utf-8")
+            s = detail_session(text)
+            parent_id = detail_parent_id(text)
+        except (OSError, ValueError):
+            continue  # 読めない結果は子の確認に使わない。通常の経路が同じファイルを読み、失敗はそこで報告する
+        if s.id == child_id and parent_id and _same_session(parent_id, self_id):
+            return s
+    return None
+
+
+def _same_session(a: str, b: str) -> bool:
+    """session id の接頭辞（`cse_` / `session_`）の違いを吸収して比べる。"""
+    return a.split("_", 1)[-1] == b.split("_", 1)[-1]
+
+
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh counterpart", description=__doc__)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` で決まるときは要らない。手で抜いた JSON を渡すときに読む項目は、各行の `id`（必須）・`session_status`・`tags`・`created_at`（`--since` のときだけ）と、外側の `has_more`・`last_id`。`status_bucket` は読まない")
@@ -62,6 +81,9 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
                     "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
+    ap.add_argument("--child", help="自分（修正側）が払い出したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
+                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
+                    "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -85,6 +107,12 @@ def run(argv: list[str]) -> int:
         grouping = group([Page([parent], False, None)], args.self_id, issues, repo, prs=prs)
         if [s for s in target.bundle(grouping) if s.revision != target.branch]:
             print(f"found {parent.id}")
+            return 0
+    child = args.child and args.want == "reviewer" and _child_detail(args.child, args.session, args.self_id)
+    if child:
+        grouping = group([Page([child], False, None)], args.self_id, issues, repo, prs=prs)
+        if [s for s in target.bundle(grouping) if s.reviews(target.branch)]:
+            print(f"found {child.id}")
             return 0
     if not args.pages:
         print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
