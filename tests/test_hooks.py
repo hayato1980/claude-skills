@@ -85,6 +85,13 @@ class TestPrReviewDispatch:
         assert "limit=100" not in ctx
         assert "runbook" in ctx and "手順 1" in ctx
 
+    def test_reminder_passes_own_session_created_at_as_since(self) -> None:
+        # #109: レビュー側は修正側セッションより後にしか作られない。issue の作成時刻だと古い issue で一覧を何ページも遡る。
+        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "--since <このセッションの created_at>" in ctx
+        assert "get_session" in ctx
+        assert "issue_read の created_at" not in ctx
+
     def test_head_is_read_from_tool_response_when_tool_input_has_none(self) -> None:
         resp = {"head": {"ref": "claude/issue-88"}}
         proc = run_dispatch(None, tool_response=resp)
