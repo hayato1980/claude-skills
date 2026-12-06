@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,21 +37,30 @@ class Target:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
 
 
-def _parent_detail(parent_id: str, session_paths: list[Path]) -> Session | None:
-    """`--session` に渡された `get_session` の結果のうち、親のものを Session として読む。無ければ None。"""
+def _detail_of(session_id: str, session_paths: list[Path]) -> Session | None:
+    """`--session` に渡された `get_session` の結果のうち、`session_id` のものを Session として読む。無ければ None。"""
     for p in session_paths:
         try:
             s = detail_session(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue  # 読めない結果は親の確認に使わない。通常の経路が同じファイルを読み、失敗はそこで報告する
-        if s.id == parent_id:
+            continue  # 読めない結果は確認に使わない。通常の経路が同じファイルを読み、失敗はそこで報告する
+        if s.id == session_id:
             return s
     return None
 
 
+def _confirmed(candidate: Session | None, target: Target, self_id: str, issues: set[int] | None, repo: str, prs: set[int] | None,
+               is_counterpart: Callable[[Session], bool]) -> bool:
+    """候補を、ページの行と同じ規則（group と役割の判定）に通して相手と確かめられるか。規則を 2 か所に書かない（判断 0008）。"""
+    if candidate is None:
+        return False
+    grouping = group([Page([candidate], False, None)], self_id, issues, repo, prs=prs)
+    return any(is_counterpart(s) for s in target.bundle(grouping))
+
+
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh counterpart", description=__doc__)
-    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` で決まるときは要らない。手で抜いた JSON を渡すときに読む項目は、各行の `id`（必須）・`session_status`・`tags`・`created_at`（`--since` のときだけ）と、外側の `has_more`・`last_id`。`status_bucket` は読まない")
+    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` / `--child` で決まるときは要らない。手で抜いた JSON を渡すときに読む項目は、各行の `id`（必須）・`session_status`・`tags`・`created_at`（`--since` のときだけ）と、外側の `has_more`・`last_id`。`status_bucket` は読まない")
     ap.add_argument("--want", required=True, choices=["reviewer", "fixer"], help="探す側（自分の反対側）")
     which = ap.add_mutually_exclusive_group(required=True)
     which.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
@@ -62,6 +72,9 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
                     "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
+    ap.add_argument("--child", help="自分（修正側）が払い出したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
+                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
+                    "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -79,15 +92,21 @@ def run(argv: list[str]) -> int:
 
     issues = {target.issue} if target.issue is not None else None
     prs = {target.pr} if target.pr is not None else None
-    parent = args.parent and args.want == "fixer" and _parent_detail(args.parent, args.session)
-    if parent:
-        # 親の確認も、ページの行と同じ規則（group と役割の判定）に通す。規則を 2 か所に書かない（判断 0008）。
-        grouping = group([Page([parent], False, None)], args.self_id, issues, repo, prs=prs)
-        if [s for s in target.bundle(grouping) if s.revision != target.branch]:
-            print(f"found {parent.id}")
+    # 払い出した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
+    if args.want == "fixer" and args.parent:
+        candidate = _detail_of(args.parent, args.session)
+        if _confirmed(candidate, target, args.self_id, issues, repo, prs, lambda s: not s.reviews(target.branch)):
+            print(f"found {args.parent}")
+            return 0
+    if args.want == "reviewer" and args.child:
+        candidate = _detail_of(args.child, args.session)
+        # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
+        if candidate and candidate.parent_id == args.self_id and _confirmed(candidate, target, args.self_id, issues, repo, prs,
+                                                                           lambda s: s.reviews(target.branch)):
+            print(f"found {args.child}")
             return 0
     if not args.pages:
-        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent で決まらなかった）', file=sys.stderr)
+        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent / --child で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
     try:
         pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)

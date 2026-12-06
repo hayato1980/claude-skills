@@ -5,13 +5,12 @@ from __future__ import annotations
 import os
 import subprocess
 
-from .bundles import repo_from_remote_url
+from .bundles import normalize_session_id, repo_from_remote_url
 
 
 def default_self_id() -> str | None:
-    # CCR の環境変数は cse_<id>、list_sessions の id は session_<id>（接尾辞が同じ）。
     raw = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
-    return "session_" + raw.removeprefix("cse_") if raw else None
+    return normalize_session_id(raw) if raw else None
 
 
 def default_repo() -> str:
