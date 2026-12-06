@@ -57,12 +57,27 @@ if [ "$tool" = "Bash" ]; then
   # #74: GitHub MCP が使えない環境では PR を gh api で作る。`gh api repos/<o>/<r>/pulls` への POST だけを PR 作成とみなす。
   # PR 作成以外の Bash は判定対象外: 何も出さず黙って exit 0。
   command="$(printf '%s' "$input" | jq -r '.tool_input.command? // empty' 2>/dev/null)"
-  # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
-  [[ "$command" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || exit 0
-  [[ "$command" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || exit 0
-  # メソッド・フラグの判定は、heredoc の本文とフィールドの値（引用符の中）を除いた写しで行う。
-  # 値の中の「-X GET」「-f」に引っかからないようにするため。head の読み取りは元のコマンドから行う。
-  judge="${command%%<<*}"
+  # 判定は、heredoc の演算子と本文を除き、行継続（\ 改行）をつなげた写しを 1 行ずつ見て行う（#116）。
+  # 先行する `git commit -F - <<'EOF'` の本文や、heredoc 本文中の「gh api …/pulls」の文字列を PR 作成と見なさず、
+  # 改行区切りの 2 行目以降の gh api も拾う。head の読み取りは元のコマンド（heredoc 本文を含む）から行う。
+  scan="$(printf '%s\n' "$command" | awk '
+    skip != "" { t = $0; sub(/^[ \t]+/, "", t); if ($0 == skip || t == skip) skip = ""; next }
+    { while (match($0, /<<-?[ \t]*(\x27[A-Za-z_][A-Za-z0-9_]*\x27|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)/)) {
+        tag = substr($0, RSTART, RLENGTH); sub(/^<<-?[ \t]*/, "", tag); gsub(/[\x27"\\]/, "", tag)
+        if (skip == "") skip = tag
+        $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH)
+      }
+      print }' | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')"
+  judge=""
+  while IFS= read -r line; do
+    # 先頭の `NAME=value` の並び（GH_TOKEN=x gh api …）は読み飛ばす。
+    [[ "$line" =~ (^|[\;\&\|\(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*gh[[:space:]]+api[[:space:]] ]] || continue
+    [[ "$line" =~ repos/[^/[:space:]]+/[^/[:space:]]+/pulls([[:space:]\"\']|$) ]] || continue
+    judge="$line"
+    break
+  done <<<"$scan"
+  [ -n "$judge" ] || exit 0
+  # メソッド・フラグの判定は、フィールドの値（引用符の中）を除いた写しで行う。値の中の「-X GET」「-f」に引っかからないようにするため。
   judge="$(printf '%s' "$judge" | sed -E "s/(-f|-F|--field|--raw-field)[[:space:]=]+([^[:space:]=\"']*=)?(\"[^\"]*\"|'[^']*')/\1 _/g")"
   if [[ "$judge" =~ [[:space:]](-X|--method)[[:space:]=]+[\"\']?([A-Za-z]+) ]]; then
     [ "${BASH_REMATCH[2]^^}" = "POST" ] || exit 0
