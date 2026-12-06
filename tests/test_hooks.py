@@ -245,6 +245,18 @@ class TestPrReviewDispatchViaGhApi:
     @pytest.mark.parametrize(
         "cmd",
         [
+            "git commit -F - <<'EOF'\nsee -f head=claude/issue-9\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<'EOF'\n{\"head\": \"claude/issue-9\"}\nEOF\n"
+            "gh api -X POST repos/o/r/pulls --input - <<EOF\n{\"head\": \"claude/issue-116\"}\nEOF",
+        ],
+    )
+    def test_head_is_not_read_from_an_earlier_heredoc(self, cmd: str) -> None:
+        ctx = dispatch_context(run_dispatch_bash(cmd))
+        assert "claude/issue-116" in ctx and "claude/issue-9" not in ctx
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
             "git push x\ngh api repos/o/r/pulls -X GET -f head=claude/issue-116",
             "git push x\ngh api repos/o/r/pulls/5",
             "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls",
