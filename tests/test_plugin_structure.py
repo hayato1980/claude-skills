@@ -105,3 +105,22 @@ def test_decision_0006_states_the_four_acceptance_points() -> None:
         assert heading in body, heading
     decided = body.split("## 決めたこと")[1].split("\n## ")[0]
     assert "ツール自身に評価させ" in decided
+
+
+def _runbook() -> str:
+    return (PLUGIN / "skills" / "review-dialogue" / "runbook.md").read_text(encoding="utf-8")
+
+
+def test_runbook_checkin_ladder_steps_and_reset_on_reply() -> None:
+    """自己チェックインのラダー（5 → 10 → 20 → 40 分）と「相手が返したら 5 に戻す」が消えたり変わったりしない（#108）。"""
+    body = _runbook()
+    assert "delay_minutes=<5 → 10 → 20 → 40>" in body
+    assert "相手が返してきたら 5 に戻す" in body
+    assert "**5 → 10 → 20 → 40 分の 4 回（計 75 分）**" in body
+
+
+def test_runbook_fixer_give_up_uses_the_same_ladder() -> None:
+    """修正側の打ち切りは、レビュー側と同じ 4 回（5 → 10 → 20 → 40 分）を使い切ったときに限る（#108）。"""
+    body = _runbook()
+    assert "チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って" in body
+    assert "チェックインを 4 回使い切った" in body
