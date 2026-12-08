@@ -4,7 +4,7 @@
 
 ## 先に結論
 
-- **前提は古くなっていた。** runbook「実測」表 10 番の「1 行約 2.7KB（`session_context` / `external_metadata` / `usage` が全部乗る）、20 件で約 5.2 万字」は 2026-10-18 の実測（コミット b016517）。今日の `list_sessions(mine=true, limit=20)` は **11,721 字・13,413 バイト・約 6.5k トークン**で、行に `session_context` / `external_metadata` / `usage` は**無い**。1 行の平均は 551 字。親の「20 件で約 13KB」と合う。
+- **前提は古くなっていた。** runbook（`plugins/dev-workflow/skills/review-dialogue/runbook.md`、[「環境の前提（実測状況）」](https://github.com/hayato1980/claude-skills/blob/main/plugins/dev-workflow/skills/review-dialogue/runbook.md#環境の前提実測状況)）の「実測」表 10 番の「1 行約 2.7KB（`session_context` / `external_metadata` / `usage` が全部乗る）、20 件で約 5.2 万字」は 2026-10-18 の実測（runbook を今の場所へ移したコミット 93ee267〔2026-11-15、#3〕に既にある。それより前は未調査）。今日の `list_sessions(mine=true, limit=20)` は **11,721 字・13,413 バイト・約 6.5k トークン**で、行に `session_context` / `external_metadata` / `usage` は**無い**。1 行の平均は 551 字。親の「20 件で約 13KB」と合う。
 - **問題の大きさは、#100 の時点の約 4 分の 1 になっている。** #100 で測った 1 回約 26k トークン（`limit=100` の時代）は、#98 で `limit=20` になって約 6.5k になった。#92 tdd の残り 19 回の呼び出しに当てはめると、約 50 万から約 12 万に減る（セッションの入力合計の約 1%）。**トークンだけを見れば、もう優先度の高い問題ではない。** この issue の値打ちは、終了コード 2 / 3 の呼び足しや予備の手順をエージェントにさせている構造を軽くすることのほうにある。
 - **A（PostToolUse hook で MCP の出力を差し替える）は、仕組みとしては動く。** この CCW コンテナの中で起こした `claude -p`（Claude Code 2.1.340）で、自作の MCP の出力を `updatedMCPToolOutput` でも `updatedToolOutput` でも差し替えられた。記録 jsonl に残ったのは**差し替えた後**で、元の出力は jsonl のどこにも残らなかった。ただし、**本物の `mcp__claude-code-remote__*` に効くかは未検証**（子の `claude -p` にはこの MCP が無く、このセッション自身の設定は変えなかった）。必要な項目だけに絞ると、20 件で 6.5k → 3.0k、`limit=100` で 25.4k → 11.8k トークン。半分弱にしかならない。
 - **B（スクリプトが API を直接叩く）は、今は不可。** セッションの API（`api.anthropic.com/v1/code/sessions`）は認証なしで 401。コンテナにある認証は、権限ルールで読むのを禁じられた場所のセッション用トークンだけ。
@@ -30,7 +30,7 @@
 - 絞った版の項目は `id`・`session_status`・`status_bucket`・`tags`・`created_at`・`parent_session_id` と外側の `has_more`・`last_id`（`counterpart --help` の `pages` の説明と、`gate` の `status_bucket`）。
 - 行の中で大きい項目は、20 件では `post_turn_summary` 1,764 字、`title` 1,706 字、`status_bucket` 1,040 字の順。76 件では `title` 7,424 字、`post_turn_summary` 6,648 字。
 - **`limit=100` は 100 行を返さなかった（76 行で `has_more` 真）。** 1 ページの行数は `limit` どおりとは限らない。打ち切り規則は件数で数えるので判定には響かないが、「100 件ずつ」とは書けない。
-- `children=true` の結果には `data` キーも `has_more` も無かった。今の `parse_page`（`plugins/dev-workflow/scripts/session_closeout/bundles.py:165-166`）は `data` が無いと「読めない」で止まるので、使うなら直す必要がある。
+- `children=true` の結果には `data` キーも `has_more` も無かった。今の `parse_page`（`plugins/dev-workflow/scripts/session_closeout/bundles.py:165-166`）は `data` が無いと「読めない」で止まる（→ 「`list_sessions(children=true)`」の節）。
 
 再現のコマンド（トークンの差分）:
 
@@ -42,7 +42,7 @@
 
 ### ずれの出どころ
 
-- 「1 行約 2.7KB」「20 件で 52,123 文字」「`limit=100` で 272,928 文字」は、`retro-closeout` を足したコミット b016517（2026-11-21、実測日は 2026-10-18）の「実測」表 10 番が出典（`git show b016517 | grep 2.7KB`）。その後、#56 のコミット 5125f27 で今の文に書き換わったが、数値は引き継がれた。
+- 「1 行約 2.7KB」「20 件で 52,123 文字」「`limit=100` で 272,928 文字」は、実測日が 2026-10-18 で、この文が現れる最初のコミットは 93ee267（2026-11-15、#3「レビュー往復一式をプラグインへ移す」）。b016517（#24、`retro-closeout` を足した）は行を移しただけ。確かめ方: `gh api 'repos/hayato1980/claude-skills/contents/plugins/dev-workflow/skills/review-dialogue/runbook.md?ref=93ee267' --jq .content | base64 -d | grep -n 2.7KB`（このリポは浅い clone なので `git log` ではなく API で遡った）。その後、#56 のコミット 5125f27 で今の文に書き換わったが、数値は引き継がれた。
 - 同じ runbook の手順 3（`plugins/dev-workflow/skills/review-dialogue/runbook.md:70`）は「`list_sessions` の行に `session_context` が無い（実測では常に無い → #30）」と書き、`bundles.py:68` も同じことを書いている。**表 10 番の括弧書き（`session_context` が全部乗る）は、runbook の中で既に食い違っていた。**
 - #98 の本文は、2026-12 の利用側で `limit=100` を 3 回呼んで計約 7.7 万字（1 回約 2.6 万字）と測っている。#98 の時点で、既に 2.7KB/行ではなかった。
 
@@ -62,7 +62,7 @@
 |---|---|---|---|
 | **A** | PostToolUse hook が `list_sessions` / `get_session` の出力を、スクリプトが読む項目だけに絞ってから文脈へ渡す | **仕組みは可。本物の MCP では未検証。** 効果は約半分 | 子の `claude -p` で `updatedMCPToolOutput` / `updatedToolOutput` が効き、jsonl も差し替え後になった。公式の hooks リファレンスに両方の項目がある。絞った版は 6.5k → 3.0k トークン |
 | **B** | スクリプトが API を直接叩き、ページングと `get_session` の補完まで閉じる | **今は不可** | `GET https://api.anthropic.com/v1/code/sessions` は認証なしで 401。使える認証の口がコンテナに無い |
-| **C** | `create_session` の戻り値の id で `get_session(id)` を引き、`list_sessions` は棚卸しだけにする | **可。大半は実装済み。** 残りの穴は `children=true` で埋まる見込み | `counterpart --parent` / `--child`（`counterpart.py:96-108`）。`children=true` は 100 字で返った |
+| **C** | `create_session` の戻り値の id で `get_session(id)` を引き、`list_sessions` は棚卸しだけにする | **可。大半は実装済み。** 残りの穴を `children=true` で埋められるかは**未検証**（子を持つセッションから呼んでいない。→ [取れなかったもの](#取れなかったもの未検証)） | `counterpart --parent` / `--child`（`counterpart.py:96-108`）。`children=true` は 100 字で返った |
 | **D** | サブエージェントに引かせて判定だけ返させる | **不可に近い** | `pull` はサブエージェントの記録を読まない（実測 rc=1）。サブエージェント 1 本の固定分（約 4 万トークン）が、節約できる量（6.5k × 残りの回数）と同じ桁 |
 | 親の第一感（C で大半を消し、`session-closeout` だけ A） | — | **ほぼ妥当。** A の対象に `gate` を足し、C の穴を `children=true` で埋める | 下の「推奨案」 |
 
@@ -99,9 +99,7 @@
 
 ### 未検証のもの
 
-- **本物の `mcp__claude-code-remote__list_sessions` / `get_session` で効くか。** 子の `claude -p` には `claude-code-remote` の MCP が無かった（ToolSearch で見つからず、`mcp__` のツールは 0 件）。この MCP はホストがセッション本体にだけ差し込むもので、設定ファイルには無い（`~/.claude/settings.json`・`launcher-settings.json` に定義が無い）。このセッションの設定に hook を足せば確かめられるが、設定の変更にあたるのでしなかった。**別 issue の最初の 1 手**として、プラグインの `hooks.json` に matcher を足した版で新しいセッションを起こし、`list_sessions` を 1 回呼んで確かめる。
-- 本物の結果の封筒（`<other-session nonce=… untrusted="true">`）が `tool_response` の中に入っているか、Claude Code が後で付けるか。前者なら、絞った版は封筒を失う。`title`・`post_turn_summary` のような自由文を落とすので、他セッションの文が指示として読まれる危険はむしろ減るが、`tags` は自由文として残る。
-- 新しい matcher が効き始める時期。README:37 は「`hooks.json` への新しい登録は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない」と書いている。`mcp__claude-code-remote__*` の登録は今は無いので、新しい登録になり、入れた版より前に起動したセッションでは効かない。
+本物の MCP で効くか、封筒の扱い、新しい matcher が効き始める時期は、末尾の[取れなかったもの](#取れなかったもの未検証)に集めた。ここには理由だけ書く: 子の `claude -p` には `claude-code-remote` の MCP が無く、このセッションの設定への hook の追加は設定の変更にあたるのでしなかった。
 
 ### 効果と設計上の注意
 
@@ -144,8 +142,8 @@
 
 このセッションの MCP の説明に「Set true to narrow the list to the sessions that this session created with create_session」とある（ツールの説明文。公開ドキュメントは見つけていない）。子を作っていないこのセッションから `limit=20` で呼ぶと、結果は `{"ccr":{"first_id":"…","last_id":"session_015GbAvNmdwdYU9r41sJgasg"}}` の 100 字で、`data` も `has_more` も無かった。`last_id` は `mine=true` の 1 ページ目より古い id で、サーバー側で広く読んでから絞っていると見える（推測）。
 
-- **未検証:** 子を持つセッションから呼んで、子の行が返ること。子の行に `session_context` が載るか（載らなければ `get_session` を 1 回足す）。`has_more` が出るか（説明文は「A page can hold fewer rows than limit (even none) while has_more is true」とも書く）。親セッションで 1 回呼べば確かめられる。
-- `parse_page` は `data` が無いと止まる（上）。使うなら空を読めるように直す。
+- 子の行が返るかは未検証（→ [取れなかったもの](#取れなかったもの未検証)）。
+- `parse_page` は `data` が無いと止まる。使うなら空を読めるように直す（これは未検証ではなく、コードを読んで分かったこと。`bundles.py:165-166`）。
 - `--child` の id を PR 本文・issue コメント・タグに書く案（issue 本文の C）と比べると、`children=true` は書く手順も読み出す手順も要らない。書き忘れや古い記録の扱いも要らない。
 
 ## D の検証: サブエージェントに引かせる
@@ -206,10 +204,92 @@
 | 5 | runbook の整理 | 表 10 番を直す。予備の手順と、6 か所の言い直しを runbook 参照の 1 行に寄せる | 見出し参照の検査が通る |
 | 6 | ADR | 上の 2 点を 1 本で | オーナーの承認 |
 
+## 再実行の手順
+
+いずれも新しい作業ディレクトリ（`mkdir rerun && cd rerun`）で行う。このセッション自身の設定には触れない。
+
+### A: hook による差し替え（子の `claude -p`）
+
+`fake_mcp.py`（標準入出力の MCP。`list_sessions` が 20 行・約 16,000 字を返す）:
+
+```python
+import sys, json
+ROWS=[{"id":f"session_{i:04d}","title":"x"*200,"session_status":"SESSION_STATUS_IDLE","tags":[f"issue-{i}"],"created_at":"2026-12-08T00:00:00Z","status_bucket":"SESSION_STATUS_BUCKET_COMPLETED","padding":"P"*400} for i in range(20)]
+BIG=json.dumps({"ccr":{"data":ROWS,"has_more":True,"last_id":"session_0019"}})
+def send(o): sys.stdout.write(json.dumps(o)+"\n"); sys.stdout.flush()
+for line in sys.stdin:
+    m=json.loads(line); mid=m.get("id"); meth=m.get("method")
+    if meth=="initialize":
+        send({"jsonrpc":"2.0","id":mid,"result":{"protocolVersion":m["params"].get("protocolVersion","2025-06-18"),"capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"0"}}})
+    elif meth=="tools/list":
+        send({"jsonrpc":"2.0","id":mid,"result":{"tools":[{"name":"list_sessions","description":"list sessions","inputSchema":{"type":"object","properties":{}}}]}})
+    elif meth=="tools/call":
+        send({"jsonrpc":"2.0","id":mid,"result":{"content":[{"type":"text","text":BIG}]}})
+    elif mid is not None:
+        send({"jsonrpc":"2.0","id":mid,"result":{}})
+```
+
+`hook.py`（入力を `hook_input.json` に保存し、各行を `id`・`tags` だけに絞って返す。`HOOKMODE=mcp` で `updatedMCPToolOutput`、それ以外で `updatedToolOutput`）:
+
+```python
+import sys, json, os
+d=json.load(sys.stdin)
+mode=os.environ.get("HOOKMODE","mcp")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"hook_input.json"),"w") as f: json.dump(d,f)
+tr=d["tool_response"]
+txt = tr if isinstance(tr,str) else "".join(b.get("text","") for b in tr if isinstance(b,dict)) if isinstance(tr,list) else json.dumps(tr)
+rows=json.loads(txt)["ccr"]["data"]
+slim=json.dumps({"ccr":{"data":[{"id":r["id"],"tags":r["tags"]} for r in rows],"has_more":True}})
+key = "updatedMCPToolOutput" if mode=="mcp" else "updatedToolOutput"
+print(json.dumps({"hookSpecificOutput":{"hookEventName":"PostToolUse", key:[{"type":"text","text":"TRIMMED "+slim}]}}))
+```
+
+設定（相対パスで書き、`rerun/` から実行する）:
+
+```bash
+echo '{"mcpServers":{"fake":{"type":"stdio","command":"python3","args":["-I","./fake_mcp.py"]}}}' > mcp.json
+echo '{"hooks":{"PostToolUse":[{"matcher":"mcp__fake__list_sessions","hooks":[{"type":"command","command":"python3 -I ./hook.py"}]}]}}' > settings.json
+HOOKMODE=mcp claude -p "mcp__fake__list_sessions を 1 回だけ呼び、結果の先頭 40 字と、結果に padding という語が見えるかだけを答えて。" \
+  --model haiku --mcp-config mcp.json --strict-mcp-config --settings settings.json --allowedTools mcp__fake__list_sessions
+```
+
+期待する答え: 先頭が `TRIMMED {"ccr": {"data": [{"id": "sessio`、`padding` は見えない（2026-12-08、Claude Code 2.1.340 で再実行して確認した）。`HOOKMODE=tool` にすれば `updatedToolOutput` を試せる。
+
+### 記録 jsonl に残るのが前か後か
+
+`claude -p` の `--output-format json` で `session_id` を取り、記録（`~/.claude/projects/<作業ディレクトリをハイフンにしたもの>/<session_id>.jsonl`）を調べる。
+
+```bash
+grep -c PPPPPPPPPP <記録.jsonl>   # 元の本文の印。0 なら元の本文は残っていない
+python3 -I count.py <記録.jsonl>   # tool_result ごとの字数（tool_use_id, 字数, バイト数）
+```
+
+`count.py`（「今日の実測」の字数の数え方。本物の `list_sessions` では、`tool_use_id` が `list_sessions` の呼び出しのものを選び、`ccr` の JSON を `json.loads` して `data` の各行の項目ごとに `len(json.dumps(値))` を足すと、項目別の字数になる）:
+
+```python
+import json, sys
+for ln in open(sys.argv[1]):
+    e = json.loads(ln)
+    c = (e.get("message") or {}).get("content")
+    if not isinstance(c, list):
+        continue
+    for b in c:
+        if b.get("type") != "tool_result":
+            continue
+        t = b["content"] if isinstance(b["content"], str) else "".join(x.get("text", "") for x in b["content"])
+        print(b["tool_use_id"], len(t), len(t.encode()))
+```
+
+### トークンの差分
+
+「今日の実測」の節末のコマンドのとおり。本文なしの基準値（39,928）は、同じ `claude -p` で本文を空にして取る。
+
 ## 取れなかったもの・未検証
 
-- **本物の `claude-code-remote` の MCP に対する PostToolUse hook の差し替え。** 子の `claude -p` にはこの MCP が無く、このセッションの設定は変えなかった（上）。
-- **`children=true` で子が返る形。** 子を持たないセッションからしか呼んでいない。
+- **本物の `claude-code-remote` の MCP に対する PostToolUse hook の差し替え。** 子の `claude -p` にはこの MCP が無く、このセッションの設定は変えなかった。別 issue の最初の 1 手は、プラグインの `hooks.json` に matcher を足した版で新しいセッションを起こし、`list_sessions` を 1 回呼ぶこと。
+- **封筒の扱い。** 本物の結果の封筒（`<other-session nonce=… untrusted="true">`）が `tool_response` の中に入っているか、Claude Code が後で付けるか。前者なら、絞った版は封筒を失う。`title`・`post_turn_summary` のような自由文を落とすので、他セッションの文が指示として読まれる危険はむしろ減るが、`tags` は自由文として残る。
+- **新しい matcher が効き始める時期。** README:37 は「`hooks.json` への新しい登録は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない」と書いている。`mcp__claude-code-remote__*` の登録は今は無いので、新しい登録になり、入れた版より前に起動したセッションでは効かない。
+- **`children=true` で子が返る形。** 子を持たないセッションからしか呼んでいない。子を持つ親セッションで 1 回呼べば、子の行の項目、`session_context` が載るか（載らなければ `get_session` を 1 回足す）、`has_more` が出るか（説明文は「A page can hold fewer rows than limit (even none) while has_more is true」とも書く）が分かる。
 - **`session-closeout` の全ページの量。** 1 ページ目（76 行・25,360 トークン）だけ。アーカイブ済み 200 件で打ち切るまでの総量は測っていない。
 - **トークンの換算は haiku と sonnet で 1 回ずつ。** opus は測っていない。基準値の揺れは、同じ入力の 2 回で 0 だった。
 - **#92 tdd の 19 回を今に当てはめた試算。** 今のセッションの回数は測っていない。
