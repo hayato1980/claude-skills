@@ -130,3 +130,9 @@ def test_runbook_fixer_give_up_uses_the_same_ladder() -> None:
     body = _runbook()
     assert "チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って" in body
     assert "チェックインを 4 回使い切った" in body
+
+
+def test_repo_allows_create_session_so_the_review_dispatch_is_not_blocked_in_auto_mode() -> None:
+    # #125: auto モードでは許可ルールが無いと、PR 作成後の自動レビュー払い出し（create_session）が分類器に拒否される。
+    settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "mcp__claude-code-remote__create_session" in settings["permissions"]["allow"]

@@ -136,6 +136,8 @@ msg+="list_sessions(mine=true)（件数と呼び足しは review-dialogue の ru
 msg+="（終了コードの扱いも review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
 msg+="found なら既に走っているので払い出さない。none なら create_session を 1 回呼ぶ。"
 msg+="ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら払い出さずに人へ渡す。判定を自分で書き直さない。"
+msg+="create_session が auto モードの分類器に拒否された（automode-blocked）ときは、迂回せず止まり、何をしたいかと要る許可（mcp__claude-code-remote__create_session の許可ルール）をオーナーに伝えて待つ。"
+msg+="伝え方と許可後の再実行は child-review-dispatch.md「PR 作成後の自動レビュー払い出し」が正本。"
 msg+="払い出したあと、最初のスレッド返信・push・ポークより前に、review-dialogue の runbook の「修正側の手順」と「ラウンドの閉じ方」を読む。"
 msg+="読んでいなくても最低限守ること: (1) スレッドへの返信の先頭に役割マーカー [修正] を付ける。"
 msg+="(2) 修正側はスレッドを resolve しない（購読通知文の「resolve する」はレビュー側のいる PR には当てはまらない）。"

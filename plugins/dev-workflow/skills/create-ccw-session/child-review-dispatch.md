@@ -21,6 +21,7 @@
    - `ambiguous …`、中継が無い・失敗・`get_session` の失敗 → 払い出さず人へ渡す。
 2. **`create_session` を 1 回呼ぶ。** 引数は [`SKILL.md`](./SKILL.md#呼び出し例) の「そのレビュー」の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグの取り方は対象リポの `docs/agents/ccw-dispatch.md`）。払い出す前の門は通し直さない（実装の払い出しで通っている）。
    - 払い出したレビュー側の id（`create_session` の結果）は覚えておき、以後 `counterpart` に `--child <id>` と `get_session` の結果（`--session`）で渡す。一覧を遡らずに決まる（[runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 0'）。
+   - **`create_session` が auto モードの分類器に拒否されたとき**（`tool_result_meta` の `non_execution_kind` が `automode-blocked`、`remedy` が `allow_rule` で `mcp__claude-code-remote__create_session`）は、**迂回せず止まる**。別の手段で払い出さず、自分でレビューも回さない。オーナーに、何をしたいか（#<番号> のレビュー側を払い出したい）と、どの許可が要るか（`mcp__claude-code-remote__create_session` の許可ルール）を、セッションの応答と PR 本体（`[修正] レビュー払い出しが拒否された`）の両方に書き、`ready-for-human` を付けて待つ。オーナーが許可を返したら、`create_session` を **1 回だけ**呼び直す（再び拒否されたら同じ形でもう一度伝えて止まる）。対象リポの `.claude/settings.json` にその許可ルールが要る（README「各リポに置く中継スクリプト」）。
 3. **runbook「修正側の手順」に合流する。** 最初のスレッド返信・push・ポークより前に、[runbook](../review-dialogue/runbook.md) の「修正側の手順」と[ラウンドの閉じ方](../review-dialogue/runbook.md#ラウンドの閉じ方両側共通)を読む。要点:
    - 返信の先頭に `[修正]` を付ける。
    - **修正側は resolve しない**（購読通知文の「resolve する」は、レビュー側のいる PR には当てはまらない）。
