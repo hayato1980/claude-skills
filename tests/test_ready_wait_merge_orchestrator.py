@@ -1,4 +1,6 @@
-"""中継スクリプト（templates/ready_wait_merge.sh）と ready_wait_merge.sh の結線の契約。
+"""ready_wait_merge.sh 本体の判定（green ならマージ、red・設定なしならマージしない）。中継の契約は test_relays.py。
+
+中継（templates/ready_wait_merge.sh）経由で呼ぶ。
 
 GitHub には触れない: curl を偽物に差し替え、URL とメソッドで応答を返す。
 """
@@ -87,34 +89,6 @@ def run_relay(repo: Path, cfg: Path, tmp_path: Path, *args: str, bindir: Path | 
 def calls(tmp_path: Path) -> list[str]:
     log = tmp_path / "calls.log"
     return log.read_text().splitlines() if log.exists() else []
-
-
-class TestRelayResolution:
-    def test_plugin_not_installed_fails_with_install_hint(self, tmp_path: Path) -> None:
-        repo = make_repo(tmp_path)
-        proc = run_relay(repo, make_config_dir(tmp_path, repo, None), tmp_path, "7")
-        assert proc.returncode == 1
-        assert "claude plugin install dev-workflow@hayato" in proc.stderr
-
-    def test_missing_installed_json_fails(self, tmp_path: Path) -> None:
-        repo = make_repo(tmp_path)
-        proc = run_relay(repo, tmp_path / "no-such-config", tmp_path, "7")
-        assert proc.returncode == 1
-        assert "installed_plugins.json" in proc.stderr
-
-    def test_stale_install_path_fails(self, tmp_path: Path) -> None:
-        repo = make_repo(tmp_path)
-        proc = run_relay(repo, make_config_dir(tmp_path, repo, tmp_path / "gone"), tmp_path, "7")
-        assert proc.returncode == 1
-        assert "見つかりません" in proc.stderr
-
-    def test_project_scope_install_is_preferred_over_user_scope(self, tmp_path: Path) -> None:
-        repo = make_repo(tmp_path)
-        cfg = make_config_dir(tmp_path, repo, PLUGIN)  # user スコープは存在しないパス
-        bindir = fake_curl(tmp_path)
-        proc = run_relay(repo, cfg, tmp_path, "7", bindir=bindir)
-        assert proc.returncode == 0, proc.stderr
-        assert "マージしました" in proc.stdout
 
 
 class TestOrchestrator:

@@ -103,7 +103,7 @@ cp "<プラグインの根>/templates/session_closeout.sh" scripts/ci/session_cl
 chmod +x scripts/ci/session_closeout.sh
 ```
 
-`<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。写しが古いかは、`scripts/ci/session_closeout.sh --plugin-root <根> gate --help` を流せば分かる。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_session_closeout_relay.py` が確かめる。
+`<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。写しが古いかは、`scripts/ci/session_closeout.sh --plugin-root <根> gate --help` を流せば分かる。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_relays.py` が確かめる。
 **`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、払い出す前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
 `session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = 払い出す前の門で、通れば終了コード 0、止まれば 4、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。

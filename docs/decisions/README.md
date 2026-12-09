@@ -20,3 +20,4 @@
 | [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | 払い出しの引数で、title・prompt・source_url・outcome_branch を固定する |
 | [0015](./0015-reviewer-does-not-subscribe-to-the-pr.md) | レビュー側は PR を購読しない（起床はポークとチェックインで持つ） |
 | [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む |
+| [0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) | 中継は生成物。マージゲートにも `--plugin-root` |

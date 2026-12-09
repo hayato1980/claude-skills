@@ -1,4 +1,4 @@
-"""hooks/impl/update-plugins.sh（本体）の検証（SessionStart でプラグイン自身を更新する hook）。中継側の検証は tests/test_hook_relays.py。
+"""hooks/impl/update-plugins.sh（本体）の検証（SessionStart でプラグイン自身を更新する hook）。中継側の検証は tests/test_relays.py。
 
 `claude` を stub に差し替え、呼び出しの順序・ロック・fail-soft だけを見る。ネットワークには出ない。
 """
