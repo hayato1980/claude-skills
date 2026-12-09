@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from . import results
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -156,23 +156,11 @@ def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
     `data` の無い結果は既定では読めない（取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため）。
     子の無いセッションからの `children=true` だけが `data` の無い短い結果を返す（#127）ので、その呼び出し元だけが `allow_missing_data` で空として読む。
     """
-    payload: Any = None
-    for line in text.splitlines():
-        if line.lstrip().startswith('{"ccr"'):
-            payload = json.loads(line)
-            break
-    if payload is None:
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"list_sessions の結果として読めない: JSON 行が見つからない ({e})") from e
-    body = payload.get("ccr", payload)
-    if "data" not in body and not allow_missing_data:
-        raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
+    page = results.read_sessions(text, children=allow_missing_data)
     return Page(
-        sessions=[_session(r) for r in body.get("data", [])],
-        has_more=bool(body.get("has_more")),
-        last_id=body.get("last_id"),
+        sessions=[_session(r) for r in page.rows],
+        has_more=page.has_more,
+        last_id=page.last_id,
     )
 
 
@@ -234,30 +222,10 @@ def next_after_id(pages: list[Page]) -> str | None:
     return pages[-1].last_id if pages[-1].has_more else None
 
 
-def _detail_body(text: str) -> dict[str, Any]:
-    payload: Any = None
-    for line in text.splitlines():
-        if line.lstrip().startswith("{"):
-            try:
-                payload = json.loads(line)
-                break
-            except json.JSONDecodeError:
-                continue
-    if payload is None:
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError as e:
-            raise ValueError(f"get_session の結果として読めない: JSON 行が見つからない ({e})") from e
-    body: dict[str, Any] = payload.get("ccr", payload)
-    if "id" not in body or "session_context" not in body:
-        raise ValueError(f"get_session の結果として読めない: id / session_context が無い (keys={sorted(body)})")
-    return body
-
-
 def parse_session_detail(text: str) -> tuple[str, SourceRef]:
     """`get_session` の結果ファイルから (id, リポジトリ URL, revision) を読む。"""
-    body = _detail_body(text)
-    return body["id"], _source_ref(body["session_context"])
+    detail = results.read_session(text)
+    return detail.id, _source_ref(detail.context)
 
 
 def normalize_session_id(raw: str) -> str:
@@ -267,8 +235,9 @@ def normalize_session_id(raw: str) -> str:
 
 def detail_session(text: str) -> Session:
     """`get_session` の結果ファイルから、行と同じ形の Session を作る（タグ・状態・リポジトリ・revision を持つ）。"""
-    body = _detail_body(text)
-    ref = _source_ref(body["session_context"])
+    detail = results.read_session(text)
+    body = detail.body
+    ref = _source_ref(detail.context)
     return Session(id=body["id"], status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
