@@ -202,6 +202,11 @@ def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
     return False
 
 
+def should_stop(pages: list[Page], since: datetime | None) -> bool:
+    """続きがあっても、これ以上ページを読まずに判定してよいか（`is_truncated` か `is_older_than`）。判定はここの 1 か所。"""
+    return is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since)
+
+
 def is_older_than(pages: list[Page], since: datetime | None) -> bool:
     """続きがあるのに、末尾のページが `since` より前の行に届いたので打ち切ってよい、か。
 
@@ -218,7 +223,7 @@ def next_after_id(pages: list[Page]) -> str | None:
 
     ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
     検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうか（`is_truncated` / `is_older_than`）は `read_listing` が 1 回だけ判定する。
+    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `read_listing` と記録モードの `counterpart`）。
     """
     for i, page in enumerate(pages[:-1]):
         if not page.has_more:
@@ -259,6 +264,11 @@ def load_details(paths: list[Path]) -> dict[str, SourceRef]:
             raise ValueError(f"{p}: {e}") from e
         details[sid] = ref
     return details
+
+
+def forget_context(pages: list[Page]) -> list[Page]:
+    """行に載っている `session_context` を信じず、`get_session` の結果で確かめるまで未確認に戻す。"""
+    return [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
 
 
 def fill_session_context(pages: list[Page], details: dict[str, SourceRef]) -> list[Page]:
@@ -349,11 +359,11 @@ def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_a
     """
     pages = load_pages(page_paths)
     after_id = next_after_id(pages)  # 順序の誤りはここで検出する
-    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since)
+    truncated = should_stop(pages, since)
     if after_id is not None and not truncated:
         raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit={limit}, after_id="{after_id}") の結果を末尾に足す')
     if confirm_all:
-        pages = [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
+        pages = forget_context(pages)
     return fill_session_context(pages, load_details(session_paths)), truncated
 
 

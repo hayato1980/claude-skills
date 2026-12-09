@@ -190,3 +190,23 @@ def test_asking_for_the_same_call_three_times_without_a_matching_result_is_hande
     _transcript(tmp_path, monkeypatch, [START, *reruns[:4]])
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
     assert rc == 2
+
+
+def test_a_multi_stage_flow_reaches_a_verdict_even_with_many_reruns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 呼び足しが毎回進んでいる列は、再実行が 3 回を超えても人へ渡さない（頼む中身が変わるので「同じ呼び足し」ではない）。
+    rerun = "session_closeout.sh counterpart --want reviewer --issue 49 --cursor start"
+    stages = [("g", "get_session", {}, _self_detail(), "call get_session {}"),
+              ("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, _envelope({"has_more": False}),
+               f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}'),
+              ("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])]),
+               f'call list_sessions {{"mine":true,"limit":{LIST_SESSIONS_LIMIT}}}'),
+              ("d", "get_session", {"session_id": "session_rev"}, _detail("session_rev", ISSUE_BRANCH),
+               'call get_session {"session_id":"session_rev"}')]
+    events = [START]
+    for i, (cid, tool, args, text, line) in enumerate(stages):
+        events += [_bash(f"b{i}", rerun), _result(f"b{i}", f"{line}\nrerun --cursor start"), *_exchange(cid, tool, args, text)]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (0, ["found session_rev"])

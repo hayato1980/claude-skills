@@ -12,13 +12,13 @@ import argparse
 import os
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from . import results as results_mod
-from .bundles import (LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, Session, SourceRef, group, is_older_than, is_truncated,
-                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
+from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, SourceRef, fill_session_context, forget_context, group,
+                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from, should_stop)
 from .environment import default_repo, default_self_id
 from .loop import EXIT_HANDOFF, FileResults, Handoff, Need, Results, TranscriptResults, Verdict, drive
 
@@ -62,10 +62,11 @@ class _Ask(Exception):
 
 
 def _detail(results: Results, session_id: str, *, required: bool) -> Session | None:
-    body = results.get(Need("get_session", {"session_id": session_id}))
+    need = Need("get_session", {"session_id": session_id})
+    body = results.get(need)
     if body is None:
         if required:
-            raise _Ask([Need("get_session", {"session_id": session_id})])
+            raise _Ask([need])
         return None
     assert isinstance(body, results_mod.SessionDetail)
     return session_from(body)
@@ -91,9 +92,10 @@ def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
     need = (o.want == "reviewer" and o.since is None) or (o.want == "fixer" and o.parent is None)
     if not o.auto or not need:
         return o.since, o.parent
-    body = results.get(Need("get_session", {}))
+    need = Need("get_session", {})
+    body = results.get(need)
     if body is None:
-        raise _Ask([Need("get_session", {})])
+        raise _Ask([need])
     assert isinstance(body, results_mod.SessionDetail)
     since, parent = o.since, o.parent
     if o.want == "reviewer" and isinstance(body.body.get("created_at"), str):
@@ -123,14 +125,16 @@ def _solve(results: Results, o: Options) -> Verdict:
         if o.child and _own_reviewer(results, o, o.child, issues, prs, required=o.auto):
             return Verdict("found", (o.child,))
         if not o.child:
-            children = results.get(Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}))
+            children_need = Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT})
+            children = results.get(children_need)
             if children is None and o.auto:
-                raise _Ask([Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT})])
+                raise _Ask([children_need])
             if children is not None:
                 assert isinstance(children, results_mod.SessionsPage)
                 listed = [s.id for s in page_from(children).sessions]
                 # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
-                missing = [Need("get_session", {"session_id": i}) for i in listed if results.get(Need("get_session", {"session_id": i})) is None]
+                wanted = [Need("get_session", {"session_id": i}) for i in listed]
+                missing = [n for n in wanted if results.get(n) is None]
                 if missing and o.auto:
                     raise _Ask(missing)
                 confirmed = [] if missing or not listed else [i for i in listed if _own_reviewer(results, o, i, issues, prs, required=False)]
@@ -152,12 +156,13 @@ def _read_pages(results: Results, since: datetime | None) -> list[Page]:
     pages: list[Page] = []
     args: dict[str, object] = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
     while True:
-        body = results.get(Need("list_sessions", dict(args)))
+        need = Need("list_sessions", dict(args))
+        body = results.get(need)
         if body is None:
-            raise _Ask([Need("list_sessions", dict(args))])
+            raise _Ask([need])
         assert isinstance(body, results_mod.SessionsPage)
         pages.append(page_from(body))
-        if not pages[-1].has_more or is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since):
+        if not pages[-1].has_more or should_stop(pages, since):
             return pages
         if pages[-1].last_id is None:
             raise ValueError("続きがあるのに last_id が無い")
@@ -166,7 +171,7 @@ def _read_pages(results: Results, since: datetime | None) -> list[Page]:
 
 def _group_confirmed(results: Results, pages: list[Page], o: Options, issues: set[int] | None, prs: set[int] | None) -> tuple[Grouping, list[Page]]:
     """行に載っている session_context は信じず、候補ごとに `get_session` の結果で確かめる。"""
-    pages = [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
+    pages = forget_context(pages)
     grouping = group(pages, o.self_id, issues, o.repo, prs=prs)
     needs = [Need("get_session", {"session_id": s.id}) for s in grouping.needs_context]
     details: dict[str, SourceRef] = {}
@@ -181,8 +186,7 @@ def _group_confirmed(results: Results, pages: list[Page], o: Options, issues: se
         details[d.id] = SourceRef(d.repo_url, d.revision)
     if missing:
         raise _Ask(missing)
-    pages = [replace(p, sessions=[replace(s, repo_url=details[s.id].url, revision=details[s.id].revision, context_known=True)
-                                   if not s.context_known and s.id in details else s for s in p.sessions]) for p in pages]
+    pages = fill_session_context(pages, details)
     return group(pages, o.self_id, issues, o.repo, prs=prs), pages
 
 

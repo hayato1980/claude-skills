@@ -109,9 +109,13 @@ class TranscriptResults:
         return results_mod.read(need.tool, transcript.result_text(call.text), need.args)
 
     def rerun(self, needs: list[Need]) -> str:
-        reruns = [c for c in transcript.bash_calls(self._lines) if f"--cursor {self.cursor}" in str(c.input.get("command", ""))]
-        if len(reruns) >= MAX_REASKS:
-            raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(n.line() for n in needs)}）。記録に結果が書かれていない可能性がある")
+        """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
+        呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
+        lines = [n.line() for n in needs]
+        same = [c for c in transcript.bash_calls(self._lines)
+                if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in c.text.splitlines() for line in lines)]
+        if len(same) >= MAX_REASKS:
+            raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
         return f"rerun --cursor {self.cursor}"
 
 
