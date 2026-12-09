@@ -157,7 +157,10 @@ def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
     `data` の無い結果は既定では読めない（取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため）。
     子の無いセッションからの `children=true` だけが `data` の無い短い結果を返す（#127）ので、その呼び出し元だけが `allow_missing_data` で空として読む。
     """
-    page = results.read_sessions(text, children=allow_missing_data)
+    return page_from(results.read_sessions(text, children=allow_missing_data))
+
+
+def page_from(page: results.SessionsPage) -> Page:
     return Page(
         sessions=[_session(r) for r in page.rows],
         has_more=page.has_more,
@@ -236,7 +239,10 @@ def normalize_session_id(raw: str) -> str:
 
 def detail_session(text: str) -> Session:
     """`get_session` の結果ファイルから、行と同じ形の Session を作る（タグ・状態・リポジトリ・revision を持つ）。"""
-    detail = results.read_session(text)
+    return session_from(results.read_session(text))
+
+
+def session_from(detail: results.SessionDetail) -> Session:
     body = detail.body
     ref = _source_ref(detail.context)
     return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),

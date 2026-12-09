@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
-from session_closeout.bundles import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
+from session_closeout.bundles import EXIT_INCOMPLETE, LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -81,10 +81,9 @@ def test_candidate_without_session_context_asks_for_get_session_even_when_it_is_
 ) -> None:
     # 候補が 1 つでも revision を確かめる。違う相手を起こしても手順上は成功に見えるため（#30）。
     page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"])])
-    rc, out, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
-    assert rc == EXIT_NEEDS_CONTEXT
-    assert out == ""
-    assert "session_a" in err
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
+    assert rc == EXIT_INCOMPLETE
+    assert out.splitlines() == ['call get_session {"session_id":"session_a"}', "append-file"]
 
 
 def test_wants_reviewer_finds_the_session_on_the_issue_branch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -148,8 +147,8 @@ def test_pr_lookup_without_head_is_refused(tmp_path: Path, capsys: pytest.Captur
 def test_more_pages_are_required_before_deciding(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     page = _page(tmp_path, "p1", [_row("session_a", ["issue-7"])], has_more=True, last_id="session_a")
     rc, out, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_a"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_a"' in out
 
 
 def _archived_rows(prefix: str, n: int) -> list[dict[str, Any]]:
@@ -169,26 +168,27 @@ def test_small_pages_of_archived_sessions_do_not_end_the_search_earlier(tmp_path
     live = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"])], has_more=True, last_id="a")
     old1 = _page(tmp_path, "p2", _archived_rows("s_old1_", 20), has_more=True, last_id="b")
     old2 = _page(tmp_path, "p3", _archived_rows("s_old2_", 20), has_more=True, last_id="c")
-    rc, _, err = _run(["--want", "fixer", "--issue", "49", str(live), str(old1), str(old2)], capsys)
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", str(live), str(old1), str(old2)], capsys)
     assert rc == EXIT_INCOMPLETE
-    assert 'after_id="c"' in err
+    assert '"after_id":"c"' in out
 
 
 def test_too_few_trailing_archived_sessions_do_not_stop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     live = _page(tmp_path, "p1", [_row("session_rev", ["issue-49"])], has_more=True, last_id="a")
     old1 = _page(tmp_path, "p2", _archived_rows("s_old1_", STOP_AFTER_ARCHIVED_SESSIONS - 1), has_more=True, last_id="b")
-    rc, _, err = _run(["--want", "reviewer", "--issue", "49", str(live), str(old1)], capsys)
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(live), str(old1)], capsys)
     assert rc == EXIT_INCOMPLETE
-    assert 'after_id="b"' in err
+    assert '"after_id":"b"' in out
 
 
 def test_the_instruction_to_fetch_more_asks_for_the_same_small_page_size(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # スクリプトの stderr が指示する limit と、runbook が指示する limit を食い違わせない（#98）。値の正本はスクリプト。
     page = _page(tmp_path, "p1", [_row("session_a", ["issue-7"])], has_more=True, last_id="session_a")
-    _, _, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
-    assert f"limit={LIST_SESSIONS_LIMIT}" in err
-    rc, _, err = _run(["--want", "fixer", "--issue", "49"], capsys)
-    assert rc == EXIT_INCOMPLETE and f"limit={LIST_SESSIONS_LIMIT}" in err
+    _, out, _ = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
+    assert f'"limit":{LIST_SESSIONS_LIMIT}' in out
+    detail = _parent_detail(tmp_path, "session_parent", tags=["issue-7"])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", detail], capsys)
+    assert rc == EXIT_INCOMPLETE and f'"limit":{LIST_SESSIONS_LIMIT}' in out
 
 
 def test_repo_defaults_to_git_remote_origin_like_the_closeout_call(
@@ -262,8 +262,8 @@ def test_since_keeps_asking_for_pages_while_every_row_is_newer_than_the_target(
     page = _page(tmp_path, "p1", [_row("session_new", ["issue-7"], created_at="2026-11-27T14:00:00Z")], has_more=True,
                  last_id="session_new")
     rc, out, err = _run(["--want", "reviewer", "--issue", "49", "--since", "2026-11-27T13:54:12Z", str(page)], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_new"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_new"' in out
 
 
 def test_without_since_the_old_rule_still_reads_to_the_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -280,8 +280,8 @@ def test_since_cutoff_still_finds_the_counterpart_on_the_page_it_stopped_at(
             _row("session_old", ["issue-7"], created_at="2026-11-27T13:00:00Z")]
     page = _page(tmp_path, "p1", rows, has_more=True)
     argv = ["--want", "reviewer", "--issue", "49", "--since", "2026-11-27T13:54:12Z", str(page)]
-    rc, _, err = _run(argv, capsys)
-    assert rc == EXIT_NEEDS_CONTEXT and "session_rev" in err
+    rc, out, _ = _run(argv, capsys)
+    assert rc == EXIT_INCOMPLETE and 'call get_session {"session_id":"session_rev"}' in out
     detail = _detail(tmp_path, "session_rev", ISSUE_BRANCH)
     rc, out, _ = _run([*argv, f"--session={detail}"], capsys)
     assert (rc, out.strip()) == (0, "found session_rev")
@@ -341,29 +341,29 @@ def test_a_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
     detail = _parent_detail(tmp_path, "session_parent", **detail_kwargs)
     rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent",
                          str(_first_page_without_the_parent(tmp_path)), detail], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_other"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_other"' in out
 
 
 def test_without_the_parents_get_session_the_pages_are_read_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_fix",
                          str(_first_page_without_the_parent(tmp_path))], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_other"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_other"' in out
 
 
 def test_parent_that_does_not_qualify_and_no_pages_asks_for_the_first_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     detail = _parent_detail(tmp_path, "session_parent", tags=["issue-7"])
-    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", detail], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert "list_sessions" in err
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent", detail], capsys)
+    assert rc == EXIT_INCOMPLETE
+    assert out.startswith('call list_sessions {"mine":true')
 
 
 def test_parent_is_ignored_when_looking_for_the_reviewer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     detail = _parent_detail(tmp_path, "session_fix", tags=["issue-49"])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--parent", "session_fix", str(_first_page_without_the_parent(tmp_path)),
                        detail], capsys)
-    assert rc == EXIT_INCOMPLETE and out == ""
+    assert rc == EXIT_INCOMPLETE
 
 
 def test_hand_trimmed_rows_without_status_bucket_still_find_the_counterpart(
@@ -403,8 +403,8 @@ def test_a_child_that_does_not_qualify_falls_back_to_reading_the_pages(
     detail = _child_detail(tmp_path, "session_rev", **detail_kwargs)
     rc, out, err = _run(["--want", "reviewer", "--issue", "49", "--child", "session_rev",
                          str(_first_page_without_the_parent(tmp_path)), detail], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_other"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_other"' in out
 
 
 def test_child_with_a_differently_prefixed_parent_id_is_still_ours(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -416,15 +416,15 @@ def test_child_with_a_differently_prefixed_parent_id_is_still_ours(tmp_path: Pat
 def test_without_the_childs_get_session_the_pages_are_read_as_before(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc, out, err = _run(["--want", "reviewer", "--issue", "49", "--child", "session_rev",
                          str(_first_page_without_the_parent(tmp_path))], capsys)
-    assert (rc, out) == (EXIT_INCOMPLETE, "")
-    assert 'after_id="session_other"' in err
+    assert rc == EXIT_INCOMPLETE
+    assert '"after_id":"session_other"' in out
 
 
 def test_child_is_ignored_when_looking_for_the_fixer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     detail = _child_detail(tmp_path, "session_rev", tags=["issue-49"])
     rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--child", "session_rev", str(_first_page_without_the_parent(tmp_path)),
                        detail], capsys)
-    assert rc == EXIT_INCOMPLETE and out == ""
+    assert rc == EXIT_INCOMPLETE
 
 
 def test_reviewer_is_found_from_the_children_listing_when_the_child_id_is_lost(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -484,7 +484,7 @@ def test_a_children_candidate_without_its_detail_is_not_decided_from_the_childre
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a, b], capsys)
     assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a], capsys)
-    assert rc == EXIT_NEEDS_CONTEXT  # 一覧に落ち、b の詳細を求められる（found session_a にならない）
+    assert rc == EXIT_INCOMPLETE  # 一覧に落ち、b の詳細を求められる（found session_a にならない）
 
 
 def test_children_fall_back_to_the_pages_together_with_since(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

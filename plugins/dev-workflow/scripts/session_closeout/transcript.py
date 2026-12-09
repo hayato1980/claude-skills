@@ -37,7 +37,33 @@ def _blocks(content: Any) -> str:
 
 
 def calls(lines: list[str], tool: str) -> list[Call]:
-    """`tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
+    """MCP ツール `tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
+    return _completed(lines, tool, TOOL_PREFIX + tool)
+
+
+def bash_calls(lines: list[str]) -> list[Call]:
+    """Bash の呼び出しのうち結果が返ったものを、記録の順に返す（`input` は `{"command": …}`）。"""
+    return _completed(lines, "Bash", "Bash")
+
+
+def last_uuid(lines: list[str]) -> str | None:
+    """記録の最後のイベントの uuid。uuid の無い行は飛ばす。"""
+    for line in reversed(lines):
+        uuid = json.loads(line).get("uuid") if line.strip() else None
+        if uuid:
+            return str(uuid)
+    return None
+
+
+def after(lines: list[str], uuid: str) -> list[str]:
+    """uuid のイベントより後の行。そのイベントが記録に無ければ ValueError。"""
+    for i, line in enumerate(lines):
+        if line.strip() and json.loads(line).get("uuid") == uuid:
+            return lines[i + 1:]
+    raise ValueError(f"起点 {uuid} が記録に無い（サブエージェントの中、または別のセッションの記録を読んでいないか）")
+
+
+def _completed(lines: list[str], tool: str, name: str) -> list[Call]:
     uses: dict[str, dict[str, Any]] = {}
     out: list[Call] = []
     for line in lines:
@@ -47,7 +73,7 @@ def calls(lines: list[str], tool: str) -> list[Call]:
         for part in content if isinstance(content, list) else []:
             if not isinstance(part, dict):
                 raise ValueError(f"記録の content の要素の形が想定と違う: {type(part).__name__}")
-            if part.get("type") == "tool_use" and part.get("name") == TOOL_PREFIX + tool:
+            if part.get("type") == "tool_use" and part.get("name") == name:
                 uses[part["id"]] = part.get("input") or {}
             elif part.get("type") == "tool_result" and part.get("tool_use_id") in uses:
                 if "content" not in part:

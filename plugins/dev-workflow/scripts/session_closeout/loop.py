@@ -1,0 +1,148 @@
+"""呼び足しのループ: 判定（`solve`）が足りない結果を `Need` で頼み、`drive` が `call` 行にして終了コード 2 で返す。
+
+結果の出どころは `Results` の adapter が持つ: 既定は記録（jsonl）の起点より後（`TranscriptResults`）、予備は保存ファイル（`FileResults`）。
+`solve` は純粋関数で、状態を持たない。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0017）。
+stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ 判定（`found` `none` `ambiguous`）。
+終了コード: 0 = 判定 / 1 = 人へ渡す / 2 = 呼び足しが要る。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from . import results as results_mod
+from . import transcript
+from .results import Body
+
+EXIT_VERDICT = 0
+EXIT_HANDOFF = 1
+EXIT_CALL = 2
+MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
+
+
+@dataclass(frozen=True)
+class Need:
+    """次に呼んでほしい MCP の呼び出し。"""
+
+    tool: str
+    args: dict[str, Any]
+
+    def line(self) -> str:
+        return f"call {self.tool} {json.dumps(self.args, ensure_ascii=False, separators=(',', ':'))}"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    kind: str  # found | none | ambiguous
+    ids: tuple[str, ...] = ()
+
+    def line(self) -> str:
+        return f"{self.kind} {','.join(self.ids)}".strip()
+
+
+class Handoff(Exception):
+    """機械では進められない。理由を stderr に出し、終了コード 1 で人へ渡す。"""
+
+
+class Results(Protocol):
+    def get(self, need: Need) -> Body | None:
+        """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗・引数の書き換えは Handoff。"""
+
+    def rerun(self, needs: list[Need]) -> str:
+        """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
+
+
+Solve = Callable[[Results], "Verdict | list[Need]"]
+
+
+def drive(solve: Solve, results: Results) -> int:
+    try:
+        out = solve(results)
+        if isinstance(out, Verdict):
+            print(out.line())
+            return EXIT_VERDICT
+        last = results.rerun(out)
+    except Handoff as e:
+        print(e, file=sys.stderr)
+        return EXIT_HANDOFF
+    except (OSError, ValueError, KeyError) as e:
+        print(f"結果を読めない: {e}", file=sys.stderr)
+        return EXIT_HANDOFF
+    print("\n".join([*(n.line() for n in out), last]))
+    return EXIT_CALL
+
+
+class TranscriptResults:
+    """記録の起点（`cursor`）より後の呼び出しだけを数える。引数が頼んだものと完全に一致する呼び出しの結果だけが結果になる。"""
+
+    def __init__(self, lines: list[str], cursor: str) -> None:
+        self.cursor = cursor
+        self._lines = transcript.after(lines, cursor)
+        self._asked: list[Need] = []
+
+    @classmethod
+    def from_record(cls, session_id: str, cursor: str | None) -> TranscriptResults:
+        lines = transcript.record(session_id).read_text(encoding="utf-8").splitlines()
+        start = cursor or transcript.last_uuid(lines)
+        if start is None:
+            raise Handoff("記録にイベントが無く、起点を決められない")
+        return cls(lines, start)
+
+    def get(self, need: Need) -> Body | None:
+        self._asked.append(need)
+        found = transcript.calls(self._lines, need.tool)
+        matching = [c for c in found if c.input == need.args]
+        if not matching:
+            asked = [n.args for n in self._asked if n.tool == need.tool]
+            for call in found:
+                if call.input not in asked:
+                    raise Handoff(f"頼んだ引数と違う {need.tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
+            return None
+        call = matching[-1]
+        if call.is_error:
+            raise Handoff(f"{need.tool} の呼び出しが失敗した: {call.text[:200]}")
+        return results_mod.read(need.tool, transcript.result_text(call.text), need.args)
+
+    def rerun(self, needs: list[Need]) -> str:
+        reruns = [c for c in transcript.bash_calls(self._lines) if f"--cursor {self.cursor}" in str(c.input.get("command", ""))]
+        if len(reruns) >= MAX_REASKS:
+            raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(n.line() for n in needs)}）。記録に結果が書かれていない可能性がある")
+        return f"rerun --cursor {self.cursor}"
+
+
+class FileResults:
+    """予備: 保存ファイルから読む。`list_sessions` はページを取得順に、`get_session` は id で引く。"""
+
+    def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None) -> None:
+        self._pages = pages
+        self._sessions = sessions
+        self._children = children
+        self._asked_pages = 0
+
+    def get(self, need: Need) -> Body | None:
+        if need.tool == "list_sessions" and need.args.get("children"):
+            return self._read(need, self._children) if self._children else None
+        if need.tool == "list_sessions":
+            # ページは取得順に渡される。`solve` は 1 回の実行の中で先頭から順に頼むので、n 回目の頼みには n 番目のファイルを返す
+            # （ページの JSON は自分がどの after_id で引かれたかを持たない）。
+            n, self._asked_pages = self._asked_pages, self._asked_pages + 1
+            return self._read(need, self._pages[n]) if n < len(self._pages) else None
+        if need.tool == "get_session":
+            wanted = need.args.get("session_id")
+            for p in self._sessions:
+                text = p.read_text(encoding="utf-8")
+                if results_mod.read_session(text).id == wanted:
+                    return self._read(need, p)
+        return None
+
+    @staticmethod
+    def _read(need: Need, path: Path) -> Body:
+        return results_mod.read(need.tool, path.read_text(encoding="utf-8"), need.args)
+
+    def rerun(self, needs: list[Need]) -> str:
+        return "append-file"

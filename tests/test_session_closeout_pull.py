@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS
+from conftest import SCRIPTS, SESSION_ID, _call, _envelope, _result, _transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -19,31 +19,6 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
-
-SESSION_ID = "11111111-2222-3333-4444-555555555555"
-PREFIX = "mcp__claude-code-remote__"
-
-
-def _call(tool: str, call_id: str) -> dict[str, Any]:
-    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": call_id, "name": PREFIX + tool, "input": {}}]}}
-
-
-def _result(call_id: str, text: str | list[dict[str, str]]) -> dict[str, Any]:
-    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call_id, "content": text}]}}
-
-
-def _envelope(payload: dict[str, Any]) -> str:
-    return f'<other-session id="x">\n{json.dumps({"ccr": payload}, ensure_ascii=False)}\n</other-session>'
-
-
-def _transcript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]]) -> None:
-    config = tmp_path / "config"
-    project = config / "projects" / "-work-repo"
-    project.mkdir(parents=True, exist_ok=True)
-    (project / f"{SESSION_ID}.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION_ID)
-
 
 def _pull(tmp_path: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
     out_dir = tmp_path / "out"
@@ -108,7 +83,7 @@ def test_pulled_files_go_straight_into_counterpart(
     rc, paths, _ = _pull(tmp_path, capsys, "--tool", "list_sessions")
     assert rc == 0
     rc = main(["counterpart", "--repo", "acme/widgets", "--want", "reviewer", "--issue", "49", *paths])
-    assert (rc, capsys.readouterr().err.count("session_x") > 0) == (3, True)
+    assert (rc, 'call get_session {"session_id":"session_x"}' in capsys.readouterr().out) == (2, True)
 
 
 def test_missing_record_names_the_pattern_it_looked_for(

@@ -1,21 +1,26 @@
-"""`counterpart`: issue（または PR）について、自分の役割から見た相手を保存ファイルだけで判定する。
+"""`counterpart`: issue（または PR）について、自分の役割から見た相手を判定する。
 
-標準出力は 1 行: `found <session_id>` / `none` / `ambiguous <id>,<id>,…`（いずれも終了コード 0）。
-終了コード: 2 = ページが足りない / 3 = get_session での revision の確認が要る / 1 = 入力の失敗。
-GitHub は読まない（保存ファイルだけで判定する）。
+既定ではセッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py）。
+結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備。
+標準出力の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ `found <id>` `none` `ambiguous <id>,<id>`。
+終了コード: 0 = 判定 / 2 = 呼び足しが要る / 1 = 人へ渡す。GitHub は読まない。
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
-                      issue_branch, needs_context_message, parse_page, parse_timestamp, read_listing)
+from . import results as results_mod
+from .bundles import (LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, Session, SourceRef, group, is_older_than, is_truncated,
+                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .environment import default_repo, default_self_id
+from .loop import EXIT_HANDOFF, FileResults, Handoff, Need, Results, TranscriptResults, Verdict, drive
 
 
 @dataclass(frozen=True)
@@ -37,25 +42,148 @@ class Target:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
 
 
-def _detail_of(session_id: str, session_paths: list[Path]) -> Session | None:
-    """`--session` に渡された `get_session` の結果のうち、`session_id` のものを Session として読む。無ければ None。"""
-    for p in session_paths:
-        try:
-            s = detail_session(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue  # 読めない結果は確認に使わない。通常の経路が同じファイルを読み、失敗はそこで報告する
-        if s.id == session_id:
-            return s
-    return None
+@dataclass(frozen=True)
+class Options:
+    want: str
+    target: Target
+    repo: str
+    self_id: str
+    since: datetime | None
+    parent: str | None
+    child: str | None
+    auto: bool  # 記録モード: 自分の get_session と children を自分で頼む。ファイル渡しでは引数で渡されたものだけ使う
 
 
-def _confirmed(candidate: Session | None, target: Target, self_id: str, issues: set[int] | None, repo: str, prs: set[int] | None,
-               is_counterpart: Callable[[Session], bool]) -> bool:
+class _Ask(Exception):
+    """足りない結果。`solve` の中から投げ、外側で `list[Need]` にして返す。"""
+
+    def __init__(self, needs: list[Need]) -> None:
+        self.needs = needs
+
+
+def _detail(results: Results, session_id: str, *, required: bool) -> Session | None:
+    body = results.get(Need("get_session", {"session_id": session_id}))
+    if body is None:
+        if required:
+            raise _Ask([Need("get_session", {"session_id": session_id})])
+        return None
+    assert isinstance(body, results_mod.SessionDetail)
+    return session_from(body)
+
+
+def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, prs: set[int] | None, is_counterpart: Callable[[Session], bool]) -> bool:
     """候補を、ページの行と同じ規則（group と役割の判定）に通して相手と確かめられるか。規則を 2 か所に書かない（判断 0008）。"""
     if candidate is None:
         return False
-    grouping = group([Page([candidate], False, None)], self_id, issues, repo, prs=prs)
-    return any(is_counterpart(s) for s in target.bundle(grouping))
+    grouping = group([Page([candidate], False, None)], o.self_id, issues, o.repo, prs=prs)
+    return any(is_counterpart(s) for s in o.target.bundle(grouping))
+
+
+def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] | None, prs: set[int] | None, *, required: bool) -> bool:
+    candidate = _detail(results, child_id, required=required)
+    # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
+    return bool(candidate and candidate.parent_id == o.self_id
+                and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch)))
+
+
+def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
+    """自分の `get_session {}` から、`--since`（レビュー側）と `--parent`（修正側）の既定を引く。引数で渡されたものが先。"""
+    need = (o.want == "reviewer" and o.since is None) or (o.want == "fixer" and o.parent is None)
+    if not o.auto or not need:
+        return o.since, o.parent
+    body = results.get(Need("get_session", {}))
+    if body is None:
+        raise _Ask([Need("get_session", {})])
+    assert isinstance(body, results_mod.SessionDetail)
+    since, parent = o.since, o.parent
+    if o.want == "reviewer" and isinstance(body.body.get("created_at"), str):
+        since = parse_timestamp(body.body["created_at"])
+    if o.want == "fixer" and body.body.get("parent_session_id"):
+        parent = normalize_session_id(body.body["parent_session_id"])
+    return since, parent
+
+
+def solve(results: Results, o: Options) -> Verdict | list[Need]:
+    try:
+        return _solve(results, o)
+    except _Ask as ask:
+        return ask.needs
+
+
+def _solve(results: Results, o: Options) -> Verdict:
+    issues = {o.target.issue} if o.target.issue is not None else None
+    prs = {o.target.pr} if o.target.pr is not None else None
+    since, parent = _self(results, o)
+    # 払い出した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
+    if o.want == "fixer" and parent:
+        candidate = _detail(results, parent, required=o.auto)
+        if _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch)):
+            return Verdict("found", (parent,))
+    if o.want == "reviewer":
+        if o.child and _own_reviewer(results, o, o.child, issues, prs, required=o.auto):
+            return Verdict("found", (o.child,))
+        if not o.child:
+            children = results.get(Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}))
+            if children is None and o.auto:
+                raise _Ask([Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT})])
+            if children is not None:
+                assert isinstance(children, results_mod.SessionsPage)
+                listed = [s.id for s in page_from(children).sessions]
+                # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
+                missing = [Need("get_session", {"session_id": i}) for i in listed if results.get(Need("get_session", {"session_id": i})) is None]
+                if missing and o.auto:
+                    raise _Ask(missing)
+                confirmed = [] if missing or not listed else [i for i in listed if _own_reviewer(results, o, i, issues, prs, required=False)]
+                if len(confirmed) == 1:
+                    return Verdict("found", (confirmed[0],))
+    pages = _read_pages(results, since)
+    grouping, pages = _group_confirmed(results, pages, o, issues, prs)
+    for s, reason in grouping.excluded:
+        print(f"除外: {s.id} — {reason}", file=sys.stderr)
+    want_reviewer = o.want == "reviewer"
+    found = tuple(s.id for s in o.target.bundle(grouping) if s.reviews(o.target.branch) == want_reviewer)
+    if not found:
+        return Verdict("none")
+    return Verdict("found", found) if len(found) == 1 else Verdict("ambiguous", found)
+
+
+def _read_pages(results: Results, since: datetime | None) -> list[Page]:
+    """`list_sessions` のページを、続きが要らなくなるまで先頭から順に読む。足りなければ `_Ask`。"""
+    pages: list[Page] = []
+    args: dict[str, object] = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
+    while True:
+        body = results.get(Need("list_sessions", dict(args)))
+        if body is None:
+            raise _Ask([Need("list_sessions", dict(args))])
+        assert isinstance(body, results_mod.SessionsPage)
+        pages.append(page_from(body))
+        if not pages[-1].has_more or is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since):
+            return pages
+        if pages[-1].last_id is None:
+            raise ValueError("続きがあるのに last_id が無い")
+        args["after_id"] = pages[-1].last_id
+
+
+def _group_confirmed(results: Results, pages: list[Page], o: Options, issues: set[int] | None, prs: set[int] | None) -> tuple[Grouping, list[Page]]:
+    """行に載っている session_context は信じず、候補ごとに `get_session` の結果で確かめる。"""
+    pages = [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
+    grouping = group(pages, o.self_id, issues, o.repo, prs=prs)
+    needs = [Need("get_session", {"session_id": s.id}) for s in grouping.needs_context]
+    details: dict[str, SourceRef] = {}
+    missing = []
+    for need in needs:
+        body = results.get(need)
+        if body is None:
+            missing.append(need)
+            continue
+        assert isinstance(body, results_mod.SessionDetail)
+        d = session_from(body)
+        details[d.id] = SourceRef(d.repo_url, d.revision)
+    if missing:
+        raise _Ask(missing)
+    pages = [replace(p, sessions=[replace(s, repo_url=details[s.id].url, revision=details[s.id].revision, context_known=True)
+                                   if not s.context_known and s.id in details else s for s in p.sessions]) for p in pages]
+    return group(pages, o.self_id, issues, o.repo, prs=prs), pages
 
 
 def run(argv: list[str]) -> int:
@@ -81,6 +209,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
+    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
     args = ap.parse_args(argv)
     try:
         target = Target.from_args(args)
@@ -89,66 +218,18 @@ def run(argv: list[str]) -> int:
         if not args.self_id:
             raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
                              "自分の除外が黙って無効になるので止める")
-    except ValueError as e:
+        from_files = bool(args.pages or args.session or args.children)
+        results: Results
+        if from_files:
+            results = FileResults(args.pages, args.session, args.children)
+        else:
+            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
+            if not session_id:
+                raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
+            results = TranscriptResults.from_record(session_id, args.cursor)
+    except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
-        return 1
-
-    issues = {target.issue} if target.issue is not None else None
-    prs = {target.pr} if target.pr is not None else None
-    # 払い出した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
-    if args.want == "fixer" and args.parent:
-        candidate = _detail_of(args.parent, args.session)
-        if _confirmed(candidate, target, args.self_id, issues, repo, prs, lambda s: not s.reviews(target.branch)):
-            print(f"found {args.parent}")
-            return 0
-    if args.want == "reviewer":
-        def own_reviewer(child_id: str) -> bool:
-            candidate = _detail_of(child_id, args.session)
-            # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
-            return bool(candidate and candidate.parent_id == args.self_id
-                        and _confirmed(candidate, target, args.self_id, issues, repo, prs, lambda s: s.reviews(target.branch)))
-
-        if args.child and own_reviewer(args.child):
-            print(f"found {args.child}")
-            return 0
-        if not args.child and args.children:
-            try:
-                listed = [s.id for s in parse_page(args.children.read_text(encoding="utf-8"), allow_missing_data=True).sessions]
-            except (OSError, ValueError) as e:
-                print(f"--children を読めない（ページを読んで判定する）: {e}", file=sys.stderr)
-                listed = []
-            # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
-            if listed and all(_detail_of(i, args.session) for i in listed):
-                confirmed = [i for i in listed if own_reviewer(i)]
-            else:
-                confirmed = []
-            if len(confirmed) == 1:
-                print(f"found {confirmed[0]}")
-                return 0
-    if not args.pages:
-        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent / --child / --children で決まらなかった）', file=sys.stderr)
-        return EXIT_INCOMPLETE
-    try:
-        pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
-    except ListingIncomplete as e:
-        print(e, file=sys.stderr)
-        return EXIT_INCOMPLETE
-    except (OSError, ValueError) as e:
-        print(f"結果ファイルを読めない: {e}", file=sys.stderr)
-        return 1
-
-    grouping = group(pages, args.self_id, issues, repo, prs=prs)
-    if grouping.needs_context:
-        print(needs_context_message(grouping.needs_context), file=sys.stderr)
-        return EXIT_NEEDS_CONTEXT
-    for s, reason in grouping.excluded:
-        print(f"除外: {s.id} — {reason}", file=sys.stderr)
-    want_reviewer = args.want == "reviewer"
-    found = [s.id for s in target.bundle(grouping) if s.reviews(target.branch) == want_reviewer]
-    if not found:
-        print("none")
-    elif len(found) == 1:
-        print(f"found {found[0]}")
-    else:
-        print(f"ambiguous {','.join(found)}")
-    return 0
+        return EXIT_HANDOFF
+    o = Options(want=args.want, target=target, repo=repo, self_id=args.self_id, since=since,
+                parent=args.parent, child=args.child, auto=not from_files)
+    return drive(lambda r: solve(r, o), results)
