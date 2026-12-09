@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """markdown の節を読む。見出しから、次の同じ階層以上の見出しまで（フェンス内の行は見出しにしない）。
+`section_bullets.sh`（利用側 `docs/agents/*.md` の `##` 節の箇条書き用）とは別の規則で、runbook の任意階層の節を本文ごと返す。
 
 使い方: runbook_section.py <markdown> <見出しの文言>   （節の本文を標準出力へ。見つからなければ何も出さず 1 で終わる）
 """
