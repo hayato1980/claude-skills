@@ -112,7 +112,7 @@
 
 - **認証なしの呼び出し:** `curl https://api.anthropic.com/v1/code/sessions?limit=1` → **401**（`authentication_error`、request_id `req_011Chq5VZqgyNBcmVJr14YR9`）。
 - **環境変数:** 名前だけを見た（値は見ていない）。`ANTHROPIC_API_KEY` や OAuth トークンは無い。セッションの口として `CLAUDE_CODE_REMOTE_SDK_URL`（`…/v1/code/sessions/cse_<自分>`）と `CLAUDE_SESSION_INGRESS_TOKEN_FILE` がある。
-- **トークンのファイル:** `CLAUDE_SESSION_INGRESS_TOKEN_FILE` は ホームディレクトリ配下の `.claude/remote/.session_ingress_token` を指す。ホストが入れた `launcher-settings.json` の `permissions.deny` に `Read(~/.claude/remote)` があり、読むのを禁じている。禁じた意図を迂回することになるので、読んでいないし、使えるかも試していない。仮に読めても、そのセッション用のトークンで他セッションの一覧を引ける保証は無い（推測）。
+- **トークンのファイル:** `CLAUDE_SESSION_INGRESS_TOKEN_FILE` は `~/.claude/remote/.session_ingress_token` を指す。ホストが入れた `launcher-settings.json` の `permissions.deny` に `Read(~/.claude/remote)` があり、読むのを禁じている。禁じた意図を迂回することになるので、読んでいないし、使えるかも試していない。仮に読めても、そのセッション用のトークンで他セッションの一覧を引ける保証は無い（推測）。
 - **`request_credential` で鍵を足す案:** セッション API は利用者のアカウントに紐づく API で、組織の API キーで引けるかの一次情報は見つからなかった。試していない。
 - 結論: 公開された認証の口が無い限り不可。MCP 以外の口ができたら見直す。
 

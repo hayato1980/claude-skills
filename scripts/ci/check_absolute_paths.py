@@ -15,21 +15,17 @@ import re
 import sys
 from pathlib import Path
 
-from check_link_anchors import outside_fences
+from check_link_anchors import documents, outside_fences
 
-ABSOLUTE = re.compile(r"(?<![\w./-])/(?:home|root)/[^\s`'\")>\]]*")
+ABSOLUTE = re.compile(r"(?<![A-Za-z0-9_./-])/(?:home|root)/[^\s`'\")>\]]*")
 SCANNED = ("docs", "plugins")
 
 
 def findings(root: Path) -> list[str]:
     problems = []
-    for name in SCANNED:
-        base = root / name
-        if not base.is_dir():
-            continue
-        for doc in sorted(base.rglob("*.md")):
-            for match in ABSOLUTE.finditer(outside_fences(doc.read_text(encoding="utf-8"))):
-                problems.append(f"{doc.relative_to(root)}: {match.group(0)}")
+    for doc in documents(root, SCANNED):
+        for match in ABSOLUTE.finditer(outside_fences(doc.read_text(encoding="utf-8"))):
+            problems.append(f"{doc.relative_to(root)}: {match.group(0)}")
     return problems
 
 

@@ -59,3 +59,19 @@ def test_ignores_files_outside_docs_and_plugins(tmp_path: Path) -> None:
 def test_exits_3_when_root_is_missing(tmp_path: Path) -> None:
     proc = run(tmp_path / "無い")
     assert proc.returncode == 3
+
+
+def test_fails_on_a_path_written_right_after_japanese_text(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "場所は/home/user/x だ。\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "/home/user/x" in proc.stderr
+
+
+def test_exits_3_when_a_markdown_file_is_not_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "docs" / "a.md"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe\x00bad")
+    proc = run(tmp_path)
+    assert proc.returncode == 3
+    assert "読めません" in proc.stderr

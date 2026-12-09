@@ -51,9 +51,9 @@ def heading_slugs(path: Path) -> set[str]:
     return slugs
 
 
-def documents(root: Path) -> list[Path]:
+def documents(root: Path, names: tuple[str, ...] = SCANNED) -> list[Path]:
     found: list[Path] = []
-    for name in SCANNED:
+    for name in names:
         path = root / name
         if path.is_file():
             found.append(path)
