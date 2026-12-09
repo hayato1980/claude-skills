@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+@@HEADER@@set -euo pipefail
+
+readonly PLUGIN_KEY="dev-workflow@hayato"
+REPO_ROOT="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly REPO_ROOT
+readonly INSTALLED_JSON="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/installed_plugins.json"
+
+@@PLUGIN_ROOT_OPT@@if ! command -v jq >/dev/null 2>&1; then
+  echo "jq が見つかりません。プラグインの場所を解決できないため中断します。" >&2
+  exit 1
+fi
+if [ ! -f "$INSTALLED_JSON" ]; then
+  echo "${INSTALLED_JSON} がありません。プラグイン ${PLUGIN_KEY} が入っていません。" >&2
+  echo "導入: claude plugin marketplace add hayato1980/claude-skills && claude plugin install ${PLUGIN_KEY}" >&2
+  exit 1
+fi
+
+# このリポ向けの導入（project スコープ）を優先し、無ければ user スコープ、それも無ければ先頭。
+plugin_root="$(jq -r --arg key "$PLUGIN_KEY" --arg root "$REPO_ROOT" '
+@@JQ_FILTER@@' "$INSTALLED_JSON")"
+
+if [ -z "$plugin_root" ] || [ ! -x "${plugin_root}/scripts/@@SCRIPT@@" ]; then
+  echo "プラグイン ${PLUGIN_KEY} の @@SCRIPT@@ が見つかりません（installPath: '${plugin_root}'）。" >&2
+  echo "導入・更新: claude plugin marketplace update hayato && claude plugin install ${PLUGIN_KEY}" >&2
+  exit 1
+fi
+
+@@REPO_ROOT_ENV@@="$REPO_ROOT" exec "${plugin_root}/scripts/@@SCRIPT@@" "$@"
