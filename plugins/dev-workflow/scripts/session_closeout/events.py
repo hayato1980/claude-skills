@@ -6,32 +6,17 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
-from typing import Any
 
-from .envelope import ccr_line
+from . import results
 
 _CATCHALL_KEY = "internal_anthropic_catchall"
 
 
-def _payload(text: str) -> Any:
-    line = ccr_line(text)
-    if line is not None:
-        return json.loads(line)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"list_events の結果として読めない: JSON 行が見つからない ({e})") from e
-
-
 def render(text: str) -> list[str]:
-    body = _payload(text).get("ccr")
-    if not isinstance(body, dict) or "data" not in body:
-        raise ValueError("list_events の結果として読めない: ccr.data が無い")
     lines: list[str] = []
-    for ev in body["data"]:
+    for ev in results.read_events(text).data:
         message = ((ev.get("assistant") or {}).get(_CATCHALL_KEY) or {}).get("message") or {}
         content = message.get("content")
         for part in content if isinstance(content, list) else []:

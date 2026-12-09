@@ -1,0 +1,178 @@
+"""MCP の結果を読む規則を 1 か所に置く（封筒の検出・`ccr` の剥がし・素の JSON・ツールごとの必須キー）。
+
+結果のテキストは次のどれかの形で来る: `<other-session …>` の封筒に包まれた `{"ccr":…}` の 1 行、保存ファイル（ラッパー行つき）、
+素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手は `read_*`（と、記録から結果を書き出す `pull` が使う `ccr_line`）だけを使う。`payload` は `PR_HEAD_JQ` の形を含む広い読み取りで、C3 が使う。
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+_WRAPPER_KEYS = frozenset({"content", "stdout", "is_error", "type"})
+
+
+def _unwrap(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return _unwrap(json.loads(value))
+        except json.JSONDecodeError:
+            return value
+    if isinstance(value, list):
+        for part in value:
+            text = part.get("text") if isinstance(part, dict) else part
+            if isinstance(text, str):
+                return _unwrap(text)
+        return value
+    if isinstance(value, dict):
+        if "ccr" in value:
+            return _unwrap(value["ccr"])
+        if value and set(value) <= _WRAPPER_KEYS:
+            for key in ("content", "stdout"):
+                if key in value:
+                    return _unwrap(value[key])
+    return value
+
+
+def ccr_line(text: str) -> str | None:
+    """`{"ccr"` で始まる最初の行（字下げは外す）。JSON として読めなければ ValueError。無ければ None。"""
+    for line in text.splitlines():
+        if line.lstrip().startswith('{"ccr"'):
+            json.loads(line)
+            return line.strip()
+    return None
+
+
+def _first_json_line(text: str) -> Any | None:
+    for line in text.splitlines():
+        if line.lstrip().startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _found(text: str, tool: str, *, any_json_line: bool = False) -> Any:
+    """`{"ccr":…}` の行、無ければ全文の JSON。
+
+    `any_json_line`（get_session だけ。旧 `_detail_body` の規則）のときは、`ccr` 行を特別扱いせず、`{` で始まる最初の読める行 → 全文の順に読む。
+    """
+    unreadable = f"{tool} の結果として読めない" if tool else "結果として読めない"
+    if any_json_line:
+        found = _first_json_line(text)
+        if found is not None:
+            return found
+    else:
+        try:
+            line = ccr_line(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{unreadable}: ccr の行が JSON として読めない ({e})") from e
+        if line is not None:
+            return json.loads(line)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{unreadable}: JSON 行が見つからない ({e})") from e
+
+
+def _body(text: str, tool: str, *, any_json_line: bool = False) -> dict[str, Any]:
+    """`ccr` を 1 段だけ剥がした本体。"""
+    found = _found(text, tool, any_json_line=any_json_line)
+    body = found.get("ccr", found) if isinstance(found, dict) else None
+    if not isinstance(body, dict):
+        raise ValueError(f"{tool} の結果として読めない: オブジェクトではない")
+    return body
+
+
+def payload(text: str) -> dict[str, Any]:
+    """どの形の結果（content ブロック・JSON 文字列・`stdout` も含む。`PR_HEAD_JQ` が扱う形）からでも本体の dict を取り出す。読めなければ ValueError。
+
+    ツールごとの `read_*` は、この広い規則を使わず、旧版どおり `ccr` を 1 段だけ剥がす。
+    """
+    try:
+        found = _found(text, "")
+    except ValueError:
+        found = _first_json_line(text)
+        if found is None:
+            raise
+    body = _unwrap(found)
+    if not isinstance(body, dict):
+        raise ValueError(f"結果として読めない: オブジェクトではない ({type(body).__name__})")
+    return body
+
+
+@dataclass(frozen=True)
+class SessionsPage:
+    rows: list[dict[str, Any]]
+    has_more: bool
+    last_id: str | None
+
+
+@dataclass(frozen=True)
+class SessionDetail:
+    id: str
+    context: dict[str, Any]
+    body: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class EventsPage:
+    data: list[Any]
+
+
+@dataclass(frozen=True)
+class TriggersPage:
+    data: list[dict[str, Any]]
+    has_more: bool
+    next_cursor: str | None
+
+
+def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
+    """`list_sessions` の結果。`data` の無い結果は、子の無いセッションからの `children=true` のときだけ空として読む（#127 / #141）。"""
+    body = _body(text, "list_sessions")
+    if "data" not in body and not children:
+        raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
+    return SessionsPage(rows=body.get("data", []), has_more=bool(body.get("has_more")), last_id=body.get("last_id"))
+
+
+def read_session(text: str) -> SessionDetail:
+    """`get_session` の結果。"""
+    body = _body(text, "get_session", any_json_line=True)
+    if "id" not in body or "session_context" not in body:
+        raise ValueError(f"get_session の結果として読めない: id / session_context が無い (keys={sorted(body)})")
+    return SessionDetail(id=body["id"], context=body["session_context"], body=body)
+
+
+def read_events(text: str) -> EventsPage:
+    """`list_events` の結果（`ccr` の封筒が必須。素の JSON は読まない）。"""
+    found = _found(text, "list_events")
+    body = found.get("ccr") if isinstance(found, dict) else None
+    if not isinstance(body, dict) or "data" not in body:
+        raise ValueError("list_events の結果として読めない: ccr.data が無い")
+    return EventsPage(data=body["data"])
+
+
+def read_triggers(text: str) -> TriggersPage:
+    """`list_triggers` の結果（封筒つきでも素の JSON でも）。"""
+    body = _body(text, "list_triggers")
+    if not isinstance(body.get("data"), list):
+        raise ValueError("list_triggers の結果として読めない: data の配列が無い")
+    return TriggersPage(data=body["data"], has_more=bool(body.get("has_more")), next_cursor=body.get("next_cursor"))
+
+
+Body = SessionsPage | SessionDetail | EventsPage | TriggersPage
+
+
+def read(tool: str, text: str, args: dict[str, Any]) -> Body:
+    """ツール名で読み分ける入口（呼び足しループ用）。`list_sessions` の `children` は呼び出しの引数から取る。"""
+    if tool == "list_sessions":
+        return read_sessions(text, children=bool(args.get("children")))
+    if tool == "get_session":
+        return read_session(text)
+    if tool == "list_events":
+        return read_events(text)
+    if tool == "list_triggers":
+        return read_triggers(text)
+    raise ValueError(f"未対応のツール: {tool}")

@@ -9,79 +9,21 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 from pathlib import Path
-from typing import Any
 
-from .envelope import ccr_line
-
-_TOOL_PREFIX = "mcp__claude-code-remote__"
-# 保存された結果の本文の文言（Claude Code 本体の実測）。MCP は末尾に `.` が付く。打ち切られた保存は JSON が欠けるので取り出さない。
-_SAVED_PATTERNS = (re.compile(r"Output has been saved to (\S+?)\.?\s*$", re.MULTILINE),
-                   re.compile(r"Full output saved to: (\S+)\s*$", re.MULTILINE))
-_TRUNCATED_MARKERS = ("persist limit; only the first", "the saved file contains only the first")
+from . import results, transcript
 
 
-def _blocks(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list) and all(isinstance(b, dict) for b in content):
-        return "\n".join(str(b.get("text", "")) for b in content)
-    raise ValueError(f"tool_result の content の形が想定と違う: {type(content).__name__}")
-
-
-def _results(lines: list[str], tool: str) -> list[tuple[str, str]]:
-    calls: set[str] = set()
-    out: list[tuple[str, str]] = []
-    for line in lines:
-        event = json.loads(line)
-        message = event.get("message") if isinstance(event, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        for part in content if isinstance(content, list) else []:
-            if not isinstance(part, dict):
-                raise ValueError(f"記録の content の要素の形が想定と違う: {type(part).__name__}")
-            if part.get("type") == "tool_use" and part.get("name") == _TOOL_PREFIX + tool:
-                calls.add(part["id"])
-            elif part.get("type") == "tool_result" and part.get("tool_use_id") in calls:
-                if "content" not in part:
-                    raise ValueError("tool_result に content が無い")
-                out.append((part["tool_use_id"], _blocks(part["content"])))
-    return out
-
-
-def _saved_text(path: str) -> str:
-    raw = Path(path).read_text(encoding="utf-8")
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return raw
-    return _blocks(data) if isinstance(data, list) else raw
-
-
-def _payload(text: str, tool: str) -> str:
-    if any(m in text for m in _TRUNCATED_MARKERS):
-        raise ValueError("結果は途中で打ち切られて保存されている（JSON が欠けている）")
-    for pattern in _SAVED_PATTERNS:
-        found = pattern.search(text)
-        if found:
-            text = _saved_text(found.group(1))
-            break
-    line = ccr_line(text)
+def _written(text: str, tool: str) -> str:
+    """出力ファイルの中身。`{"ccr":…}` の行をそのまま書く（`list_triggers` だけは包まれない素の JSON も許す）。"""
+    text = transcript.result_text(text)
+    line = results.ccr_line(text)
     if line is None and tool == "list_triggers":
-        # list_triggers の結果は {"ccr":…} で包まれず、素の JSON で返る。
         return json.dumps(json.loads(text), ensure_ascii=False)
     if line is None:
         raise ValueError('結果の本文に {"ccr":…} の行が無い')
     return line
-
-
-def _record(session_id: str) -> Path:
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    pattern = f"projects/*/{session_id}.jsonl"
-    for found in config.glob(pattern):
-        return found
-    raise ValueError(f"セッションの記録が無い: {config / pattern}（セッションの本体の中で呼ぶ）")
 
 
 def _positive(text: str) -> int:
@@ -104,14 +46,14 @@ def run(argv: list[str]) -> int:
         session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
         if not session_id:
             raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ）")
-        results = _results(_record(session_id).read_text(encoding="utf-8").splitlines(), args.tool)
-        if not results:
+        found = transcript.calls(transcript.record(session_id).read_text(encoding="utf-8").splitlines(), args.tool)
+        if not found:
             raise ValueError(f"記録に {args.tool} の結果が無い")
         args.out.mkdir(parents=True, exist_ok=True)
         paths: list[Path] = []
-        for call_id, text in results[-args.last:]:
-            path = args.out / f"{args.tool}-{call_id}.json"
-            path.write_text(_payload(text, args.tool), encoding="utf-8")
+        for call in found[-args.last:]:
+            path = args.out / f"{args.tool}-{call.id}.json"
+            path.write_text(_written(call.text, args.tool), encoding="utf-8")
             paths.append(path)
     except (OSError, ValueError, KeyError) as e:
         print(f"記録から結果を取り出せない: {e}", file=sys.stderr)
