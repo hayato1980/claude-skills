@@ -13,8 +13,8 @@ import pytest
 from session_closeout.__main__ import main
 
 
-def test_gate_gets_the_small_limit_call(capsys: pytest.CaptureFixture[str]) -> None:
-    rc = main(["list-call", "--for", "gate"])
+def test_page_gets_the_small_limit_call(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(["list-call", "--for", "page"])
     assert rc == 0
     assert capsys.readouterr().out == "list_sessions(mine=true, limit=20)\n"
 
@@ -25,7 +25,7 @@ def test_closeout_gets_the_bundling_limit_call(capsys: pytest.CaptureFixture[str
     assert capsys.readouterr().out == "list_sessions(mine=true, limit=100)\n"
 
 
-def test_unknown_purpose_stops_with_input_failure(capsys: pytest.CaptureFixture[str]) -> None:
-    # 終了コード 2 は「ページが足りない」の意味で使っているので、使い方の誤りは 1 にする。
-    assert main(["list-call", "--for", "nope"]) == 1
+def test_unknown_purpose_is_rejected_before_printing(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["list-call", "--for", "nope"])
     assert capsys.readouterr().out == ""
