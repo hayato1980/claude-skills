@@ -425,3 +425,73 @@ def test_child_is_ignored_when_looking_for_the_fixer(tmp_path: Path, capsys: pyt
     rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--child", "session_rev", str(_first_page_without_the_parent(tmp_path)),
                        detail], capsys)
     assert rc == EXIT_INCOMPLETE and out == ""
+
+
+def test_reviewer_is_found_from_the_children_listing_when_the_child_id_is_lost(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # --child の id を忘れても、children=true の結果の子 1 件を確かめて決まる（#128）。
+    children = _page(tmp_path, "children", [_row("session_rev", ["issue-49", "review"])])
+    detail = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+@pytest.mark.parametrize("children_body", [
+    {"ccr": {"data": [], "has_more": False}},
+    {"ccr": {"note": "no child sessions"}},
+], ids=["empty", "no-data"])
+def test_empty_children_listing_is_not_read_as_no_reviewer(tmp_path: Path, capsys: pytest.CaptureFixture[str], children_body: dict[str, Any]) -> None:
+    # children=true は has_more を持たず上限も不明。空でも「子は無い」とせず、mine=true の一覧で判定する（#128）。
+    children = tmp_path / "children"
+    children.write_text(json.dumps(children_body), encoding="utf-8")
+    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49", "review"])])
+    detail = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+def test_children_candidate_that_does_not_qualify_falls_back_to_the_pages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    children = _page(tmp_path, "children", [_row("session_other", ["issue-7"])])
+    other = _child_detail(tmp_path, "session_other", tags=["issue-7"])
+    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49", "review"])])
+    rev = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), other, rev], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+def test_two_qualifying_children_are_not_decided_from_the_children_listing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    children = _page(tmp_path, "children", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    a = _child_detail(tmp_path, "session_a", tags=["issue-49"])
+    b = _child_detail(tmp_path, "session_b", tags=["issue-49"])
+    page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a, b], capsys)
+    assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
+
+
+def test_a_pages_file_without_data_is_still_unreadable(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # mine=true のページに data が無い（取り違えたファイル）のを、空の最終ページと読んで none を返さない（#128）。
+    wrong = tmp_path / "wrong"
+    wrong.write_text(json.dumps({"ccr": {"id": "session_x", "session_context": {}}}), encoding="utf-8")
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(wrong)], capsys)
+    assert (rc, out.strip()) == (1, "")
+
+
+def test_a_children_candidate_without_its_detail_is_not_decided_from_the_children_listing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 2 本のうち 1 本しか詳細が無いと、確かめた 1 本だけで found にしてしまい、ambiguous を見逃す。
+    children = _page(tmp_path, "children", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    a = _child_detail(tmp_path, "session_a", tags=["issue-49"])
+    b = _child_detail(tmp_path, "session_b", tags=["issue-49"])
+    page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a, b], capsys)
+    assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a], capsys)
+    assert rc == EXIT_NEEDS_CONTEXT  # 一覧に落ち、b の詳細を求められる（found session_a にならない）
+
+
+def test_children_fall_back_to_the_pages_together_with_since(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 実際の呼び出し（child-review-dispatch・retro-closeout）は必ず --since 付き（#128）。
+    children = tmp_path / "children"
+    children.write_text(json.dumps({"ccr": {"note": "no child sessions"}}), encoding="utf-8")
+    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49", "review"], created_at="2026-02-01T00:00:00Z")])
+    rev = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--since", "2026-01-01T00:00:00Z", "--children", str(children), str(page), rev], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")
