@@ -104,6 +104,7 @@ chmod +x scripts/ci/session_closeout.sh
 `<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。写しが古いかは、`scripts/ci/session_closeout.sh --plugin-root <根> gate --help` を流せば分かる。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_session_closeout_relay.py` が確かめる。
 **`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、払い出す前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
 `session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = 払い出す前の門で、通れば終了コード 0、止まれば 4、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
+**自動レビュー払い出しを使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を払い出す）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)。CCW で効くかは、マージ後の最初の払い出しで確かめて runbook「実測」表に書く。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。
 
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。

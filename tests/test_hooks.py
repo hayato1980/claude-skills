@@ -79,6 +79,14 @@ class TestPrReviewDispatch:
         assert "ambiguous" in ctx and "人へ渡す" in ctx
         assert "tags に issue-7 を含み" not in ctx  # 規則の写しは残さない
 
+    def test_reminder_says_to_stop_and_tell_the_owner_when_create_session_is_blocked(self) -> None:
+        # #125: auto モードの分類器が create_session を拒否（automode-blocked）したら、迂回せず止まり、オーナーへ伝えて待つ。
+        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "automode-blocked" in ctx
+        assert "迂回せず" in ctx
+        assert "mcp__claude-code-remote__create_session" in ctx
+        assert "オーナーに伝えて待つ" in ctx
+
     def test_reminder_does_not_pin_a_list_sessions_limit(self) -> None:
         # #98: 件数の正本はスクリプト（runbook 手順 1）。hook が 100 件を指示すると、1 回約 2.6 万字が PR のたびに文脈へ入る。
         ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]

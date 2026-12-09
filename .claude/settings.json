@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(scripts/ci/ready_wait_merge.sh*)",
-      "Bash(scripts/ci/session_closeout.sh*)"
+      "Bash(scripts/ci/session_closeout.sh*)",
+      "mcp__claude-code-remote__create_session"
     ]
   }
 }
