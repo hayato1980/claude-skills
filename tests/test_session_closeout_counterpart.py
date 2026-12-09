@@ -465,3 +465,33 @@ def test_two_qualifying_children_are_not_decided_from_the_children_listing(tmp_p
     page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a, b], capsys)
     assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
+
+
+def test_a_pages_file_without_data_is_still_unreadable(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # mine=true のページに data が無い（取り違えたファイル）のを、空の最終ページと読んで none を返さない（#128）。
+    wrong = tmp_path / "wrong"
+    wrong.write_text(json.dumps({"ccr": {"id": "session_x", "session_context": {}}}), encoding="utf-8")
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", str(wrong)], capsys)
+    assert (rc, out.strip()) == (1, "")
+
+
+def test_a_children_candidate_without_its_detail_is_not_decided_from_the_children_listing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 2 本のうち 1 本しか詳細が無いと、確かめた 1 本だけで found にしてしまい、ambiguous を見逃す。
+    children = _page(tmp_path, "children", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    a = _child_detail(tmp_path, "session_a", tags=["issue-49"])
+    b = _child_detail(tmp_path, "session_b", tags=["issue-49"])
+    page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a, b], capsys)
+    assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), str(page), a], capsys)
+    assert rc == EXIT_NEEDS_CONTEXT  # 一覧に落ち、b の詳細を求められる（found session_a にならない）
+
+
+def test_children_fall_back_to_the_pages_together_with_since(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 実際の呼び出し（child-review-dispatch・retro-closeout）は必ず --since 付き（#128）。
+    children = tmp_path / "children"
+    children.write_text(json.dumps({"ccr": {"note": "no child sessions"}}), encoding="utf-8")
+    page = _page(tmp_path, "p1", [_row("session_rev", ["issue-49", "review"], created_at="2026-02-01T00:00:00Z")])
+    rev = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--since", "2026-01-01T00:00:00Z", "--children", str(children), str(page), rev], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")

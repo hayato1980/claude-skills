@@ -149,8 +149,12 @@ def validate_buckets(pages: list[Page]) -> None:
                 raise ValueError(f"{s.id} の status_bucket が想定外: {s.bucket or None!r}（既知: {sorted(KNOWN_BUCKETS)}）")
 
 
-def parse_page(text: str) -> Page:
-    """保存された結果ファイル（ラッパー行つき）か、素の JSON のどちらかを読む。"""
+def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
+    """保存された結果ファイル（ラッパー行つき）か、素の JSON のどちらかを読む。
+
+    `data` の無い結果は既定では読めない（取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため）。
+    子の無いセッションからの `children=true` だけが `data` の無い短い結果を返す（#127）ので、その呼び出し元だけが `allow_missing_data` で空として読む。
+    """
     payload: Any = None
     for line in text.splitlines():
         if line.lstrip().startswith('{"ccr"'):
@@ -162,7 +166,8 @@ def parse_page(text: str) -> Page:
         except json.JSONDecodeError as e:
             raise ValueError(f"list_sessions の結果として読めない: JSON 行が見つからない ({e})") from e
     body = payload.get("ccr", payload)
-    # data の無い結果は空ページ（子の無いセッションからの children=true は data を持たない短い結果を返す。#127）。
+    if "data" not in body and not allow_missing_data:
+        raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
     return Page(
         sessions=[_session(r) for r in body.get("data", [])],
         has_more=bool(body.get("has_more")),

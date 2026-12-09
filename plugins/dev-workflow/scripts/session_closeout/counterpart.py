@@ -76,8 +76,8 @@ def run(argv: list[str]) -> int:
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--children", type=Path, help="list_sessions(children=true) の結果ファイル。`--child` が無いとき、`--want reviewer` の候補を引く。各候補は `--child` と同じ条件で"
-                    "`get_session` の結果（--session）から確かめ、ちょうど 1 件が満たせば、ページを読まずに `found <子>` を返す。"
-                    "空・data 無し・確かめられない・2 件以上のときは通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
+                    "`get_session` の結果（--session）から確かめ、全候補の詳細があり、ちょうど 1 件が満たせば、ページを読まずに `found <子>` を返す。"
+                    "空・data 無し・詳細の無い候補がある・満たすのが 0 件か 2 件以上のときは通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -113,11 +113,15 @@ def run(argv: list[str]) -> int:
             return 0
         if not args.child and args.children:
             try:
-                listed = [s.id for s in parse_page(args.children.read_text(encoding="utf-8")).sessions]
+                listed = [s.id for s in parse_page(args.children.read_text(encoding="utf-8"), allow_missing_data=True).sessions]
             except (OSError, ValueError) as e:
                 print(f"--children を読めない（ページを読んで判定する）: {e}", file=sys.stderr)
                 listed = []
-            confirmed = [i for i in listed if own_reviewer(i)]
+            # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
+            if listed and all(_detail_of(i, args.session) for i in listed):
+                confirmed = [i for i in listed if own_reviewer(i)]
+            else:
+                confirmed = []
             if len(confirmed) == 1:
                 print(f"found {confirmed[0]}")
                 return 0
