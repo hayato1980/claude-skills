@@ -54,6 +54,16 @@ readonly TIMEOUT_SECONDS=$((40 * 60))
 # サーバへ向けて、ready 化・マージ・コメントが呼ばれたかを検査するための口。
 readonly GH_API="${READY_MERGE_GH_API:-https://api.github.com}"
 readonly GH_GRAPHQL_API="${GH_API}/graphql"
+# トークンを付けて送るので、向き先は本物の GitHub と loopback に限る（差し替え口が外へ送る道にならないように）。
+# ポートは数字だけ（`http://127.0.0.1:80@evil.example` のような userinfo 付きで外のホストへ抜けられないように）。
+if ! [[ "$GH_API" =~ ^(https://api\.github\.com|http://(127\.0\.0\.1|localhost):[0-9]+)$ ]]; then
+  echo "READY_MERGE_GH_API には https://api.github.com か loopback（http://127.0.0.1:<ポート> / http://localhost:<ポート>）しか指定できません: ${GH_API}" >&2
+  exit 1
+fi
+
+# 1 回の API 呼び出しの上限秒数。接続がハングしても TIMEOUT_SECONDS（全体の待ち）が効くようにする。
+# READY_MERGE_GH_API と同じく、テストが短くするための口（未設定なら 60 秒）。
+readonly CURL_MAX_TIME_SECONDS="${READY_MERGE_CURL_MAX_TIME:-60}"
 
 # マージ後の確認が、マージのコミットを取りに行く git のリモートと、コマンド 1 つあたりの上限秒数。
 # READY_MERGE_GH_API と同じく、テストが手元の偽物へ向けるための口（未設定なら origin・10 分）。
@@ -81,10 +91,11 @@ readonly REPO="${owner_repo##*/}"
 # ⚠️ この process substitution は事前に配列へ組み立てて後から curl に渡すと動かない
 # （実測: fd が curl 実行前に閉じる）。同一コマンド行に書く必要がある。
 _auth_curl() {
-  curl -sS -w '\n%{http_code}' \
+  # 接続失敗・上限超過は HTTP ステータス 000 の API 失敗として返す（呼び出し側が非 200 として扱う）。
+  curl -sS --max-time "$CURL_MAX_TIME_SECONDS" -w '\n%{http_code}' \
     -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
     -H "Accept: application/vnd.github+json" \
-    "$@"
+    "$@" || true
 }
 
 # GitHub REST/GraphQL を叩く共通ヘルパ。レスポンスは本文の末尾に改行区切りで HTTP

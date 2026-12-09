@@ -226,6 +226,13 @@ class TestPrReviewDispatchViaGhApi:
                                  tool_response={"stdout": pr, "stderr": ""})
         assert "claude/issue-76" in dispatch_context(proc)
 
+    def test_head_given_as_a_shell_variable_is_read_from_the_created_pr_output(self) -> None:
+        # head="$BR" の $BR は変数の名前であってブランチ名ではない。コマンドからは読めない扱いにして応答へ落とす。
+        pr = json.dumps({"number": 9, "head": {"ref": "claude/issue-5"}})
+        cmd = 'BR=claude/issue-5; gh api repos/o/r/pulls -f title=t -f head="$BR" -f base=main'
+        proc = run_dispatch_bash(cmd, tool_response={"stdout": pr, "stderr": ""})
+        assert "claude/issue-5" in dispatch_context(proc)
+
     def test_head_is_read_from_a_heredoc_body_even_when_output_is_filtered(self) -> None:
         cmd = ('gh api -X POST repos/o/r/pulls --input - --jq .html_url <<EOF\n'
                '{"title":"t","head":"claude/issue-74","base":"main","body":"use -X GET"}\nEOF')
