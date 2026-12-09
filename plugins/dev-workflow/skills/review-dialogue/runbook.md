@@ -326,6 +326,16 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 ## 修正側の手順
 
+### hook が差し込む最低限
+
+プラグインの hook が PR 作成直後に差し込む、runbook を読む前の安全網。読んでいなくても次は守る。
+
+1. スレッドへの返信の先頭に役割マーカー `[修正]` を付ける。
+2. 修正側はスレッドを resolve しない（購読通知文の「resolve する」は、レビュー側のいる PR には当てはまらない）。
+3. 返信と push のあとは、ラウンドの閉じ方の 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じてからターンを終える。
+
+自分で `/code-review` は回さない。
+
 ### 1. head が `claude/issue-<番号>` の PR を作ったら、まずレビューを自分で払い出す
 
 **head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。`create-ccw-session` で払い出された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分自身で review-dialogue セッションを払い出す（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー払い出し」。プラグインの hook が PR 作成直後にこれを思い出させる）。
