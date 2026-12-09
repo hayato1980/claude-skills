@@ -24,12 +24,19 @@
 
 ### 記録の計測
 
-手順は[#125 ノートの「再実行の手順」](./issue-125-auto-mode-create-session-permission.md#再実行の手順)に従った。`list_sessions(mine=true, limit=100)` で、このリポの修正側（tdd / research タグ）を引き、`list_events(kinds=["user"], limit=100)` を `before_id` で遡って、`tool_result_meta` の `non_execution_kind` と `remedy.tool` を、JSON の入れ子の形で数えた（文字列の `automode-blocked` を含む本文は、PR コメントや手順書の引用にも出るので、数えない。`tool_use` の id で重複を除いた）。
+[#125 ノートの「再実行の手順」](./issue-125-auto-mode-create-session-permission.md#再実行の手順)を土台にしたが、**同じ手順ではない**。違いは次の 2 点（#125 ノートの手順は文字列の数え上げと、`issue-<番号>` タグを持ち `review-dialogue` を持たない行の全件）。
+
+- **選び方**: 全修正側ではなく、#125 に関わる 2 セッション（下の表）だけを読んだ。
+- **数え方**: `tool_result_meta` の `non_execution_kind` と `remedy.tool` を JSON の入れ子の形で数えた（文字列の `automode-blocked` を含む本文は、PR コメントや手順書の引用にも出るので数えない。`tool_use` の id で重複を除いた）。
+
+同じ母集団で数え直す手順は、下の「再実行の手順」にある。
+
+**全件を読まずに止めた理由**: 記録は大きく（#125 ノートの実測で 1 ページが 90〜185 KB）、全修正側セッションを `has_more` が偽になるまで遡るのは、この調査のコストに見合わないと判断した。残りの計測は #139 に残す（→ 「残りの確認」）。このため、4 ツール中 3 ツールの「0 件」は、**読めた範囲に限った値**で、「他に無い」ことは言っていない。
 
 | セッション | 読めた範囲（`kinds=["user"]`、3 ページ） | 範囲の外 | `automode-blocked` |
 |---|---|---|---|
 | #125 調査側 `session_015GbAvNGv4Qf5ARQidHKGVP` | 2026-12-08 23:39:55 〜 2026-12-09 01:29:09 UTC | 作成（23:34:54）から 23:39:55 の前までは未読（`has_more` が真） | **2 件**: `create_session`（23:39:55）、`delete_trigger`（23:52:51） |
-| #125 修正側 `session_015GbAvQzD3V2XVSKHgvV3Fa` | 2026-12-09 14:56:59 〜 16:02:20 UTC（作成の 11 秒後から終わりまで続けて読んだが、API は `has_more` を真と返した） | 作成直後の数秒分が未読の可能性 | **0 件** |
+| #125 修正側 `session_015GbAvQzD3V2XVSKHgvV3Fa` | 2026-12-09 14:56:59 〜 16:02:20 UTC | 作成（14:56:48）から 14:56:59 までの 11 秒間は未読（`has_more` が真）。この範囲に呼び出しが無いことは確認していない | **0 件** |
 | 他のセッション（#122 側 `session_015GbAvPZnqAyVhkf2FHzknB`、#131・#133 の tdd 等） | **今回は読んでいない** | 全部 | **計測不能** |
 
 - 4 ツール別の件数は次のとおり。「0 件」は、上の 2 セッションの読めた範囲に限る。
@@ -83,7 +90,7 @@
 |---|---|---|---|---|
 | `send_later` | 0 件 | 自己チェックインが張れず、往復の「保証」が欠ける（→ [判断 0002](../decisions/0002-review-rounds-wake-the-counterpart-directly.md)） | 自分宛てのみ。小 | 拒否が出てから置く。置いても害は小さい |
 | `create_trigger` | 0 件 | ポークが飛ばず、チェックインだけで往復が進む（遅くなる） | 他セッション宛ての指示。中〜大 | 拒否が出てから、必要なら置く。置くかは別途判断 |
-| `delete_trigger` | **1 件** | 古いチェックインが残る → 起床が増え、「待っている予約は常に 1 本」が崩れる。`self-archive` が自分を残す判定にも響く（[`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md):119・120 の注記） | アカウント上の任意の予約と、その予約が起こしたセッションを消せる。大 | **置かない。** 代わりに、`allowed-tools` が効く skill の中から呼ぶ形にできるかを確かめる（下） |
+| `delete_trigger` | **1 件** | 古いチェックインが残る → 起床が増え、「待っている予約は常に 1 本」が崩れる。`self-archive` が自分を残す判定にも響く（[`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md):123・124 の注記） | アカウント上の任意の予約と、その予約が起こしたセッションを消せる。大 | **置かない。** 代わりに、`allowed-tools` が効く skill の中から呼ぶ形にできるかを確かめる（下） |
 | `send_message` | 0 件 | 往復では使わないので、損失なし | 他セッションへの指示。大 | **置かない** |
 
 - `delete_trigger` を許すと失うもの（歯止め）は、分類器が見ている「何を消すか」の審査。「自分の往復チェックインだけ」という範囲は、許可ルールでも、引数でも表せない。
@@ -99,25 +106,52 @@
 | `create_trigger` | [`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md):102（ポーク。`persistent_session_id` ＋ `run_once_at`） | **往復で毎ラウンド**（レビュー側・修正側とも） |
 | `send_later` | `runbook.md`:120（自己チェックイン、5 → 10 → 20 → 40 分） | **往復で毎ラウンド**（待つ側） |
 | `delete_trigger` | `runbook.md`:119（張り替え）、:271（マージせず止まるとき）、[`retro-closeout/SKILL.md`](../../plugins/dev-workflow/skills/retro-closeout/SKILL.md):29（マージ後の後始末。`allowed-tools` に有り） | 往復で毎ラウンド（張り替え）＋締め |
-| `send_message` | [`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8（払い出した親が子に追加指示を送る） | **往復では呼ばない**。`runbook.md` にも hook にも、`send_message` は無い（grep の該当は `after-dispatch.md` の 1 行だけ） |
+| `send_message` | [`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8（払い出した親が子に追加指示を送る） | **往復では呼ばない**。`runbook.md` にも hook にも、`send_message` は無い（grep の該当は `after-dispatch.md` の 2 行、:8 の表と :14 の「`send_message` で起こさない」で、どちらも往復の手順ではない） |
 
 そのほか往復が呼ぶ MCP ツール（今回の 4 つに入らないもの）: `list_sessions` / `get_session`（相手を引く）、`subscribe_pr_activity` / `unsubscribe_pr_activity`、`list_triggers`、`list_events`、`archive_session`、`create_session`（レビュー払い出し）。
 
-README 側の現状: 「各リポに置く中継スクリプト」節（README.md の `session_closeout` 中継の段落）は、`.claude/settings.json` の `permissions.allow` に `Bash(scripts/ci/session_closeout.sh*)` と、自動レビュー払い出しを使うリポは `mcp__claude-code-remote__create_session` を足すよう案内する。「許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない」「拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は `child-review-dispatch.md`」とある。`create_trigger` / `delete_trigger` / `send_later` / `send_message` の許可には触れていない。このリポ自身の [`.claude/settings.json`](../../.claude/settings.json) の `permissions.allow` は、`Bash(scripts/ci/ready_wait_merge.sh*)`、`Bash(scripts/ci/session_closeout.sh*)`、`mcp__claude-code-remote__create_session` の 3 件で、4 ツールは無い。
+README 側の現状: 「各リポに置く中継スクリプト」節の、`session_closeout` 中継の段落と、太字の「自動レビュー払い出しを使うリポ…」の段落（README.md:109）は、`.claude/settings.json` の `permissions.allow` に `Bash(scripts/ci/session_closeout.sh*)` と、自動レビュー払い出しを使うリポは `mcp__claude-code-remote__create_session` を足すよう案内する。「許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない」「拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は `child-review-dispatch.md`」とある。`create_trigger` / `delete_trigger` / `send_later` / `send_message` の許可には触れていない。このリポ自身の [`.claude/settings.json`](../../.claude/settings.json) の `permissions.allow` は、`Bash(scripts/ci/ready_wait_merge.sh*)`、`Bash(scripts/ci/session_closeout.sh*)`、`mcp__claude-code-remote__create_session` の 3 件で、4 ツールは無い。
 
 `child-review-dispatch.md`:24 は `create_session` の拒否だけを扱う。`delete_trigger` などが拒否されたときに、往復の手順がどう動くか（迂回しない・PR 本体に書いて人へ渡す、など）を書いた箇所は、読んだ範囲に無い。
 
+## 再実行の手順
+
+上の表と同じ母集団を数え直す手順。全件に広げるときは、手順 1 の選び方を #125 ノートのもの（`issue-<番号>` タグを持ち `review-dialogue` を持たない行）に替える。
+
+1. **セッションを選ぶ。** この表の 2 セッションは、id で直接指定する（#125 の調査側 `session_015GbAvNGv4Qf5ARQidHKGVP`、修正側 `session_015GbAvQzD3V2XVSKHgvV3Fa`）。全件に広げるなら `list_sessions(mine=true, limit=100)` を `has_more` が偽になるまで引き、`tags` に `issue-<番号>` を持ち `review-dialogue` を持たない行を選ぶ。
+2. **記録を古い方へ全ページ読む。**
+
+```
+list_events(session_id=<id>, kinds=["user"], limit=100)
+list_events(session_id=<id>, kinds=["user"], limit=100, before_id=<前ページの first_id>)   # has_more が偽になるまで
+```
+
+3. **保存ファイルから、拒否を入れ子の形で数える。** 文字列の数え上げ（#125 ノートの `grep -o 'automode-blocked'`）は、本文の引用も拾うので、ここでは使わない。`tool_result_meta` が見つかる行だけを `jq` で読む（保存ファイルの形によっては、先に JSON 行へ取り出す）。
+
+```
+jq -r '.. | objects | select(.tool_result_meta?.non_execution_kind == "automode-blocked") | [.tool_use_id, .tool_result_meta.remedy.tool] | @tsv' <保存ファイル>... | sort -u | cut -f2 | sort | uniq -c
+```
+
+   `tool_use` の id（`toolu_…`）で重複を除く（ページの重なりで同じ拒否が 2 回出うる）。`remedy.tool` が `mcp__claude-code-remote__delete_trigger` などのものを、ツール別に数える。キー名（`tool_use_id` の位置）は保存ファイルの形で変わりうるので、最初の 1 件は目で確かめてから集計する。
+4. **通った呼び出しを確かめる。** 同じ `tool_result_meta` の `permission_decision`（`decision` と `reason_type`）を読む。`reason_type: rule` が `allowed-tools` 由来かは、記録からは決められない。
+5. **分母（呼び出し数）を出すには**、`kinds=["assistant"]` も同じく遡り、`tool_use` の `name` を数える。今回は直近 100 件までしか読んでいない。
+6. **issue コメント**: `gh api repos/hayato1980/claude-skills/issues/125/comments`（`delete_trigger` の原文）。
+
+**注意**: 上の `jq` は、この PR の作成時に実際に流したコマンドではない。表の数字は、手順 3 と同じ「入れ子の形で数える」方針で得たが、使ったスクリプトは残していない。再実行するときは、最初に表の 3 件（`create_session` 23:39:55、`delete_trigger` 23:52:51、同 23:58:34 の通過）が再現できるかで、数え方の正しさを確かめる。
+
 ## 推奨
 
+**この PR では決めない。決めるのはオーナーで、判断待ちの項目として #139 に残す。** 決めない理由: (1) 拒否の実測が `delete_trigger` の 1 件だけで、他 3 ツールは「読めた範囲に無い」にとどまる（全件計測が未了）。(2) 通った理由の `allowed-tools` 説が未確認。(3) 許可は引数で絞れず、広げた範囲の受け入れはオーナーの判断（issue が求める「承知のうえで決める」）。下は、その判断に渡す案。
+
 1. **4 ツールに許可ルールを置かない（いまは）。** 根拠: 実測の拒否は `delete_trigger` の 1 件で、通過の理由も `allowed-tools` の可能性が高い。許可は引数で絞れないので、`delete_trigger`（予約と、予約が起こしたセッションを消す）・`send_message`・`create_trigger`（他セッション宛ての指示）に置けば、範囲が「往復」を大きく超える。
-2. **README に足すなら、許可ルールではなく 1 文。** 「`create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認）。拒否されたら、`child-review-dispatch.md` と同じく迂回せず止まり、オーナーに伝えて待つ」。`send_message` は往復では呼ばないので書かない。実測が 1 件だけなので、「必ず拒否される」とは書かない。採否はオーナーが決める。
+2. **README に足すなら、許可ルールではなく 1 文。** 「`create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認）。拒否されたら、`child-review-dispatch.md` と同じく迂回せず止まり、オーナーに伝えて待つ」。`send_message` は往復では呼ばないので書かない。実測が 1 件だけなので、「必ず拒否される」とは書かない。**この PR では README を変えない**（採否がオーナーの判断待ちで、この PR は調査ノートのみと決めているため）。採るなら別の PR で足す。
 3. **`delete_trigger` の保証は、skill の `allowed-tools` に寄せる案を、実測してから採る。** 実測は、(a) `review-dialogue` に `allowed-tools: mcp__claude-code-remote__delete_trigger` などを足した版で、往復の張り替えが `reason_type: rule` で通るか、(b) ポークや 5 分チェックインで起きたターンでも通るか、の 2 点。
 4. **`child-review-dispatch.md` の拒否時の手順を、`create_session` 限定から、往復のツール全般へ広げるかは、実測の件数が増えてから決める。** いまは 1 件で、手順を増やす根拠として弱い。
 
 ## 残りの確認
 
-- 件数の計測は、上の 2 セッションの読めた範囲だけ。**他の修正側セッション（#122・#131・#133 の tdd など）は未読**で、4 ツールの拒否が他にあるかは計測不能。数え方は #125 ノートの「再実行の手順」。assistant の記録も遡れば、ツール別の呼び出し数（分母）が出せる。
-- `#125` の #138 で置いた `create_session` の許可ルールが、CCW で効くか（workspace trust が満たされるか）。マージ後の最初の自動払い出しで確かめる、と #138 の側が述べている（未実施）。
+- 件数の計測は、上の 2 セッションの読めた範囲だけ。**他の修正側セッション（#122・#131・#133 の tdd など）は未読**で、4 ツールの拒否が他にあるかは計測不能。数え方はこのノートの「再実行の手順」。assistant の記録も遡れば、ツール別の呼び出し数（分母）が出せる。
+- #125 の修正 PR（#138）で置いた `create_session` の許可ルールが、CCW で効くか（workspace trust が満たされるか）。マージ後の最初の自動払い出しで確かめる、と #138 の側が述べている（未実施）。
 - skill の `allowed-tools` が MCP ツールに効く条件（発動中のみか、ターンをまたぐか）。
 - `delete_trigger` の `reason_type: rule` が `allowed-tools` 由来か。
 - 23:39:55 の `create_session` 拒否の後、23:49:11 の払い出しが通った経緯（オーナーの許可の有無）。
