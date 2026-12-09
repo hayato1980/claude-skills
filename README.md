@@ -110,6 +110,8 @@ chmod +x scripts/ci/session_closeout.sh
 
 **自動レビュー払い出しを使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を払い出す）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)。
 
+`create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認。調査 #139）。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
+
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。
 
 ## 判断の記録
