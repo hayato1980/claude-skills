@@ -94,6 +94,8 @@
 
 中継は、先頭に `--plugin-root <dir>` があればその版の `scripts/session_closeout.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは読み込まれた自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない（SessionStart の更新でキャッシュには新しい版が並ぶが、`installed_plugins.json` の記録が追いつかない間は、記録を引く従来の経路だと古い版が動いて `pull` / `gate` が無いと言って落ちる）。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める（任意の場所のスクリプトは実行しない）。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
 
+このリポ（claude-skills）では、`templates/*.sh`・`scripts/ci/*.sh` と hook の中継（`hooks/*.sh`）は手で直さない。`scripts/relays/` の入力から `python scripts/relays/gen.py` で生成し、`gen.py --check` を CI で回している。直すのは入力の側。
+
 写しの取り込み方（各リポで 1 回。テンプレートが変わったらやり直す）:
 
 ```bash
