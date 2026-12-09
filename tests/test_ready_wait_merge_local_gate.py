@@ -12,8 +12,9 @@ import subprocess
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,19 @@ class FakeGitHub:
         return 404, {"message": "unexpected"}
 
 
+@contextmanager
+def serve(handler_cls: type[BaseHTTPRequestHandler], host: str = "127.0.0.1") -> Iterator[int]:
+    """handler_cls を受ける HTTP サーバを起動し、ポートを返す。抜けるときに止める。"""
+    server = ThreadingHTTPServer((host, 0), handler_cls)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.fixture
 def fake_github(repo: Path) -> Iterator[tuple[FakeGitHub, str]]:
     state = FakeGitHub(head_sha=local_head(repo))
@@ -95,14 +109,8 @@ def fake_github(repo: Path) -> Iterator[tuple[FakeGitHub, str]]:
         def log_message(self, *_args: object) -> None:
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield state, f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve(Handler) as port:
+        yield state, f"http://127.0.0.1:{port}"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -512,9 +520,8 @@ class TestPostMergeCommands:
 class TestApiEndpointGuard:
     """READY_MERGE_GH_API は https://api.github.com と loopback にしか向けられない（トークンを送るため）。"""
 
-    def test_host_outside_the_allowlist_is_refused_without_calling_the_api(self, repo: Path) -> None:
-        seen: list[str] = []
-
+    @staticmethod
+    def _recording_handler(seen: list[str]) -> type[BaseHTTPRequestHandler]:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 seen.append(self.path)
@@ -526,14 +533,26 @@ class TestApiEndpointGuard:
             def log_message(self, *_args: object) -> None:
                 pass
 
+        return Handler
+
+    def test_host_outside_the_allowlist_is_refused_without_calling_the_api(self, repo: Path) -> None:
+        seen: list[str] = []
         # 127.0.0.2 は loopback 帯だが、許すのは 127.0.0.1 と localhost だけ。
-        server = HTTPServer(("127.0.0.2", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            proc = run_script(repo, f"http://127.0.0.2:{server.server_port}", str(PR))
-        finally:
-            server.shutdown()
-            server.server_close()
+        with serve(self._recording_handler(seen), host="127.0.0.2") as port:
+            proc = run_script(repo, f"http://127.0.0.2:{port}", str(PR))
+
+        assert proc.returncode == 1
+        assert seen == []
+        assert "READY_MERGE_GH_API" in proc.stderr
+
+    @pytest.mark.parametrize("userinfo_host", ["127.0.0.1", "localhost"])
+    def test_userinfo_that_hides_an_outside_host_is_refused_without_calling_the_api(
+        self, repo: Path, userinfo_host: str
+    ) -> None:
+        # curl は http://127.0.0.1:80@127.0.0.2:<port> を「userinfo 127.0.0.1:80、ホスト 127.0.0.2」と読む。
+        seen: list[str] = []
+        with serve(self._recording_handler(seen), host="127.0.0.2") as port:
+            proc = run_script(repo, f"http://{userinfo_host}:80@127.0.0.2:{port}", str(PR))
 
         assert proc.returncode == 1
         assert seen == []
@@ -549,17 +568,11 @@ class TestApiTimeout:
             def log_message(self, *_args: object) -> None:
                 pass
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        server.daemon_threads = True
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
+        with serve(Handler) as port:
             started = time.monotonic()
-            proc = run_script(repo, f"http://127.0.0.1:{server.server_port}", str(PR),
-                              extra_env={"READY_MERGE_CURL_MAX_TIME": "1"})
+            proc = run_script(repo, f"http://127.0.0.1:{port}", str(PR), extra_env={"READY_MERGE_CURL_MAX_TIME": "1"})
             elapsed = time.monotonic() - started
-        finally:
-            server.shutdown()
-            server.server_close()
 
         assert proc.returncode == 1
         assert elapsed < 6
+        assert "HTTP 000" in proc.stderr

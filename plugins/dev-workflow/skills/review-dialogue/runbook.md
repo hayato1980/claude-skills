@@ -278,7 +278,7 @@ ready 化 → CI 完了待ち → green でも**マージせずに止める**（
 scripts/ci/ready_wait_merge.sh <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
 ```
 
-ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)。止めるジョブ名は対象リポの `docs/agents/pr-merge-gate.md`）。**上の形のまま、1 回の Bash 呼び出しで単独に叩く。** 先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。`.claude/settings.json` の許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り、`[Merge Without Review]` として拒否されうる。`bash …*` の形の許可ルールは「ワイルドカード付きのインタプリタ」とみなされ、auto mode に入った時点で無効になる。ブランチの準備が要るなら、その前に別の呼び出しで済ませる。**CI 待ちは最大 40 分**で、Bash の前面実行の上限（10 分）を超えるので**必ずバックグラウンドで起動し、終了通知で起きる**。結果は stdout / stderr の文言で分岐する（失敗の終了コードは 1 とは限らない。スクリプトの途中で `set -e` により落ちると 1 以外（origin が無いと 2、接続失敗は 7、`git rev-parse` の失敗は 128）になるので、終了コードでは分岐しない）。
+ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)。止めるジョブ名は対象リポの `docs/agents/pr-merge-gate.md`）。**上の形のまま、1 回の Bash 呼び出しで単独に叩く。** 先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。`.claude/settings.json` の許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り、`[Merge Without Review]` として拒否されうる。`bash …*` の形の許可ルールは「ワイルドカード付きのインタプリタ」とみなされ、auto mode に入った時点で無効になる。ブランチの準備が要るなら、その前に別の呼び出しで済ませる。**CI 待ちは最大 40 分**で、Bash の前面実行の上限（10 分）を超えるので**必ずバックグラウンドで起動し、終了通知で起きる**。結果は stdout / stderr の文言で分岐する（失敗の終了コードは 1 とは限らない。スクリプトの途中で `set -e` により落ちると 1 以外（origin が無いと 2、`git rev-parse` の失敗は 128）になるので、終了コードでは分岐しない）。
 
 | 出力 | 意味 | やること |
 |---|---|---|
@@ -290,6 +290,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | マージ時に `Pull Request is not mergeable`（HTTP `405`） | マージコンフリクト | 下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く） |
 | マージ時に HTTP `409`（`Head branch was modified`） | 合意した後に head が変わった（修正側の push など） | **PR を取り直し、head SHA を、スクリプトを起動した時点の head（＝全スレッドを resolve して ready 化したときの SHA。起動前に控えておく）と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
 | `手元の HEAD が PR #N の head と一致しません` / `作業ツリーに未コミットの変更があります` / `手元ゲート:` に続くコマンドの失敗（標準エラーに `ready にしません` 等。終了コード 1） | 手元ゲートで止まった（**ready 化していない**。PR は draft のまま） | 原因（ブランチの食い違い・未コミットの変更・落ちたコマンド）を PR 本体に `[レビュー]` で書き、修正側へ返す。ready 化の前なので、draft に戻す操作は要らない |
+| マージ時に `（HTTP 000）`（接続失敗・API 1 回の上限超過） | **マージ済みの可能性がある**（GitHub 側で完了しても応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら上の `PR #N をマージしました。` の行と同じに扱う。未マージなら下の「それ以外」へ |
 | それ以外（API 失敗等） | スクリプトが途中で止まった | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |
 | ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す |
 

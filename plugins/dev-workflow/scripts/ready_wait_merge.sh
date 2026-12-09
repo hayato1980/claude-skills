@@ -55,13 +55,11 @@ readonly TIMEOUT_SECONDS=$((40 * 60))
 readonly GH_API="${READY_MERGE_GH_API:-https://api.github.com}"
 readonly GH_GRAPHQL_API="${GH_API}/graphql"
 # トークンを付けて送るので、向き先は本物の GitHub と loopback に限る（差し替え口が外へ送る道にならないように）。
-case "$GH_API" in
-  https://api.github.com | http://127.0.0.1:* | http://localhost:*) ;;
-  *)
-    echo "READY_MERGE_GH_API には https://api.github.com か loopback（http://127.0.0.1:* / http://localhost:*）しか指定できません: ${GH_API}" >&2
-    exit 1
-    ;;
-esac
+# ポートは数字だけ（`http://127.0.0.1:80@evil.example` のような userinfo 付きで外のホストへ抜けられないように）。
+if ! [[ "$GH_API" =~ ^(https://api\.github\.com|http://(127\.0\.0\.1|localhost):[0-9]+)$ ]]; then
+  echo "READY_MERGE_GH_API には https://api.github.com か loopback（http://127.0.0.1:<ポート> / http://localhost:<ポート>）しか指定できません: ${GH_API}" >&2
+  exit 1
+fi
 
 # 1 回の API 呼び出しの上限秒数。接続がハングしても TIMEOUT_SECONDS（全体の待ち）が効くようにする。
 # READY_MERGE_GH_API と同じく、テストが短くするための口（未設定なら 60 秒）。
