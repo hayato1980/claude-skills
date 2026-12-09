@@ -32,7 +32,7 @@ Use this skill when: 払い出した子セッションが溜まり、終わっ�
 **エージェントがやるのは `list_sessions` を呼ぶことだけ。** 束ね・判定はスクリプトが行う。`list_sessions` は MCP ツールでしか呼べないので、そこだけが手作業として残る。
 
 ```
-mcp__claude-code-remote__list_sessions(mine=true, limit=100)   # 結果はファイルに保存されるとは限らない（画面に返る場合は runbook の `pull` で取り出す）
+mcp__claude-code-remote__list_sessions(mine=true, limit=100)   # 呼ぶ行は `scripts/ci/session_closeout.sh --plugin-root <根> list-call --for closeout` が出す（件数の正本）。 結果はファイルに保存されるとは限らない（画面に返る場合は runbook の `pull` で取り出す）
 ```
 
 ```bash
@@ -180,7 +180,7 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh --plugin-root <根>` |
+| 対象を引く・判定する | `list-call --for closeout` が出す `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh --plugin-root <根>` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |
