@@ -60,7 +60,7 @@ def _confirmed(candidate: Session | None, target: Target, self_id: str, issues: 
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh counterpart", description=__doc__)
-    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` / `--child` で決まるときは要らない。手で抜いた JSON を渡すときに読む項目は、各行の `id`（必須）・`session_status`・`tags`・`created_at`（`--since` のときだけ）と、外側の `has_more`・`last_id`。`status_bucket` は読まない")
+    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。`--parent` / `--child` / `--children` で決まるときは要らない。手で抜いた JSON を渡すときに読む項目は、各行の `id`（必須）・`session_status`・`tags`・`created_at`（`--since` のときだけ）と、外側の `has_more`・`last_id`。`status_bucket` は読まない")
     ap.add_argument("--want", required=True, choices=["reviewer", "fixer"], help="探す側（自分の反対側）")
     which = ap.add_mutually_exclusive_group(required=True)
     which.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
@@ -126,7 +126,7 @@ def run(argv: list[str]) -> int:
                 print(f"found {confirmed[0]}")
                 return 0
     if not args.pages:
-        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent / --child で決まらなかった）', file=sys.stderr)
+        print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent / --child / --children で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
     try:
         pages, _ = read_listing(args.pages, args.session, confirm_all=True, since=since)
