@@ -10,9 +10,10 @@ import json
 import os
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -506,3 +507,59 @@ class TestPostMergeCommands:
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.rstrip().endswith(f"PR #{PR} をマージしました。")
         assert "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません" in proc.stderr
+
+
+class TestApiEndpointGuard:
+    """READY_MERGE_GH_API は https://api.github.com と loopback にしか向けられない（トークンを送るため）。"""
+
+    def test_host_outside_the_allowlist_is_refused_without_calling_the_api(self, repo: Path) -> None:
+        seen: list[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append(self.path)
+                self.send_response(404)
+                self.end_headers()
+
+            do_POST = do_PUT = do_GET
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        # 127.0.0.2 は loopback 帯だが、許すのは 127.0.0.1 と localhost だけ。
+        server = HTTPServer(("127.0.0.2", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            proc = run_script(repo, f"http://127.0.0.2:{server.server_port}", str(PR))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        assert proc.returncode == 1
+        assert seen == []
+        assert "READY_MERGE_GH_API" in proc.stderr
+
+
+class TestApiTimeout:
+    def test_hanging_api_is_cut_and_reported_as_an_api_failure(self, repo: Path) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                time.sleep(8)
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            started = time.monotonic()
+            proc = run_script(repo, f"http://127.0.0.1:{server.server_port}", str(PR),
+                              extra_env={"READY_MERGE_CURL_MAX_TIME": "1"})
+            elapsed = time.monotonic() - started
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        assert proc.returncode == 1
+        assert elapsed < 6

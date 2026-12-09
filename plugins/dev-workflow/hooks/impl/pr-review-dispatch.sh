@@ -101,6 +101,8 @@ if [ "$tool" = "Bash" ]; then
   # heredoc 本文の "head" を読むのは、その行が `--input -` のときだけ（本文は gh api の行以降に限る）。
   if [[ "$created_line" =~ (-f|-F|--field|--raw-field)[[:space:]=]+[\"\']?head=[\"\']?([^[:space:]\"\']+) ]]; then
     head="${BASH_REMATCH[2]}"
+    # 変数展開・コマンド置換（$BR・`…`）は値ではなく名前なので、コマンドからは読めない扱いにして応答へ落とす。
+    case "$head" in *'$'* | *'`'*) head="" ;; esac
   elif [[ "$created_line" =~ --input[[:space:]=]+[\"\']?([^[:space:]\"\']+) ]] && [ "${BASH_REMATCH[1]}" != "-" ]; then
     file="${BASH_REMATCH[1]}"
     dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
