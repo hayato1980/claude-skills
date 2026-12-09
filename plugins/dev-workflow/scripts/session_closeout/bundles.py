@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from . import results
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from . import results
 
 ARCHIVED = "SESSION_STATUS_ARCHIVED"
 _ISSUE_TAG = re.compile(r"^issue-(\d+)$")
@@ -238,7 +239,7 @@ def detail_session(text: str) -> Session:
     detail = results.read_session(text)
     body = detail.body
     ref = _source_ref(detail.context)
-    return Session(id=body["id"], status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
+    return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
 

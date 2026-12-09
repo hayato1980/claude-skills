@@ -112,3 +112,25 @@ def test_read_dispatches_by_tool() -> None:
         results.read("list_sessions", _ccr({"note": "x"}), {})
     with pytest.raises(ValueError, match="未対応"):
         results.read("archive_session", "{}", {})
+
+
+def test_read_events_refuses_bare_json() -> None:
+    with pytest.raises(ValueError, match="ccr.data が無い"):
+        results.read_events(json.dumps({"data": []}))
+
+
+def test_read_tools_strip_ccr_one_level_only() -> None:
+    wrapped = json.dumps({"content": [{"type": "text", "text": _ccr({"data": []})}]})
+    with pytest.raises(ValueError, match="data キーが無い"):
+        results.read_sessions(wrapped)
+
+
+STRAY_LINE = 'note\n{"data": []}'
+
+
+def test_a_stray_json_line_is_read_only_for_get_session() -> None:
+    detail = 'wrapper\n{"id": "s1", "session_context": {}}\nend'
+    assert results.read_session(detail).id == "s1"
+    for read in (results.read_sessions, results.read_events, results.read_triggers):
+        with pytest.raises(ValueError, match="の結果として読めない"):
+            read(STRAY_LINE)

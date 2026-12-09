@@ -1,7 +1,7 @@
 """MCP の結果を読む規則を 1 か所に置く（封筒の検出・`ccr` の剥がし・素の JSON・ツールごとの必須キー）。
 
 結果のテキストは次のどれかの形で来る: `<other-session …>` の封筒に包まれた `{"ccr":…}` の 1 行、保存ファイル（ラッパー行つき）、
-素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手はここの `read_*` だけを使う。
+素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手は `read_*`（と、記録から結果を書き出す `pull` が使う `ccr_line`）だけを使う。`payload` は `PR_HEAD_JQ` の形を含む広い読み取りで、C3 が使う。
 """
 
 from __future__ import annotations
@@ -35,28 +35,58 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
-def _json_line(text: str, *, prefix: str) -> Any | None:
+def ccr_line(text: str) -> str | None:
+    """`{"ccr"` で始まる最初の行（字下げは外す）。JSON として読めなければ ValueError。無ければ None。"""
     for line in text.splitlines():
-        if line.lstrip().startswith(prefix):
-            try:
-                return json.loads(line)
-            except json.JSONDecodeError:
-                if prefix == '{"ccr"':
-                    raise
+        if line.lstrip().startswith('{"ccr"'):
+            json.loads(line)
+            return line.strip()
     return None
 
 
-def payload(text: str) -> dict[str, Any]:
-    """結果のテキストから本体の dict を取り出す（封筒・`ccr` を剥がす）。読めなければ ValueError。"""
-    found = _json_line(text, prefix='{"ccr"')
+def _first_json_line(text: str) -> Any | None:
+    for line in text.splitlines():
+        if line.lstrip().startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _found(text: str, tool: str, *, any_json_line: bool = False) -> Any:
+    """`{"ccr":…}` の行、無ければ全文の JSON（`any_json_line` なら、全文より先に `{` で始まる最初の読める行。get_session だけ）。"""
+    unreadable = f"{tool} の結果として読めない" if tool else "結果として読めない"
+    try:
+        line = ccr_line(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{unreadable}: ccr の行が JSON として読めない ({e})") from e
+    if line is not None:
+        return json.loads(line)
+    found = _first_json_line(text) if any_json_line else None
     if found is None:
         try:
             found = json.loads(text)
-        except json.JSONDecodeError:
-            found = _json_line(text, prefix="{")
-    if found is None:
-        raise ValueError("結果として読めない: JSON 行が見つからない")
-    body = _unwrap(found)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{unreadable}: JSON 行が見つからない ({e})") from e
+    return found
+
+
+def _body(text: str, tool: str, *, any_json_line: bool = False) -> dict[str, Any]:
+    """`ccr` を 1 段だけ剥がした本体。"""
+    found = _found(text, tool, any_json_line=any_json_line)
+    body = found.get("ccr", found) if isinstance(found, dict) else None
+    if not isinstance(body, dict):
+        raise ValueError(f"{tool} の結果として読めない: オブジェクトではない")
+    return body
+
+
+def payload(text: str) -> dict[str, Any]:
+    """どの形の結果（content ブロック・JSON 文字列・`stdout` も含む。`PR_HEAD_JQ` が扱う形）からでも本体の dict を取り出す。読めなければ ValueError。
+
+    ツールごとの `read_*` は、この広い規則を使わず、旧版どおり `ccr` を 1 段だけ剥がす。
+    """
+    body = _unwrap(_found(text, "", any_json_line=True))
     if not isinstance(body, dict):
         raise ValueError(f"結果として読めない: オブジェクトではない ({type(body).__name__})")
     return body
@@ -88,16 +118,9 @@ class TriggersPage:
     next_cursor: str | None
 
 
-def _payload_of(tool: str, text: str) -> dict[str, Any]:
-    try:
-        return payload(text)
-    except ValueError as e:
-        raise ValueError(f"{tool} の結果として読めない: {str(e).removeprefix('結果として読めない: ')}") from e
-
-
 def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
     """`list_sessions` の結果。`data` の無い結果は、子の無いセッションからの `children=true` のときだけ空として読む（#127 / #141）。"""
-    body = _payload_of("list_sessions", text)
+    body = _body(text, "list_sessions")
     if "data" not in body and not children:
         raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
     return SessionsPage(rows=body.get("data", []), has_more=bool(body.get("has_more")), last_id=body.get("last_id"))
@@ -105,23 +128,24 @@ def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
 
 def read_session(text: str) -> SessionDetail:
     """`get_session` の結果。"""
-    body = _payload_of("get_session", text)
+    body = _body(text, "get_session", any_json_line=True)
     if "id" not in body or "session_context" not in body:
         raise ValueError(f"get_session の結果として読めない: id / session_context が無い (keys={sorted(body)})")
     return SessionDetail(id=body["id"], context=body["session_context"], body=body)
 
 
 def read_events(text: str) -> EventsPage:
-    """`list_events` の結果。"""
-    body = _payload_of("list_events", text)
-    if "data" not in body:
+    """`list_events` の結果（`ccr` の封筒が必須。素の JSON は読まない）。"""
+    found = _found(text, "list_events")
+    body = found.get("ccr") if isinstance(found, dict) else None
+    if not isinstance(body, dict) or "data" not in body:
         raise ValueError("list_events の結果として読めない: ccr.data が無い")
     return EventsPage(data=body["data"])
 
 
 def read_triggers(text: str) -> TriggersPage:
     """`list_triggers` の結果（封筒つきでも素の JSON でも）。"""
-    body = _payload_of("list_triggers", text)
+    body = _body(text, "list_triggers")
     if not isinstance(body.get("data"), list):
         raise ValueError("list_triggers の結果として読めない: data の配列が無い")
     return TriggersPage(data=body["data"], has_more=bool(body.get("has_more")), next_cursor=body.get("next_cursor"))

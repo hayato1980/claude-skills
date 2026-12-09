@@ -16,12 +16,14 @@ from . import results, transcript
 
 
 def _written(text: str, tool: str) -> str:
-    """出力ファイルの中身。`{"ccr":…}` の 1 行に正規化する（`list_triggers` だけは包まれない素の JSON のまま）。"""
-    try:
-        body = results.payload(transcript.result_text(text))
-    except ValueError as e:
-        raise ValueError(f'結果の本文に {{"ccr":…}} の行が無い、または読めない: {e}') from e
-    return json.dumps(body if tool == "list_triggers" else {"ccr": body}, ensure_ascii=False)
+    """出力ファイルの中身。`{"ccr":…}` の行をそのまま書く（`list_triggers` だけは包まれない素の JSON も許す）。"""
+    text = transcript.result_text(text)
+    line = results.ccr_line(text)
+    if line is None and tool == "list_triggers":
+        return json.dumps(json.loads(text), ensure_ascii=False)
+    if line is None:
+        raise ValueError('結果の本文に {"ccr":…} の行が無い')
+    return line
 
 
 def _positive(text: str) -> int:

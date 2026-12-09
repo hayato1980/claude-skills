@@ -33,17 +33,17 @@ def run(argv: list[str]) -> int:
               "判定できないので、自分はアーカイブ対象にしない。", file=sys.stderr)
         return 1
     try:
-        bodies = [results.read_triggers(page.read_text(encoding="utf-8")) for page in args.pages]
+        pages = [results.read_triggers(path.read_text(encoding="utf-8")) for path in args.pages]
     except (OSError, ValueError) as e:
         print(f"結果ファイルを読めない: {e}", file=sys.stderr)
         return 1
-    if bodies[-1].has_more or bodies[-1].next_cursor:
-        print(f"続きのページがある。list_triggers を cursor={bodies[-1].next_cursor} で呼び足し、"
+    if pages[-1].has_more or pages[-1].next_cursor:
+        print(f"続きのページがある。list_triggers を cursor={pages[-1].next_cursor} で呼び足し、"
               "保存したファイルを末尾に足して再実行する。", file=sys.stderr)
         return EXIT_INCOMPLETE
     kept: list[str] = []
-    for body in bodies:
-        for trigger in body.data:
+    for page in pages:
+        for trigger in page.data:
             own_roundtrip = re.match(rf"\[往復\] PR #{args.pr}(?!\d)", trigger.get("name", "")) is not None
             if trigger.get("enabled") and trigger.get("persistent_session_id") == args.self_id and not own_roundtrip:
                 kept.append(trigger["name"])
