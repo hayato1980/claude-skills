@@ -24,6 +24,7 @@ EXIT_INCOMPLETE = 2
 EXIT_NEEDS_CONTEXT = 3
 STOP_AFTER_ARCHIVED_SESSIONS = 200  # 末尾からアーカイブ済みの行がこの件数続いたら打ち切る。ページ数ではなく件数で数える（1 ページの件数を変えても判定が変わらない。#98）
 LIST_SESSIONS_LIMIT = 20  # `list_sessions` を呼ぶときの `limit`。散文（runbook 手順 1）と stderr の指示の値の正本はここ（#98）
+CLOSEOUT_LIST_SESSIONS_LIMIT = 100  # `session-closeout` の束ねは全ページを読むので大きく取る（呼び足しを増やさないため。#123）
 
 
 def repo_from_remote_url(url: str) -> str:
@@ -363,17 +364,18 @@ class ListingIncomplete(Exception):
 
 
 def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_all: bool = False,
-                 since: datetime | None = None) -> tuple[list[Page], bool]:
+                 since: datetime | None = None, limit: int = LIST_SESSIONS_LIMIT) -> tuple[list[Page], bool]:
     """結果ファイルを読み、ページの不足を検出し、`get_session` の結果で `session_context` を補う。
 
     `confirm_all` のときは、行に載っている `session_context` を信じず、`get_session` の結果がある行だけ確かめ済みとする。
+    `limit` は不足時に stderr へ出す呼び足しの件数（最初の 1 回と同じ値を呼び出し元が渡す）。
     戻り値は (ページ, 打ち切ったか)。不足は ListingIncomplete、読めない入力は ValueError / OSError。
     """
     pages = load_pages(page_paths)
     after_id = next_after_id(pages)  # 順序の誤りはここで検出する
     truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since)
     if after_id is not None and not truncated:
-        raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}, after_id="{after_id}") の結果を末尾に足す')
+        raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit={limit}, after_id="{after_id}") の結果を末尾に足す')
     if confirm_all:
         pages = [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
     return fill_session_context(pages, load_details(session_paths)), truncated

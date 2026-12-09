@@ -15,7 +15,7 @@
 
 `claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を待たず、subscribe してターンを終える前に行う。
 
-1. **既存のレビューが無いか確かめる。** `list_sessions(mine=true)` を引いてファイルにし（件数・`pull`・呼び足しは runbook 手順 1）、`scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号> --since <このセッションの created_at> <保存ファイル>...` に渡す（`created_at` は `get_session` を `session_id` なしで呼んだ自分の記録の値。レビュー側は修正側より後にしか作られないので、issue の作成時刻より何日も新しく、先頭の 1 ページで打ち切れる → #109。issue の作成時刻に回すのは、修正側が払い出されたセッションでなく自分の記録を引けない場合だけで、その扱いは runbook に置く。ここで `get_session` が失敗したときは下の「人へ渡す」）。呼び方と終了コードの扱いは [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1。判定の規則はスクリプトの 1 か所だけにあり、ここに写さない（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
+1. **既存のレビューが無いか確かめる。** `list_sessions(children=true)` を引いてファイルにし（`--children`。候補ごとの `get_session` を `--session` で足す。決まらず `mine=true` に落とすときの件数は `list-call --for page` が出す行。`pull`・呼び足しは runbook 手順 1）、`scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号> --since <このセッションの created_at> <保存ファイル>...` に渡す（`created_at` は `get_session` を `session_id` なしで呼んだ自分の記録の値。レビュー側は修正側より後にしか作られないので、issue の作成時刻より何日も新しく、先頭の 1 ページで打ち切れる → #109。issue の作成時刻に回すのは、修正側が払い出されたセッションでなく自分の記録を引けない場合だけで、その扱いは runbook に置く。ここで `get_session` が失敗したときは下の「人へ渡す」）。呼び方と終了コードの扱いは [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1。判定の規則はスクリプトの 1 か所だけにあり、ここに写さない（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
    - `found <session_id>` → 既に走っている。払い出さない（2 本走ると相手を引けなくなる）。
    - `none` → 手順 2 へ。
    - `ambiguous …`、中継が無い・失敗・`get_session` の失敗 → 払い出さず人へ渡す。

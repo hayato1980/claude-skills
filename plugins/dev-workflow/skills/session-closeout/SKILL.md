@@ -27,12 +27,12 @@ Use this skill when: 払い出した子セッションが溜まり、終わっ�
 
 ### 1〜2. 対象を引き、束ねて判定する（スクリプト）
 
-**ほかの `list_sessions` 呼び出し（`create-ccw-session`・runbook・`retro-closeout`）は #98 で `limit=20` に変えたが、この束ねは `limit=100` のまま残す。** 前者は直近の相手を 1 人引ければ足りるので小さく取れるが、この束ねは全ページを読んで束ねる。小さく取っても、文脈に溜まる総量は変わらず、呼び出しが増えるだけになる。打ち切りは件数で数えるので、`limit` の大小で判定は変わらない。
+**ほかの `list_sessions` 呼び出し（`create-ccw-session`・runbook・`retro-closeout`）は #98 で `limit=20` に変えたが、この束ねは大きく取る（件数は `list-call --for closeout` が出す）。** 前者は直近の相手を 1 人引ければ足りるので小さく取れるが、この束ねは全ページを読んで束ねる。小さく取っても、文脈に溜まる総量は変わらず、呼び出しが増えるだけになる。打ち切りは件数で数えるので、`limit` の大小で判定は変わらない。
 
 **エージェントがやるのは `list_sessions` を呼ぶことだけ。** 束ね・判定はスクリプトが行う。`list_sessions` は MCP ツールでしか呼べないので、そこだけが手作業として残る。
 
 ```
-mcp__claude-code-remote__list_sessions(mine=true, limit=100)   # 結果はファイルに保存されるとは限らない（画面に返る場合は runbook の `pull` で取り出す）
+scripts/ci/session_closeout.sh --plugin-root <根> list-call --for closeout   # 出た 1 行（`list_sessions(mine=true, limit=…)`）をそのまま MCP で呼ぶ。件数はここが正本。結果はファイルに保存されるとは限らない（画面に返る場合は runbook の `pull` で取り出す）
 ```
 
 ```bash
@@ -180,7 +180,7 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `list_sessions(mine=true, limit=100)` → `scripts/ci/session_closeout.sh --plugin-root <根>` |
+| 対象を引く・判定する | `list-call --for closeout` が出す `list_sessions(...)` の 1 行 → `scripts/ci/session_closeout.sh --plugin-root <根>` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |

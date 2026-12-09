@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, main
-from session_closeout.bundles import STOP_AFTER_ARCHIVED_SESSIONS
+from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 from session_closeout.judge import IssueState, PullRequest
 
 
@@ -260,3 +260,10 @@ class TestPrBundle:
         page = _write(tmp_path, "p", [_row("a", ["pr-36"]), _row("b", ["pr-37"])], has_more=False, last_id="b")
         assert main(["--repo", REPO, str(page), "--pr", "37"], fetch=_merged, fetch_pr=self._pr(merged=True)) == 0
         assert "対象外: a — 引数で指定した issue / PR ではない" in capsys.readouterr().out
+
+
+def test_closeout_follow_up_call_uses_the_closeout_limit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # #123: 最初の 1 回（list-call --for closeout）と呼び足しの件数は揃える。
+    rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
+    assert rc == EXIT_INCOMPLETE
+    assert f"limit={CLOSEOUT_LIST_SESSIONS_LIMIT}," in capsys.readouterr().err
