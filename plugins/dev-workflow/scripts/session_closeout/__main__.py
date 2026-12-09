@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
-from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
+from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
                       bucket_short, group, issue_branch, needs_context_message, read_listing, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         return 1
 
     try:
-        pages, truncated = read_listing(args.pages, args.session)
+        pages, truncated = read_listing(args.pages, args.session, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
         validate_buckets(pages)
     except ListingIncomplete as e:
         print(e, file=sys.stderr)
