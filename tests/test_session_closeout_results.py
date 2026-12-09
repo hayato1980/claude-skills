@@ -134,3 +134,18 @@ def test_a_stray_json_line_is_read_only_for_get_session() -> None:
     for read in (results.read_sessions, results.read_events, results.read_triggers):
         with pytest.raises(ValueError, match="の結果として読めない"):
             read(STRAY_LINE)
+
+
+DETAIL = {"id": "s1", "session_context": {}}
+
+
+def test_get_session_takes_the_first_readable_brace_line_even_before_a_ccr_line() -> None:
+    text = f'{json.dumps({"id": "first", "session_context": {}})}\n{_ccr(DETAIL)}'
+    assert results.read_session(text).id == "first"
+
+
+def test_get_session_skips_a_broken_ccr_line() -> None:
+    text = f'{{"ccr": broken\n{json.dumps(DETAIL)}'
+    assert results.read_session(text).id == "s1"
+    with pytest.raises(ValueError, match="ccr の行が JSON として読めない"):
+        results.read_sessions(f'{{"ccr": broken\n{json.dumps({"data": []})}')

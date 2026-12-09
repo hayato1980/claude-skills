@@ -55,21 +55,26 @@ def _first_json_line(text: str) -> Any | None:
 
 
 def _found(text: str, tool: str, *, any_json_line: bool = False) -> Any:
-    """`{"ccr":…}` の行、無ければ全文の JSON（`any_json_line` なら、全文より先に `{` で始まる最初の読める行。get_session だけ）。"""
+    """`{"ccr":…}` の行、無ければ全文の JSON。
+
+    `any_json_line`（get_session だけ。旧 `_detail_body` の規則）のときは、`ccr` 行を特別扱いせず、`{` で始まる最初の読める行 → 全文の順に読む。
+    """
     unreadable = f"{tool} の結果として読めない" if tool else "結果として読めない"
-    try:
-        line = ccr_line(text)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"{unreadable}: ccr の行が JSON として読めない ({e})") from e
-    if line is not None:
-        return json.loads(line)
-    found = _first_json_line(text) if any_json_line else None
-    if found is None:
+    if any_json_line:
+        found = _first_json_line(text)
+        if found is not None:
+            return found
+    else:
         try:
-            found = json.loads(text)
+            line = ccr_line(text)
         except json.JSONDecodeError as e:
-            raise ValueError(f"{unreadable}: JSON 行が見つからない ({e})") from e
-    return found
+            raise ValueError(f"{unreadable}: ccr の行が JSON として読めない ({e})") from e
+        if line is not None:
+            return json.loads(line)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{unreadable}: JSON 行が見つからない ({e})") from e
 
 
 def _body(text: str, tool: str, *, any_json_line: bool = False) -> dict[str, Any]:
@@ -86,7 +91,13 @@ def payload(text: str) -> dict[str, Any]:
 
     ツールごとの `read_*` は、この広い規則を使わず、旧版どおり `ccr` を 1 段だけ剥がす。
     """
-    body = _unwrap(_found(text, "", any_json_line=True))
+    try:
+        found = _found(text, "")
+    except ValueError:
+        found = _first_json_line(text)
+        if found is None:
+            raise
+    body = _unwrap(found)
     if not isinstance(body, dict):
         raise ValueError(f"結果として読めない: オブジェクトではない ({type(body).__name__})")
     return body
