@@ -62,6 +62,11 @@ class TestParsePage:
         with pytest.raises(ValueError, match="list_sessions の結果として読めない"):
             parse_page("not json")
 
+    def test_result_without_data_is_an_empty_page(self) -> None:
+        # 子の無いセッションから children=true で引くと、data の無い短い結果が返る（#127 の実測）。
+        page = parse_page('{"ccr": {"note": "no child sessions"}}')
+        assert (page.sessions, page.has_more) == ([], False)
+
     def test_revision_missing_is_none(self) -> None:
         assert parse_page(_page_json([_row("s1", tags=[])])).sessions[0].revision is None
 

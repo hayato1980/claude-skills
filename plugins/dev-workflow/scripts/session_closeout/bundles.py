@@ -162,10 +162,9 @@ def parse_page(text: str) -> Page:
         except json.JSONDecodeError as e:
             raise ValueError(f"list_sessions の結果として読めない: JSON 行が見つからない ({e})") from e
     body = payload.get("ccr", payload)
-    if "data" not in body:
-        raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
+    # data の無い結果は空ページ（子の無いセッションからの children=true は data を持たない短い結果を返す。#127）。
     return Page(
-        sessions=[_session(r) for r in body["data"]],
+        sessions=[_session(r) for r in body.get("data", [])],
         has_more=bool(body.get("has_more")),
         last_id=body.get("last_id"),
     )

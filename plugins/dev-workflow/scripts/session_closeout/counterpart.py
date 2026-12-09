@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .bundles import (EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, LIST_SESSIONS_LIMIT, Grouping, ListingIncomplete, Page, Session, detail_session, group,
-                      issue_branch, needs_context_message, parse_timestamp, read_listing)
+                      issue_branch, needs_context_message, parse_page, parse_timestamp, read_listing)
 from .environment import default_repo, default_self_id
 
 
@@ -75,6 +75,9 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--child", help="自分（修正側）が払い出したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
+    ap.add_argument("--children", type=Path, help="list_sessions(children=true) の結果ファイル。`--child` が無いとき、`--want reviewer` の候補を引く。各候補は `--child` と同じ条件で"
+                    "`get_session` の結果（--session）から確かめ、ちょうど 1 件が満たせば、ページを読まずに `found <子>` を返す。"
+                    "空・data 無し・確かめられない・2 件以上のときは通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
@@ -98,13 +101,26 @@ def run(argv: list[str]) -> int:
         if _confirmed(candidate, target, args.self_id, issues, repo, prs, lambda s: not s.reviews(target.branch)):
             print(f"found {args.parent}")
             return 0
-    if args.want == "reviewer" and args.child:
-        candidate = _detail_of(args.child, args.session)
-        # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
-        if candidate and candidate.parent_id == args.self_id and _confirmed(candidate, target, args.self_id, issues, repo, prs,
-                                                                           lambda s: s.reviews(target.branch)):
+    if args.want == "reviewer":
+        def own_reviewer(child_id: str) -> bool:
+            candidate = _detail_of(child_id, args.session)
+            # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
+            return bool(candidate and candidate.parent_id == args.self_id
+                        and _confirmed(candidate, target, args.self_id, issues, repo, prs, lambda s: s.reviews(target.branch)))
+
+        if args.child and own_reviewer(args.child):
             print(f"found {args.child}")
             return 0
+        if not args.child and args.children:
+            try:
+                listed = [s.id for s in parse_page(args.children.read_text(encoding="utf-8")).sessions]
+            except (OSError, ValueError) as e:
+                print(f"--children を読めない（ページを読んで判定する）: {e}", file=sys.stderr)
+                listed = []
+            confirmed = [i for i in listed if own_reviewer(i)]
+            if len(confirmed) == 1:
+                print(f"found {confirmed[0]}")
+                return 0
     if not args.pages:
         print(f'list_sessions(mine=true, limit={LIST_SESSIONS_LIMIT}) の結果が要る（--parent / --child で決まらなかった）', file=sys.stderr)
         return EXIT_INCOMPLETE
