@@ -133,7 +133,7 @@ msg="あなたは claude/issue-${issue} の draft PR を作成した実装セッ
 msg+="オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の ${root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー払い出し」を"
 msg+="今すぐ実行せよ（対象 issue: #${issue}、ブランチ claude/issue-${issue}）。"
 msg+="list_sessions(mine=true)（件数と呼び足しは review-dialogue の runbook「ラウンドの閉じ方」手順 1）の保存ファイルを scripts/ci/session_closeout.sh --plugin-root ${root} counterpart --want reviewer --issue ${issue} --since <このセッションの created_at>（get_session を session_id なしで呼んだ自分の記録の値）に渡す"
-msg+="（終了コード 2 = 次のページを足す、3 = get_session の結果を --session で足す。呼び方は review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
+msg+="（終了コードの扱いも review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
 msg+="found なら既に走っているので払い出さない。none なら create_session を 1 回呼ぶ。"
 msg+="ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら払い出さずに人へ渡す。判定を自分で書き直さない。"
 msg+="払い出したあと、最初のスレッド返信・push・ポークより前に、review-dialogue の runbook の「修正側の手順」と「ラウンドの閉じ方」を読む。"
