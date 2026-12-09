@@ -42,8 +42,18 @@ def test_generated_file_is_executable_and_marked(rel: str) -> None:
     assert path.read_text().splitlines()[1] == GENERATED_MARK
 
 
-# ---- ci 2 本（templates/ → 各リポの scripts/ci/）。本体は版名・引数・REPO_ROOT の環境変数・cwd を出すだけの偽物 ----
+# ---- 表の 6 本（hook 4 + ci 2）。本体は版名・stdin・引数を出し、stderr に 1 行書き、指定の rc で終わる偽物 ----
 
+STUB = """#!/bin/bash
+echo "{label} stdin=$(cat) args=$*"
+echo "{label} err" >&2
+exit {code}
+"""
+# ci の追加の契約用: REPO_ROOT の環境変数と cwd も出す。
+ENV_STUB = """#!/bin/bash
+echo "{label} args=$* root=${{{env}}} cwd=$PWD"
+"""
+HOOKS_DIR = REPO_ROOT / "plugins" / "dev-workflow" / "hooks"
 CI_ENV = {"ready_wait_merge": "READY_MERGE_REPO_ROOT", "session_closeout": "SESSION_CLOSEOUT_REPO_ROOT"}
 PLUGIN_KEY = "dev-workflow@hayato"
 
@@ -51,90 +61,6 @@ PLUGIN_KEY = "dev-workflow@hayato"
 def write_installed(cfg: Path, entries: list[dict[str, str]]) -> None:
     (cfg / "plugins").mkdir(parents=True, exist_ok=True)
     (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {PLUGIN_KEY: entries}}))
-
-
-def fake_version(root: Path, script: str, label: str, env_name: str) -> Path:
-    (root / "scripts").mkdir(parents=True)
-    body = root / "scripts" / f"{script}.sh"
-    body.write_text(f'#!/usr/bin/env bash\necho "{label} args=$* root=${env_name} cwd=$PWD"\n')
-    body.chmod(0o755)
-    return root
-
-
-def cache_version(cfg: Path, name: str, version: str) -> Path:
-    return cfg / "plugins" / "cache" / "hayato" / name / version
-
-
-@pytest.fixture
-def consumer(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    (repo / "scripts" / "ci").mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    return repo
-
-
-def install_relay(repo: Path, script: str) -> Path:
-    dest = repo / "scripts" / "ci" / f"{script}.sh"
-    shutil.copy(TEMPLATES / f"{script}.sh", dest)
-    return dest
-
-
-def run_ci(relay: Path, cfg: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(cfg)}
-    return subprocess.run([str(relay), *args], capture_output=True, text=True, check=False, env=env, cwd=cwd or relay.parents[2])
-
-
-@pytest.mark.parametrize("script", CI_NAMES)
-def test_ci_plugin_root_runs_that_version_instead_of_the_recorded_one(tmp_path: Path, consumer: Path, script: str) -> None:
-    cfg = tmp_path / "cfg"
-    old = fake_version(cache_version(cfg, "dev-workflow", "old"), script, "old", CI_ENV[script])
-    new = fake_version(cache_version(cfg, "dev-workflow", "new"), script, "new", CI_ENV[script])
-    write_installed(cfg, [{"scope": "user", "installPath": str(old)}])
-    proc = run_ci(install_relay(consumer, script), cfg, "--plugin-root", str(new), "7")
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.startswith("new args=7 ")
-
-
-@pytest.mark.parametrize("script", CI_NAMES)
-@pytest.mark.parametrize("where", ["outside-cache", "other-plugin", "nested", "too-deep", "missing-value"])
-def test_ci_plugin_root_that_is_not_a_cached_dev_workflow_version_stops(tmp_path: Path, consumer: Path, script: str, where: str) -> None:
-    cfg = tmp_path / "cfg"
-    cache = cfg / "plugins" / "cache" / "hayato"
-    paths = {
-        "outside-cache": tmp_path / "elsewhere" / "dev-workflow",
-        "other-plugin": cache / "other-plugin" / "v1",
-        "nested": cache / "other-plugin" / "v1" / "x" / "dev-workflow" / "y",
-        "too-deep": cache / "dev-workflow" / "v1" / "sub" / "dir",
-        "missing-value": cache / "dev-workflow" / "v1",
-    }
-    root = fake_version(paths[where], script, "ran", CI_ENV[script])
-    args = ["--plugin-root"] if where == "missing-value" else ["--plugin-root", str(root)]
-    proc = run_ci(install_relay(consumer, script), cfg, *args, "7")
-    assert (proc.returncode, proc.stdout) == (1, "")
-    assert "--plugin-root" in proc.stderr
-
-
-@pytest.mark.parametrize("script", CI_NAMES)
-def test_ci_passes_the_calling_repo_in_its_own_env_var_and_keeps_cwd(tmp_path: Path, consumer: Path, script: str) -> None:
-    cfg = tmp_path / "cfg"
-    version = fake_version(cache_version(cfg, "dev-workflow", "v1"), script, "v1", CI_ENV[script])
-    write_installed(cfg, [{"scope": "user", "installPath": str(version)}])
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    proc = run_ci(install_relay(consumer, script), cfg, "x", cwd=elsewhere)
-    assert proc.returncode == 0, proc.stderr
-    assert f"root={consumer.resolve()} " in proc.stdout
-    assert proc.stdout.strip().endswith(f"cwd={elsewhere.resolve()}")
-
-
-# ---- 表の 6 本（hook 4 + ci 2）に共通の契約。本体は版名・stdin・引数を出し、stderr に 1 行書き、指定の rc で終わる偽物 ----
-
-STUB = """#!/bin/bash
-echo "{label} stdin=$(cat) args=$*"
-echo "{label} err" >&2
-exit {code}
-"""
-HOOKS_DIR = REPO_ROOT / "plugins" / "dev-workflow" / "hooks"
 
 
 class Relay:
@@ -151,32 +77,37 @@ class Relay:
             return version / "hooks" / "impl" / f"{self.name}.sh"
         return version / "scripts" / f"{self.name}.sh"
 
-    def make_version(self, version: Path, label: str, *, code: int = 0, with_body: bool = True) -> Path:
+    def make_version(self, version: Path, label: str, *, code: int = 0, with_body: bool = True, stub: str | None = None) -> Path:
         body = self.body(version)
         body.parent.mkdir(parents=True, exist_ok=True)
         if with_body:
-            body.write_text(STUB.format(label=label, code=code))
+            body.write_text((stub or STUB).format(label=label, code=code, env=CI_ENV.get(self.name, "")))
             body.chmod(0o755)
         return version
 
     def install(self, home: Path, label: str) -> tuple[Path, Path]:
-        """自分（中継）を、label の版か、リポの scripts/ci/ に置く。返すのは (呼ぶ中継, プロジェクトのディレクトリ)。"""
+        """中継を置く。返すのは (呼ぶ中継, プロジェクトのディレクトリ)。hook は label の版の hooks/、ci は利用側リポの scripts/ci/。"""
         if self.kind == "hook":
             old = self.make_version(home / "old", label)
             for name in HOOK_NAMES:
                 shutil.copy(HOOKS_DIR / f"{name}.sh", old / "hooks" / f"{name}.sh")
-            return old / "hooks" / f"{self.name}.sh", home / "work"
+            project = home / "work"
+            project.mkdir()
+            return old / "hooks" / f"{self.name}.sh", project
         repo = home / "repo"
         (repo / "scripts" / "ci").mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        return install_relay(repo, self.name), repo
+        dest = repo / "scripts" / "ci" / f"{self.name}.sh"
+        shutil.copy(TEMPLATES / f"{self.name}.sh", dest)
+        return dest, repo
 
-    def call(self, relay: Path, project: Path, cfg: Path, stdin: str, *args: str, path: str | None = None) -> subprocess.CompletedProcess[str]:
+    def call(self, relay: Path, project: Path, cfg: Path, stdin: str, *args: str,
+             path: str | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PROJECT_DIR": str(project)}
         if path is not None:
             env["PATH"] = path
         cmd = ["bash", str(relay)] if self.kind == "hook" else [str(relay)]
-        return subprocess.run([*cmd, *args], input=stdin, capture_output=True, text=True, check=False, env=env, cwd=project if project.is_dir() else None)
+        return subprocess.run([*cmd, *args], input=stdin, capture_output=True, text=True, check=False, env=env, cwd=cwd or project)
 
 
 RELAY_TABLE = [Relay(n, "hook") for n in HOOK_NAMES] + [Relay(n, "ci") for n in CI_NAMES]
@@ -184,6 +115,11 @@ RELAY_TABLE = [Relay(n, "hook") for n in HOOK_NAMES] + [Relay(n, "ci") for n in 
 
 @pytest.fixture(params=RELAY_TABLE, ids=repr)
 def relay(request: pytest.FixtureRequest) -> Relay:
+    return request.param
+
+
+@pytest.fixture(params=[r for r in RELAY_TABLE if r.kind == "ci"], ids=repr)
+def ci_relay(request: pytest.FixtureRequest) -> Relay:
     return request.param
 
 
@@ -195,7 +131,6 @@ def cfg_with(tmp_path: Path, entries: list[dict[str, str]]) -> Path:
 
 def test_runs_the_installed_versions_body(tmp_path: Path, relay: Relay) -> None:
     path, project = relay.install(tmp_path, "OLD")
-    project.mkdir(exist_ok=True)
     new = relay.make_version(tmp_path / "new", "NEW")
     proc = relay.call(path, project, cfg_with(tmp_path, [{"scope": "user", "installPath": str(new)}]), '{"a":1}', "7")
     assert proc.returncode == 0, proc.stderr
@@ -204,7 +139,6 @@ def test_runs_the_installed_versions_body(tmp_path: Path, relay: Relay) -> None:
 
 def test_prefers_the_project_scope_install_for_this_project(tmp_path: Path, relay: Relay) -> None:
     path, project = relay.install(tmp_path, "OLD")
-    project.mkdir(exist_ok=True)
     user = relay.make_version(tmp_path / "user", "USER")
     proj = relay.make_version(tmp_path / "proj", "PROJ")
     cfg = cfg_with(tmp_path, [
@@ -216,7 +150,6 @@ def test_prefers_the_project_scope_install_for_this_project(tmp_path: Path, rela
 
 def test_exit_code_and_stderr_pass_through(tmp_path: Path, relay: Relay) -> None:
     path, project = relay.install(tmp_path, "OLD")
-    project.mkdir(exist_ok=True)
     new = relay.make_version(tmp_path / "new", "NEW", code=2)
     proc = relay.call(path, project, cfg_with(tmp_path, [{"scope": "user", "installPath": str(new)}]), "{}")
     assert proc.returncode == 2
@@ -225,7 +158,6 @@ def test_exit_code_and_stderr_pass_through(tmp_path: Path, relay: Relay) -> None
 
 def _broken(tmp_path: Path, relay: Relay, case: str) -> tuple[Path, Path, Path]:
     path, project = relay.install(tmp_path, "OLD")
-    project.mkdir(exist_ok=True)
     cfg = tmp_path / "cfg"
     new = tmp_path / "new"
     if case == "garbage-json":
@@ -262,7 +194,6 @@ def test_when_the_installed_version_cannot_be_called(tmp_path: Path, relay: Rela
 
 def test_when_jq_is_missing(tmp_path: Path, relay: Relay) -> None:
     path, project = relay.install(tmp_path, "OLD")
-    project.mkdir(exist_ok=True)
     new = relay.make_version(tmp_path / "new", "NEW")
     cfg = cfg_with(tmp_path, [{"scope": "user", "installPath": str(new)}])
     bindir = tmp_path / "bin"
@@ -277,3 +208,49 @@ def test_when_jq_is_missing(tmp_path: Path, relay: Relay) -> None:
     else:
         assert proc.returncode == 1
         assert "jq" in proc.stderr
+
+
+# ---- ci 2 本の追加の契約 ----
+
+def cache_version(cfg: Path, name: str, version: str) -> Path:
+    return cfg / "plugins" / "cache" / "hayato" / name / version
+
+
+def test_ci_plugin_root_runs_that_version_instead_of_the_recorded_one(tmp_path: Path, ci_relay: Relay) -> None:
+    path, project = ci_relay.install(tmp_path, "-")
+    cfg = tmp_path / "cfg"
+    old = ci_relay.make_version(cache_version(cfg, "dev-workflow", "old"), "old")
+    new = ci_relay.make_version(cache_version(cfg, "dev-workflow", "new"), "new")
+    write_installed(cfg, [{"scope": "user", "installPath": str(old)}])
+    proc = ci_relay.call(path, project, cfg, "", "--plugin-root", str(new), "7")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("new stdin= args=7")
+
+
+@pytest.mark.parametrize("where", ["outside-cache", "other-plugin", "nested", "too-deep", "missing-value"])
+def test_ci_plugin_root_that_is_not_a_cached_dev_workflow_version_stops(tmp_path: Path, ci_relay: Relay, where: str) -> None:
+    path, project = ci_relay.install(tmp_path, "-")
+    cfg = tmp_path / "cfg"
+    cache = cfg / "plugins" / "cache" / "hayato"
+    roots = {
+        "outside-cache": tmp_path / "elsewhere" / "dev-workflow",
+        "other-plugin": cache / "other-plugin" / "v1",
+        "nested": cache / "other-plugin" / "v1" / "x" / "dev-workflow" / "y",
+        "too-deep": cache / "dev-workflow" / "v1" / "sub" / "dir",
+        "missing-value": cache / "dev-workflow" / "v1",
+    }
+    root = ci_relay.make_version(roots[where], "ran")
+    args = ["--plugin-root"] if where == "missing-value" else ["--plugin-root", str(root)]
+    proc = ci_relay.call(path, project, cfg, "", *args, "7")
+    assert (proc.returncode, proc.stdout) == (1, "")
+    assert "--plugin-root" in proc.stderr
+
+
+def test_ci_passes_the_calling_repo_in_its_own_env_var_and_keeps_cwd(tmp_path: Path, ci_relay: Relay) -> None:
+    path, project = ci_relay.install(tmp_path, "-")
+    version = ci_relay.make_version(tmp_path / "v1", "v1", stub=ENV_STUB)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    proc = ci_relay.call(path, project, cfg_with(tmp_path, [{"scope": "user", "installPath": str(version)}]), "", "x", cwd=elsewhere)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == f"v1 args=x root={project.resolve()} cwd={elsewhere.resolve()}"

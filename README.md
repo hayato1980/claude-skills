@@ -88,19 +88,20 @@
 ### 各リポに置く中継スクリプト
 
 `scripts/ci/ready_wait_merge.sh` を、プラグインの [`templates/ready_wait_merge.sh`](./plugins/dev-workflow/templates/ready_wait_merge.sh) のままコピーして置く（実行権限つき）。
-プラグイン本体の場所を `~/.claude/plugins/installed_plugins.json` から探して呼ぶだけで、ロジックは持たない。
+プラグイン本体の場所を、先頭に `--plugin-root <dir>` があればその版、無ければ `~/.claude/plugins/installed_plugins.json` から探して呼ぶだけで、ロジックは持たない（`--plugin-root` を受けるのは `session_closeout` の中継と同じ。古い写しは `--plugin-root` を「未知のオプション」として rc 1 で落とすので、テンプレートが変わったら写しを取り込み直す）。
 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残している。
 `session-closeout` も同じ形で、[`templates/session_closeout.sh`](./plugins/dev-workflow/templates/session_closeout.sh) を `scripts/ci/session_closeout.sh` に置き、許可ルール `Bash(scripts/ci/session_closeout.sh*)` を足す。対象リポは `git remote origin` から読む（設定ファイルは要らない）。
 
-中継は、先頭に `--plugin-root <dir>` があればその版の `scripts/session_closeout.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは読み込まれた自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない（SessionStart の更新でキャッシュには新しい版が並ぶが、`installed_plugins.json` の記録が追いつかない間は、記録を引く従来の経路だと古い版が動いて `pull` / `gate` が無いと言って落ちる）。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める（任意の場所のスクリプトは実行しない）。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
+中継（`ready_wait_merge` / `session_closeout` とも）は、先頭に `--plugin-root <dir>` があればその版の `scripts/<名前>.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは読み込まれた自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない（SessionStart の更新でキャッシュには新しい版が並ぶが、`installed_plugins.json` の記録が追いつかない間は、記録を引く従来の経路だと古い版が動いて `pull` / `gate` が無いと言って落ちる）。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める（任意の場所のスクリプトは実行しない）。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
 
 このリポ（claude-skills）では、`templates/*.sh`・`scripts/ci/*.sh` と hook の中継（`hooks/*.sh`）は手で直さない。`scripts/relays/` の入力から `python scripts/relays/gen.py` で生成し、`gen.py --check` を CI で回している。直すのは入力の側。
 
 写しの取り込み方（各リポで 1 回。テンプレートが変わったらやり直す）:
 
 ```bash
+cp "<プラグインの根>/templates/ready_wait_merge.sh" scripts/ci/ready_wait_merge.sh
 cp "<プラグインの根>/templates/session_closeout.sh" scripts/ci/session_closeout.sh
-chmod +x scripts/ci/session_closeout.sh
+chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 ```
 
 `<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。写しが古いかは、`scripts/ci/session_closeout.sh --plugin-root <根> gate --help` を流せば分かる。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_relays.py` が確かめる。
