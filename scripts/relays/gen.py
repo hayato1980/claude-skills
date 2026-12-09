@@ -4,7 +4,7 @@
   gen.py [--root DIR]          生成して書き出す（既定: このリポの根）
   gen.py --check [--root DIR]  書き出さず、差分があれば rc 1
 
-置き換えは `@@NAME@@` の str.replace。断片はビルド時にインライン展開し、出力は自己完結（実行時の source は 0）。
+置き換えは `@@NAME@@` の str.replace。骨組みの `#@@#` で始まる行は生成器向けの注釈で、出力に出さない。断片はビルド時にインライン展開し、出力は自己完結（実行時の source は 0）。
 """
 from __future__ import annotations
 
@@ -37,15 +37,30 @@ def indent(text: str, prefix: str) -> str:
     return "".join(prefix + line if line.strip() else line for line in text.splitlines(keepends=True))
 
 
+def skeleton(name: str) -> str:
+    """骨組みを読み、生成器だけが読む注釈（`#@@#` で始まる行）を落とす。"""
+    lines = (HERE / name).read_text().splitlines(keepends=True)
+    return "".join(line for line in lines if not line.startswith("#@@#"))
+
+
 def render(relay: Relay) -> str:
     frag = fragments()
+    shared = {
+        "@@PLUGIN_KEY@@": frag["plugin-key"].strip(),
+        "@@INSTALLED_JSON_PATH@@": frag["installed-json-path"].strip(),
+    }
     if relay["kind"] == "hook":
         filt = indent(frag["jq-filter"].replace("@@PROJ_VAR@@", "proj"), "  ")
-        return (HERE / "hook.bash.in").read_text().replace("@@JQ_FILTER@@", filt)
+        text = skeleton("hook.bash.in").replace("@@JQ_FILTER@@", filt)
+        for key, value in shared.items():
+            text = text.replace(key, value)
+        return text
     opt = ""
     if relay["plugin_root_option"]:
         opt = frag["plugin-root-opt"]
-    text = (HERE / "ci.bash.in").read_text()
+    text = skeleton("ci.bash.in")
+    for key, value in shared.items():
+        text = text.replace(key, value)
     text = text.replace("@@PLUGIN_ROOT_OPT@@", opt)
     text = text.replace("@@JQ_FILTER@@", frag["jq-filter"].replace("@@PROJ_VAR@@", "root"))
     text = text.replace("@@HEADER@@", relay["header"])

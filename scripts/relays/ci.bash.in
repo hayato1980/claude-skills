@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
+#@@# 生成物の冒頭には出ない（gen.py が `#@@#` で始まる行を落とす）。
+#@@# このファイルは scripts/relays/gen.py の入力。生成物（hooks/*.sh・templates/*.sh・scripts/ci/*.sh）は直接直さず、
+#@@# ここ（と resolve.bash・relays.py）を直して `python scripts/relays/gen.py` で書き出す。
 @@HEADER@@set -euo pipefail
 
-readonly PLUGIN_KEY="dev-workflow@hayato"
+readonly PLUGIN_KEY="@@PLUGIN_KEY@@"
 REPO_ROOT="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly REPO_ROOT
-readonly INSTALLED_JSON="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/installed_plugins.json"
+readonly INSTALLED_JSON="@@INSTALLED_JSON_PATH@@"
 
 @@PLUGIN_ROOT_OPT@@if ! command -v jq >/dev/null 2>&1; then
   echo "jq が見つかりません。プラグインの場所を解決できないため中断します。" >&2

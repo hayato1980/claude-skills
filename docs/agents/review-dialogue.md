@@ -27,6 +27,7 @@
 ```bash
 shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh
 ruff check .
+python scripts/relays/gen.py --check
 python -m pytest tests -q
 python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
 python scripts/ci/check_link_anchors.py --root .

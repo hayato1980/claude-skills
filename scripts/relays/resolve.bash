@@ -1,3 +1,7 @@
+#@@ plugin-key
+dev-workflow@hayato
+#@@ installed-json-path
+${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/installed_plugins.json
 #@@ jq-filter
   (.plugins[$key] // [])
   | ( map(select(.projectPath == $@@PROJ_VAR@@)) + map(select(.scope == "user")) + . )
