@@ -32,6 +32,8 @@ jobs:
         run: shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh
       - name: ruff
         run: ruff check .
+      - name: Relay scripts match their generator
+        run: python scripts/relays/gen.py --check
       - name: pytest
         run: python -m pytest tests -q
       - name: No private names (public repository)

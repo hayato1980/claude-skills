@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#@@# 生成物の冒頭には出ない（gen.py が `#@@#` で始まる行を落とす）。
+#@@# このファイルは scripts/relays/gen.py の入力。生成物（hooks/*.sh・templates/*.sh・scripts/ci/*.sh）は直接直さず、
+#@@# ここ（と resolve.bash・relays.py）を直して `python scripts/relays/gen.py` で書き出す。
+@@HEADER@@set -euo pipefail
+
+readonly PLUGIN_KEY="@@PLUGIN_KEY@@"
+REPO_ROOT="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly REPO_ROOT
+readonly INSTALLED_JSON="@@INSTALLED_JSON_PATH@@"
+
+@@PLUGIN_ROOT_OPT@@if ! command -v jq >/dev/null 2>&1; then
+  echo "jq が見つかりません。プラグインの場所を解決できないため中断します。" >&2
+  exit 1
+fi
+if [ ! -f "$INSTALLED_JSON" ]; then
+  echo "${INSTALLED_JSON} がありません。プラグイン ${PLUGIN_KEY} が入っていません。" >&2
+  echo "導入: claude plugin marketplace add hayato1980/claude-skills && claude plugin install ${PLUGIN_KEY}" >&2
+  exit 1
+fi
+
+# このリポ向けの導入（project スコープ）を優先し、無ければ user スコープ、それも無ければ先頭。
+plugin_root="$(jq -r --arg key "$PLUGIN_KEY" --arg root "$REPO_ROOT" '
+@@JQ_FILTER@@' "$INSTALLED_JSON")"
+
+if [ -z "$plugin_root" ] || [ ! -x "${plugin_root}/scripts/@@SCRIPT@@" ]; then
+  echo "プラグイン ${PLUGIN_KEY} の @@SCRIPT@@ が見つかりません（installPath: '${plugin_root}'）。" >&2
+  echo "導入・更新: claude plugin marketplace update hayato && claude plugin install ${PLUGIN_KEY}" >&2
+  exit 1
+fi
+
+@@REPO_ROOT_ENV@@="$REPO_ROOT" exec "${plugin_root}/scripts/@@SCRIPT@@" "$@"
