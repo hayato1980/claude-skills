@@ -1,7 +1,7 @@
 """呼び足しのループ: 判定（`solve`）が足りない結果を `Need` で頼み、`drive` が `call` 行にして終了コード 2 で返す。
 
 結果の出どころは `Results` の adapter が持つ: 既定は記録（jsonl）の起点より後（`TranscriptResults`）、予備は保存ファイル（`FileResults`）。
-`solve` は純粋関数で、状態を持たない。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0017）。
+`solve` は純粋関数で、状態を持たない。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0018）。
 stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ 判定（`found` `none` `ambiguous`）。
 終了コード: 0 = 判定 / 1 = 人へ渡す / 2 = 呼び足しが要る。
 """

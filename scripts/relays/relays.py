@@ -33,8 +33,10 @@ READY_WAIT_MERGE_HEADER = """\
 # そのまま置く。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要が
 # あるため、中継を残している（先頭に bash を付けると auto mode で許可ルールが無効になる）。
 #
-# プラグイン本体の場所は ~/.claude/plugins/installed_plugins.json から探す。
-# 使い方: scripts/ci/ready_wait_merge.sh [PR番号]
+# プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
+# 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
+# ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
+# 使い方: scripts/ci/ready_wait_merge.sh [--plugin-root <dir>] [--no-merge] [--skip-local-gate "<理由>"] [PR番号]
 """
 
 SESSION_CLOSEOUT_HEADER = """\
@@ -58,7 +60,7 @@ RELAYS: list[Relay] = [
         "outputs": ["plugins/dev-workflow/templates/ready_wait_merge.sh", "scripts/ci/ready_wait_merge.sh"],
         "script": "ready_wait_merge.sh",
         "repo_root_env": "READY_MERGE_REPO_ROOT",
-        "plugin_root_option": False,
+        "plugin_root_option": True,
         "header": READY_WAIT_MERGE_HEADER,
     },
     {

@@ -49,7 +49,7 @@
 
 **判定はスクリプトが持つ。** 候補の絞り込み・自分の除外・向き・曖昧なときの拒否は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart` の 1 か所だけにあり（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）、この文書にも他のスキルにも写さない。`call` 行を呼んで再実行する手順だけが prose に残る。
 
-`counterpart` を実行し、出力の **`call` 行を全部呼び**、最後の **`rerun` 行の引数**を付けて**同じコマンドを再実行**する。判定（終了コード 0）が出るまで繰り返す（→ [判断 0017](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0017-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。結果はスクリプトがセッションの記録（jsonl）の起点より後から読むので、結果を保存・書き写さない。自分の親・払い出した子・`--since` もスクリプトが自分の `get_session` と `list_sessions(children=true)` から引く。
+`counterpart` を実行し、出力の **`call` 行を全部呼び**、最後の **`rerun` 行の引数**を付けて**同じコマンドを再実行**する。判定（終了コード 0）が出るまで繰り返す（→ [判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。結果はスクリプトがセッションの記録（jsonl）の起点より後から読むので、結果を保存・書き写さない。自分の親・払い出した子・`--since` もスクリプトが自分の `get_session` と `list_sessions(children=true)` から引く。
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|fixer> --issue <番号> [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
@@ -282,6 +282,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | `CI red。マージしません。` | ゲート失敗 | 下の「CI が赤だったとき」へ |
 | `タイムアウトしました` | 判定不能 | まず `mergeable_state` を見る。`dirty` なら（待っている間に main が動いて衝突した）コンフリクトとして下の「CI が赤だったとき」へ。そうでなければ **1 回だけ**再実行する。2 回続いたら PR 本体に `[レビュー] CI 判定不能` と書き、`ready-for-human` を付けて人へ渡す |
 | マージ時に `Pull Request is not mergeable`（HTTP `405`） | マージコンフリクト | 下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く） |
+| `--plugin-root` を `未知のオプションです` として終了コード 1 で落ちる | リポの `scripts/ci/ready_wait_merge.sh`（中継）が古い（`--plugin-root` を知らない版） | 自分で直さず、「中継が古い。`plugins/dev-workflow/templates/ready_wait_merge.sh` で置き換えてください」と人へ渡す |
 | マージ時に HTTP `409`（`Head branch was modified`） | 合意した後に head が変わった（修正側の push など） | **PR を取り直し、head SHA を、スクリプトを起動した時点の head（＝全スレッドを resolve して ready 化したときの SHA。起動前に控えておく）と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
 | `手元の HEAD が PR #N の head と一致しません` / `作業ツリーに未コミットの変更があります` / `手元ゲート:` に続くコマンドの失敗（標準エラーに `ready にしません` 等。終了コード 1） | 手元ゲートで止まった（**ready 化していない**。PR は draft のまま） | 原因（ブランチの食い違い・未コミットの変更・落ちたコマンド）を PR 本体に `[レビュー]` で書き、修正側へ返す。ready 化の前なので、draft に戻す操作は要らない |
 | マージ時に `（HTTP 000）`（接続失敗・API 1 回の上限超過） | **マージ済みの可能性がある**（GitHub 側で完了しても応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら上の `PR #N をマージしました。` の行と同じに扱う。未マージなら下の「それ以外」へ |
