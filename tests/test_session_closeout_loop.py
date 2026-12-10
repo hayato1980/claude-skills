@@ -1,0 +1,212 @@
+"""`session_closeout counterpart`（記録モード）: 記録（jsonl）から結果を読み、足りなければ `call` 行で呼び足しを頼む。
+
+終了コード 2 = 呼び足しが要る / 0 = 判定 / 1 = 人へ渡す。stdout の行頭の語は `call` / `rerun` / `found` / `none` / `ambiguous`。
+"""
+
+from __future__ import annotations
+
+import sys
+
+from conftest import SCRIPTS, _bash, _call, _envelope, _result, _transcript
+
+sys.path.insert(0, str(SCRIPTS))
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from session_closeout.__main__ import main
+from session_closeout.bundles import LIST_SESSIONS_LIMIT
+
+REPO = "acme/widgets"
+REPO_URL = "https://github.com/acme/widgets"
+ISSUE_BRANCH = "claude/issue-49"
+START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
+
+
+@pytest.fixture(autouse=True)
+def _own_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_me")
+
+
+def _counterpart(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
+    rc = main(["counterpart", "--repo", REPO, *argv])
+    cap = capsys.readouterr()
+    return rc, cap.out.splitlines(), cap.err
+
+
+def _self_detail(created_at: str = "2026-12-06T05:40:36Z", parent: str | None = None) -> str:
+    body: dict[str, Any] = {"id": "session_me", "created_at": created_at, "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}}
+    if parent:
+        body["parent_session_id"] = parent
+    return _envelope(body)
+
+
+def test_first_run_asks_for_get_session_and_names_the_cursor_to_rerun_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _transcript(tmp_path, monkeypatch, [START, _call("list_events", "t0"), _result("t0", "ok")])
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
+    assert rc == 2
+    assert out == ["call get_session {}", "rerun --cursor r-t0"]
+
+
+def _row(sid: str, tags: list[str], *, created_at: str = "2026-12-06T06:00:00Z") -> dict[str, Any]:
+    return {"id": sid, "session_status": "SESSION_STATUS_IDLE", "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED", "tags": tags,
+            "title": sid, "created_at": created_at}
+
+
+def _detail(sid: str, revision: str | None, *, parent: str | None = None, tags: list[str] | None = None) -> str:
+    repo: dict[str, Any] = {"url": REPO_URL}
+    if revision:
+        repo["revision"] = revision
+    body: dict[str, Any] = {"id": sid, "tags": tags or [], "session_context": {"sources": [{"git_repository": repo}]}}
+    if parent:
+        body["parent_session_id"] = parent
+    return _envelope(body)
+
+
+def _listing(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
+    return _envelope({"data": rows, "has_more": has_more, "last_id": rows[-1]["id"] if rows else None})
+
+
+def _exchange(call_id: str, tool: str, args: dict[str, Any], text: str, *, is_error: bool = False) -> list[dict[str, Any]]:
+    return [_call(tool, call_id, args), _result(call_id, text, is_error=is_error)]
+
+
+def test_reviewer_asks_for_the_children_listing_after_its_own_get_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, *_exchange("g", "get_session", {}, _self_detail())]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert rc == 2
+    assert out == [f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"]
+
+
+def test_reviewer_is_settled_by_the_only_child_without_reading_the_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, *_exchange("g", "get_session", {}, _self_detail()),
+              *_exchange("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])])),
+              *_exchange("d", "get_session", {"session_id": "session_rev"}, _detail("session_rev", ISSUE_BRANCH, parent="session_me", tags=["issue-49"]))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (0, ["found session_rev"])
+
+
+def test_fixer_asks_for_its_parent_from_its_own_get_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, *_exchange("g", "get_session", {}, _self_detail(parent="session_fix"))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "fixer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (2, ['call get_session {"session_id":"session_fix"}', "rerun --cursor start"])
+    events += _exchange("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", tags=["issue-49"]))
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "fixer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (0, ["found session_fix"])
+
+
+def _no_children_flow(extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """子の無いセッション: children=true は data の無い短い結果を返す。続けて mine=true の一覧を頼む。"""
+    return [START, *_exchange("g", "get_session", {}, _self_detail()),
+            *_exchange("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, _envelope({"has_more": False})), *extra]
+
+
+def test_counterpart_is_found_by_reading_the_pages_and_confirming_each_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    extra = [*_exchange("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])]))]
+    _transcript(tmp_path, monkeypatch, _no_children_flow(extra))
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (2, ['call get_session {"session_id":"session_rev"}', "rerun --cursor start"])
+    extra += _exchange("d", "get_session", {"session_id": "session_rev"}, _detail("session_rev", ISSUE_BRANCH))
+    _transcript(tmp_path, monkeypatch, _no_children_flow(extra))
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (0, ["found session_rev"])
+
+
+def test_next_page_is_asked_with_after_id_when_more_pages_are_needed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    extra = [*_exchange("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT},
+                        _listing([_row("session_x", ["issue-7"], created_at="2026-12-06T07:00:00Z")], has_more=True))]
+    _transcript(tmp_path, monkeypatch, _no_children_flow(extra))
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert rc == 2
+    assert out[0] == f'call list_sessions {{"mine":true,"limit":{LIST_SESSIONS_LIMIT},"after_id":"session_x"}}'
+
+
+def test_results_before_the_cursor_are_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 前のラウンドで取った自分の get_session の結果が記録に残っていても、起点より前なので使わず、改めて頼む。
+    old = _exchange("old", "get_session", {}, _self_detail())
+    _transcript(tmp_path, monkeypatch, [*old, START])
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
+    assert (rc, out) == (2, ["call get_session {}", "rerun --cursor start"])
+
+
+def test_a_call_with_different_arguments_is_handed_to_a_human_showing_the_actual_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, *_exchange("g", "get_session", {"session_id": "session_other"}, _detail("session_other", "main"))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert '{"session_id": "session_other"}' in err
+
+
+def test_a_failed_call_is_handed_to_a_human_not_read_as_a_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, *_exchange("g", "get_session", {}, "permission denied", is_error=True)]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert "get_session" in err
+
+
+def test_a_cursor_missing_from_the_record_is_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "elsewhere")
+    assert (rc, out) == (1, [])
+    assert "elsewhere" in err
+
+
+def test_asking_for_the_same_call_three_times_without_a_matching_result_is_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rerun = "session_closeout.sh counterpart --want reviewer --issue 49 --cursor start"
+    reruns = [e for i in range(3) for e in (_bash(f"b{i}", rerun), _result(f"b{i}", "call get_session {}\nrerun --cursor start"))]
+    _transcript(tmp_path, monkeypatch, [START, *reruns])
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert "get_session" in err
+    _transcript(tmp_path, monkeypatch, [START, *reruns[:4]])
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert rc == 2
+
+
+def test_a_multi_stage_flow_reaches_a_verdict_even_with_many_reruns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 呼び足しが毎回進んでいる列は、再実行が 3 回を超えても人へ渡さない（頼む中身が変わるので「同じ呼び足し」ではない）。
+    rerun = "session_closeout.sh counterpart --want reviewer --issue 49 --cursor start"
+    stages = [("g", "get_session", {}, _self_detail(), "call get_session {}"),
+              ("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, _envelope({"has_more": False}),
+               f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}'),
+              ("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])]),
+               f'call list_sessions {{"mine":true,"limit":{LIST_SESSIONS_LIMIT}}}'),
+              ("d", "get_session", {"session_id": "session_rev"}, _detail("session_rev", ISSUE_BRANCH),
+               'call get_session {"session_id":"session_rev"}')]
+    events = [START]
+    for i, (cid, tool, args, text, line) in enumerate(stages):
+        events += [_bash(f"b{i}", rerun), _result(f"b{i}", f"{line}\nrerun --cursor start"), *_exchange(cid, tool, args, text)]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (0, ["found session_rev"])

@@ -93,12 +93,12 @@ class TestPrReviewDispatch:
         assert "limit=100" not in ctx
         assert "runbook" in ctx and "手順 1" in ctx
 
-    def test_reminder_passes_own_session_created_at_as_since(self) -> None:
-        # #109: レビュー側は修正側セッションより後にしか作られない。issue の作成時刻だと古い issue で一覧を何ページも遡る。
+    def test_reminder_tells_to_run_the_call_lines_and_rerun_with_the_cursor(self) -> None:
+        # #148: 結果・--since・払い出した子はスクリプトが記録と自分の get_session から読む。呼び手は call 行を呼んで rerun 行で再実行する。
         ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "--since <このセッションの created_at>" in ctx
-        assert "get_session" in ctx
-        assert "issue_read の created_at" not in ctx
+        assert "counterpart --want reviewer --issue 7" in ctx
+        assert "call 行" in ctx and "rerun 行" in ctx
+        assert "--since <このセッションの created_at>" not in ctx
 
     def test_head_is_read_from_tool_response_when_tool_input_has_none(self) -> None:
         resp = {"head": {"ref": "claude/issue-88"}}

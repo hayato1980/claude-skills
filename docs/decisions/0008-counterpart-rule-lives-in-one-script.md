@@ -3,7 +3,7 @@
 ## 決めたこと
 
 - **往復の「相手」を引く規則は `session_closeout counterpart` の 1 か所だけに置く。** 候補の絞り込み（アーカイブ済み・自分・対象タグ無し・別リポ）、向き（`--want reviewer|fixer`）、`get_session` での revision の確認、曖昧なときは 1 本を選ばず拒否、はここが持つ。対象ブランチは既定で `claude/issue-<番号>`、head がそれと違う PR は `--head` で渡す（`--issue` と併用できる）。自分の session id が決まらないときは、自分の除外が黙って無効になるので終了コード 1 で止める。結果は `found <id>` / `none` / `ambiguous <id>,…`。
-- runbook・create-ccw-session・retro-closeout・`pr-review-dispatch` hook は「スクリプトを呼ぶ」だけを書き、規則を写さない。MCP を呼んで保存ファイルを渡す手順だけが prose に残る。
+- runbook・create-ccw-session・retro-closeout・`pr-review-dispatch` hook は「スクリプトを呼ぶ」だけを書き、規則を写さない。`call` 行を呼んで同じコマンドを再実行する手順だけが prose に残る（→ [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)。旧: MCP を呼んで保存ファイルを渡す手順）。
 - **中継（`scripts/ci/session_closeout.sh`）が無い・失敗したときは「相手を引けなかった」と明示して人へ渡す。** 古い prose の手順（`list_sessions` を `jq` で読む）は逃げ道として残さない。残すと規則が 2 か所になり、また割れる。
 - review-dialogue を使うリポも、`scripts/ci/session_closeout.sh` の中継と許可ルール `Bash(scripts/ci/session_closeout.sh*)` が必須になる。
 - `list_events` の保存ファイルを読む 1 行も `events` サブコマンドへ出し、fixture で呼んで確かめる。
