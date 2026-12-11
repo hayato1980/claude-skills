@@ -15,9 +15,20 @@ SCRIPT = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "check_rel
 NAMES = ("ready_wait_merge.sh", "session_closeout.sh")
 
 
-def run(plugin: Path, root: Path, ignore: str = "") -> subprocess.CompletedProcess[str]:
+class Result:
+    def __init__(self, proc: subprocess.CompletedProcess[str]) -> None:
+        self.returncode = proc.returncode
+        self.stdout = proc.stdout
+        self.out = proc.stdout + proc.stderr
+
+    @property
+    def annotations(self) -> list[str]:
+        return [line for line in self.stdout.splitlines() if line.startswith("::warning")]
+
+
+def run(plugin: Path, root: Path, ignore: str = "") -> Result:
     cmd = [sys.executable, str(SCRIPT), "--plugin-root", str(plugin), "--root", str(root), "--ignore-list", ignore]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return Result(subprocess.run(cmd, capture_output=True, text=True, check=False))
 
 
 def setup(tmp_path: Path) -> tuple[Path, Path]:
@@ -43,7 +54,7 @@ def test_matching_executable_copies_pass_silently(tmp_path: Path) -> None:
         copy(plugin, root, name)
     proc = run(plugin, root)
     assert proc.returncode == 0
-    assert "::warning" not in proc.stdout + proc.stderr
+    assert not proc.annotations
 
 
 def test_stale_copy_warns_with_diff_and_fix_command(tmp_path: Path) -> None:
@@ -54,13 +65,26 @@ def test_stale_copy_warns_with_diff_and_fix_command(tmp_path: Path) -> None:
     stale.write_text("#!/bin/bash\necho session_closeout.sh v1\n")
     stale.chmod(0o755)
     proc = run(plugin, root)
-    out = proc.stdout + proc.stderr
     assert proc.returncode == 0
-    assert "::warning" in proc.stdout
-    assert "scripts/ci/session_closeout.sh" in out
-    assert "-echo session_closeout.sh v1" in out and "+echo session_closeout.sh v2" in out
-    assert "cp " in out and "chmod +x scripts/ci/session_closeout.sh" in out
-    assert "ready_wait_merge.sh" not in out  # 一致している方は出さない
+    # GitHub の注釈は 1 行だけ載る。diff と直し方も、改行を %0A にした同じ注釈の中に入れる。
+    assert len(proc.annotations) == 1
+    note = proc.annotations[0]
+    assert "scripts/ci/session_closeout.sh" in note
+    assert "-echo session_closeout.sh v1%0A+echo session_closeout.sh v2" in note
+    assert "ready_wait_merge.sh" not in note  # 一致している方は出さない
+    # 直し方は利用者の手元で打てる形（ランナー上の絶対パスを出さない）。
+    fix = 'cp "<プラグインの根>/templates/session_closeout.sh" scripts/ci/session_closeout.sh'
+    assert f"{fix} && chmod +x scripts/ci/session_closeout.sh" in note
+    assert str(plugin) not in proc.out
+
+
+def test_annotation_escapes_percent(tmp_path: Path) -> None:
+    plugin, root = setup(tmp_path)
+    (plugin / "templates" / "ready_wait_merge.sh").write_bytes(b"echo 100%\n")
+    copy(plugin, root, "ready_wait_merge.sh").write_bytes(b"echo 0\n")
+    proc = run(plugin, root)
+    assert len(proc.annotations) == 1
+    assert "+echo 100%25" in proc.annotations[0]
 
 
 def test_missing_copy_is_not_a_problem(tmp_path: Path) -> None:
@@ -68,7 +92,7 @@ def test_missing_copy_is_not_a_problem(tmp_path: Path) -> None:
     copy(plugin, root, "ready_wait_merge.sh")
     proc = run(plugin, root)
     assert proc.returncode == 0
-    assert "::warning" not in proc.stdout + proc.stderr
+    assert not proc.annotations
 
 
 def test_copy_without_exec_bit_warns(tmp_path: Path) -> None:
@@ -76,9 +100,9 @@ def test_copy_without_exec_bit_warns(tmp_path: Path) -> None:
     copy(plugin, root, "ready_wait_merge.sh", executable=False)
     proc = run(plugin, root)
     assert proc.returncode == 0
-    assert "::warning" in proc.stdout
-    assert "実行権限" in proc.stdout + proc.stderr
-    assert "chmod +x scripts/ci/ready_wait_merge.sh" in proc.stdout + proc.stderr
+    assert len(proc.annotations) == 1
+    assert "実行権限" in proc.annotations[0]
+    assert "chmod +x scripts/ci/ready_wait_merge.sh" in proc.out
 
 
 def test_ignored_stale_copy_is_skipped(tmp_path: Path) -> None:
@@ -87,4 +111,4 @@ def test_ignored_stale_copy_is_skipped(tmp_path: Path) -> None:
     stale.write_text("old\n")
     proc = run(plugin, root, ignore="scripts/ci/session_closeout.sh")
     assert proc.returncode == 0
-    assert "::warning" not in proc.stdout + proc.stderr
+    assert not proc.annotations

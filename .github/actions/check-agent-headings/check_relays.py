@@ -30,11 +30,11 @@ def check(plugin_root: Path, root: Path, ignore: set[str]) -> list[str]:
         copy = root / rel
         if not copy.is_file():
             continue
-        want = template.read_bytes()
-        if copy.read_bytes() != want:
+        want, have = template.read_bytes(), copy.read_bytes()
+        if have != want:
             diff = "\n".join(
                 difflib.unified_diff(
-                    copy.read_text(errors="replace").splitlines(),
+                    have.decode(errors="replace").splitlines(),
                     want.decode(errors="replace").splitlines(),
                     fromfile=rel,
                     tofile=f"templates/{template.name}",
@@ -43,11 +43,16 @@ def check(plugin_root: Path, root: Path, ignore: set[str]) -> list[str]:
             )
             problems.append(
                 f"{rel} がテンプレートと違います（古い写し）。取り込み直してください:\n{diff}\n"
-                f'cp "{template}" {rel} && chmod +x {rel}'
+                f'cp "<プラグインの根>/templates/{template.name}" {rel} && chmod +x {rel}'
             )
         elif not os.access(copy, os.X_OK):
             problems.append(f"{rel} に実行権限がありません。chmod +x {rel}")
     return problems
+
+
+def escape(message: str) -> str:
+    """GitHub のワークフローコマンドは 1 行。改行などをエスケープして、diff と直し方も同じ注釈に載せる。"""
+    return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def main(argv: list[str]) -> int:
@@ -57,7 +62,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--ignore-list", default="", help="空白区切りの除外（scripts/ci/xxx.sh の形）")
     args = parser.parse_args(argv)
     for problem in check(args.plugin_root, args.root, set(args.ignore_list.split())):
-        print(f"::warning::{problem}")
+        print(f"::warning::{escape(problem)}")
     return 0
 
 
