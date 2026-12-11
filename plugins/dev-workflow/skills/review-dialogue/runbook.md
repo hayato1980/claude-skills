@@ -66,7 +66,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|
   - `none` → 相手が引けない（正常系。レビューがまだ払い出されていない、修正側がオーナーの手元セッションで `issue-<番号>` タグを持たない）。手順 2 を飛ばして 3 へ進む。
   - `ambiguous <id>,<id>,…` → **どれも起こさない。** 同じ issue に押す子が 2 本走っている異常事態なので、ポークは撃たずに手順 3 へ進み、チェックインの中で人へ渡す。新しい順などで 1 本選んではいけない（間違った相手を起こしても手順上は成功に見える）。
 
-上書き用の引数（`--since` は `--want reviewer` のときだけ、`--parent`、`--child`）と、記録を読めないとき（サブエージェントの中など）の予備（結果ファイルを渡す入口。`append-file` が出る）は、`counterpart --help` が正本で、ここには写さない。自分の記録を引けない修正側は、`--since` に対象の issue（または PR）の `created_at` を渡す。`pull` は記録から結果をファイルに書くサブコマンド（使い方は `pull --help`）で、`counterpart` では要らない（`gate`・`session-closeout`・`self-archive` の入力用）。相手をスクリプトを通さず自分で決めない。
+上書き用の引数（`--since` は `--want reviewer` のときだけ、`--parent`、`--child`）と、記録を読めないとき（サブエージェントの中など）の予備（結果ファイルを渡す入口。`append-file` が出る）は、`counterpart --help` が正本で、ここには写さない。自分の記録を引けない修正側は、`--since` に対象の issue（または PR）の `created_at` を渡す。`pull` は記録から結果をファイルに書くサブコマンド（使い方は `pull --help`）で、`counterpart` では要らない（`session-closeout`・`self-archive` の入力用。`gate` は `counterpart` と同じく記録から直接読む）。相手をスクリプトを通さず自分で決めない。
 
 **中継（`scripts/ci/session_closeout.sh`）が無い、または失敗するときも、黙って次へ進まない。** 「相手を引けなかった」を明示して手順 3 へ進み、人へ渡す。古い手順（`list_sessions` を `jq` で読む）へ戻らない —— 規則が 2 箇所にあると割れる。中継は各リポに置く（→ [README](https://github.com/hayato1980/claude-skills/blob/main/README.md)「各リポに置く中継スクリプト」）。
 

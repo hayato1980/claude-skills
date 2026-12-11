@@ -29,6 +29,7 @@ class IssueState:
 
     state: str  # "open" | "closed"
     prs: list[PullRequest]
+    created_at: str | None = None  # issue（PR 番号でも同じ REST）の作成時刻。`gate` の `--since` の既定
 
 
 @dataclass(frozen=True)

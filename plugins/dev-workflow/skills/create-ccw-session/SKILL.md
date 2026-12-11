@@ -73,12 +73,11 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ラベル以外の門（フロー語の実在・Skill ツールから呼べるか・重複セッション・spec）は **`gate` の 1 か所**が判定する。規則はここに写さない（→ [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。指定語も親の案も同じ門を通す。
 
-1. `scripts/ci/session_closeout.sh --plugin-root <根> list-call --for page` が出す行（`list_sessions(mine=true, limit=…)`）をそのまま呼び、結果をファイルにする（件数はこの出力が正本。相手を引く `counterpart` の呼び足しは [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）。
-2. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語> --since <issue の created_at> <保存ファイル>...`（`--flow` は接頭辞なしの語。`created_at` は `gh api repos/{owner}/{repo}/issues/<番号>` の値）。
-3. 結果:
+1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を叩く。出た `call <tool> <json>` 行をすべて呼び、最後の `rerun --cursor <uuid>` 行の引数を付けて同じコマンドを再実行する（2 が出なくなるまで。ページの続きも `get_session` もこの形で頼まれる）。`--since` は GitHub の issue（PR なら PR）の `created_at` から自動で決まるので渡さない（上書きしたいときだけ渡す）。
+2. 結果:
    - `pass`（0）→ 手順 5 へ。
    - `stop <コード> <理由>`（4）→ 払い出さず、理由をそのまま返す。指定語は聞き返し、親の案は語を選び直す。**近い語に読み替えない。** `spec-issue` はオーナーが「このまま払い出す」と明示したときだけ `--allow-spec`、`duplicate-session` はそのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞き、「そのまま進める」のときだけ `--allow-duplicate` で流し直す。
-   - 2 / 3 / 1、中継が無い・失敗 → 払い出さず人へ渡す。
+   - 1、中継が無い・失敗 → 払い出さず人へ渡す。
 
 ## フロー案の出し方
 
