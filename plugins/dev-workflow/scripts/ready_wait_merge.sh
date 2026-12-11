@@ -5,10 +5,10 @@
 # テスト済み。本スクリプトは GitHub REST/GraphQL API を実際に呼ぶグルーコードで、CI 待ち〜マージは
 # ネットワーク依存のため ready-merge スキルの手動確認手順で検証する。ただし手元ゲート
 # （ready 前に実行するコマンド・--skip-local-gate）は READY_MERGE_GH_API で偽 API に向けて pytest で検査する。
-# 設定の読み取りは local_gate_commands.sh（pytest 済み）。
+# 設定の読み取りは agent_doc.sh（pytest 済み）。
 #
 # CI で止めるジョブ名は、対象リポの docs/agents/pr-merge-gate.md（見出し
-# 「## CI で止めるジョブ」）から blocking_jobs.sh で読む。
+# 「## CI で止めるジョブ」）から agent_doc.sh で読む。
 #
 # 認証は環境の GH_TOKEN（無ければ GITHUB_TOKEN）を使う。gh CLI には依存しない
 # （マージゲートは API を直接叩く → docs/decisions/0004）。
@@ -27,9 +27,7 @@ set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly JUDGE_SCRIPT="${SCRIPT_DIR}/judge_gate_checks.sh"
-readonly BLOCKING_JOBS_SCRIPT="${SCRIPT_DIR}/blocking_jobs.sh"
-readonly LOCAL_GATE_SCRIPT="${SCRIPT_DIR}/local_gate_commands.sh"
-readonly POST_MERGE_SCRIPT="${SCRIPT_DIR}/post_merge_commands.sh"
+readonly AGENT_DOC_SCRIPT="${SCRIPT_DIR}/agent_doc.sh"
 
 if [ -n "${READY_MERGE_REPO_ROOT:-}" ]; then
   REPO_ROOT="$READY_MERGE_REPO_ROOT"
@@ -42,9 +40,9 @@ if [ -z "$REPO_ROOT" ] || [ ! -d "$REPO_ROOT" ]; then
 fi
 readonly REPO_ROOT
 
-# CI で止めるジョブ（空・見出し無しは blocking_jobs.sh が非ゼロで止める = fail-closed）。
+# CI で止めるジョブ（空・見出し無しは agent_doc.sh が非ゼロで止める = fail-closed）。
 # 1 行 1 ジョブの改行区切りのまま渡す（`test (3.13)` のように空白を含む名前があるため）。
-GATE_BLOCKING_JOBS="$(bash "$BLOCKING_JOBS_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md")"
+GATE_BLOCKING_JOBS="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "CI で止めるジョブ")"
 export GATE_BLOCKING_JOBS
 
 readonly POLL_INTERVAL_SECONDS=30
@@ -130,14 +128,14 @@ _api_or_die() {
 }
 
 # 手元ゲート。draft → ready 化する経路から呼ぶ。失敗したら exit 1 で ready 化に進ませない。
-# 設定の読み取りは local_gate_commands.sh（見出しが無ければ何も出さない = 従来どおり。
+# 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
 # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
 run_local_gate() {
   local local_gate_commands comment_payload comment_resp comment_status
   local local_head_sha gate_command gate_exit
-  # 設定の読み取りは local_gate_commands.sh（見出しが無ければ何も出さない = 従来どおり。
+  # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
   # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
-  local_gate_commands="$(bash "$LOCAL_GATE_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md")"
+  local_gate_commands="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "ready 前に実行するコマンド")"
   if [ -n "$SKIP_LOCAL_GATE_REASON" ] && [ -z "$local_gate_commands" ]; then
     echo "手元ゲートの設定が無いリポなので、省略するものがありません。--skip-local-gate は無視して続けます（コメントも残しません）。"
   elif [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
@@ -195,7 +193,7 @@ run_local_gate() {
 run_post_merge_checks() {
   local merge_sha="$1" post_merge_commands worktree_dir post_command post_exit failed_command="" fetch_exit
   # 読めない設定（見出しだけで箇条書きが空）は、マージ済みなので止めずに知らせる。
-  if ! post_merge_commands="$(bash "$POST_MERGE_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" 2>&1)"; then
+  if ! post_merge_commands="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "マージ後に main で流すコマンド" 2>&1)"; then
     echo "マージ後の確認の設定を読めませんでした（マージは完了済み）: ${post_merge_commands}" >&2
     return 0
   fi

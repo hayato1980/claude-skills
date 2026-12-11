@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# 各リポの docs/agents/*.md の「## 見出し」の下の箇条書き ``- `x` `` を、x だけ 1 行 1 個で出す。
+# ready_wait_merge.sh が使う設定読みの実体（旧 section_bullets / section_commands / blocking_jobs /
+# local_gate_commands / post_merge_commands をここ 1 本にまとめた）。
+#
+# 必須か任意かは引数で渡さず agent-headings.json から引く（headings = 必須、optional_headings = 任意）。
+# 「見出しが無ければ何もしない」の正本と同じ場所になる。
+#
+# 読み取りの規則: 見出しは行の完全一致の `## `。次の `## ` で終わる（`### ` では終わらない）。
+# 同じ見出しが重複していれば連結する。
+#
+# 終了コード:
+#   0 = 読めた / 任意の見出しが無い（何も出さない）
+#   1 = ファイルが無い / 必須の見出しが無い・箇条書きが空（fail-closed）/ 任意の見出しはあるのに箇条書きが空
+#   3 = 用法エラー / agent-headings.json に無い見出し
+#
+# 使い方: agent_doc.sh <doc.md> <見出し（'## ' を除いたもの）>
+#        source agent_doc.sh; agent_doc_bullets <doc.md> <見出し>
+# source されたとき呼び手のシェルの errexit / nounset / pipefail を変えない（set は CLI 分岐の中だけ）。
+
+_AGENT_DOC_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_AGENT_DOC_SPEC="${_AGENT_DOC_DIR}/../agent-headings.json"
+
+agent_doc_bullets() {
+  if [ $# -ne 2 ]; then
+    echo "usage: agent_doc_bullets <doc.md> <heading>" >&2
+    return 3
+  fi
+  local doc="$1" heading="$2" kind
+  kind="$(jq -r --arg h "$heading" '
+    [.files[] | (if (.headings // [] | index($h)) then "required"
+                 elif (.optional_headings // [] | index($h)) then "optional" else empty end)]
+    | first // "unknown"' "$_AGENT_DOC_SPEC")" || {
+    echo "agent-headings.json を読めません: ${_AGENT_DOC_SPEC}" >&2
+    return 3
+  }
+  if [ "$kind" = "unknown" ]; then
+    echo "agent-headings.json に無い見出しです: ${heading}" >&2
+    return 3
+  fi
+  if [ ! -f "$doc" ]; then
+    echo "設定ファイルがありません: ${doc}" >&2
+    return 1
+  fi
+
+  local bullets rc=0
+  bullets="$(awk -v heading="## ${heading}" '
+    /^## / { in_section = ($0 == heading); found = found || in_section; next }
+    in_section && match($0, /^- `[^`]+`/) {
+      print substr($0, RSTART + 3, RLENGTH - 4)
+    }
+    END { exit found ? 0 : 4 }
+  ' "$doc")" || rc=$?
+
+  case "$rc" in
+    0) ;;
+    4)
+      [ "$kind" = "optional" ] && return 0 # 設定の無いリポは何もしない
+      echo "${doc} に『## ${heading}』の見出しがありません" >&2
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+  if [ -z "$bullets" ]; then
+    echo "${doc} に『## ${heading}』の見出しはありますが、箇条書き（- \`...\`）がありません" >&2
+    return 1
+  fi
+  printf '%s\n' "$bullets"
+}
+
+# source されたときは関数だけ定義する。直接実行したときだけ CLI として動く。
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -euo pipefail
+  if [ $# -ne 2 ]; then
+    echo "usage: $0 <doc.md> <heading>" >&2
+    exit 3
+  fi
+  agent_doc_bullets "$1" "$2"
+fi

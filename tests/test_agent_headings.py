@@ -64,7 +64,7 @@ def test_heading_must_match_exactly_at_level_two(tmp_path: Path) -> None:
 
 
 def test_trailing_whitespace_and_cr_are_not_a_match(tmp_path: Path) -> None:
-    """スキル側（blocking_jobs.sh 等）は行の完全一致で読む。検査だけが緩いと、緑なのにスキルが読めない。"""
+    """スキル側（agent_doc.sh 等）は行の完全一致で読む。検査だけが緩いと、緑なのにスキルが読めない。"""
     make_doc(tmp_path, "a.md", "## 見出し甲  \n## 見出し乙\r\n")
     proc = run(make_spec(tmp_path, ONE), tmp_path)
     assert proc.returncode == 1
@@ -72,13 +72,13 @@ def test_trailing_whitespace_and_cr_are_not_a_match(tmp_path: Path) -> None:
 
 
 def test_the_rule_agrees_with_the_skill_side_reader(tmp_path: Path) -> None:
-    """スキル側の実読者（blocking_jobs.sh）が読めない文書を、この検査も通さない。"""
-    reader = SCRIPTS / "blocking_jobs.sh"
+    """スキル側の実読者（agent_doc.sh）が読めない文書を、この検査も通さない。"""
+    reader = SCRIPTS / "agent_doc.sh"
     spec = make_spec(tmp_path, [{"path": "docs/agents/a.md", "headings": ["CI で止めるジョブ"]}])
     for body in ("## CI で止めるジョブ\n- `g`\n", "## CI で止めるジョブ \n- `g`\n", "## CI で止めるジョブ\r\n- `g`\r\n"):
         make_doc(tmp_path, "a.md", body)
         skill_reads = subprocess.run(
-            ["bash", str(reader), str(tmp_path / "docs" / "agents" / "a.md")], capture_output=True, check=False
+            ["bash", str(reader), str(tmp_path / "docs" / "agents" / "a.md"), "CI で止めるジョブ"], capture_output=True, check=False
         ).returncode == 0
         assert (run(spec, tmp_path).returncode == 0) == skill_reads, repr(body)
 
