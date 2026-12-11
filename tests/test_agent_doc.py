@@ -99,11 +99,12 @@ def test_wrong_argument_count_is_a_usage_error(args: list[str]) -> None:
     assert run(*args).returncode == 3
 
 
-def test_sourced_function_reads_the_same_way(tmp_path: Path) -> None:
+def test_sourcing_does_not_change_the_callers_shell_options_and_a_failure_does_not_end_the_caller(tmp_path: Path) -> None:
+    """source の約束: 呼び手の errexit / nounset / pipefail を変えない。rc 1 が返っても呼び手のシェルは続く。"""
     doc = tmp_path / "pr-merge-gate.md"
-    doc.write_text(f"## {JOBS}\n- `gate`\n", encoding="utf-8")
-    proc = subprocess.run(
-        ["bash", "-c", 'source "$1"; agent_doc_bullets "$2" "$3"', "_", str(SCRIPT), str(doc), JOBS],
-        capture_output=True, text=True, check=False,
-    )
-    assert (proc.returncode, proc.stdout) == (0, "gate\n")
+    doc.write_text(f"## {LOCAL}\n\n文章だけ\n", encoding="utf-8")  # 任意の見出しはあるのに箇条書きが空 = rc 1
+    script = 'source "$1"; agent_doc_bullets "$2" "$3" 2>/dev/null; echo "rc=$? opts=$-"; set -o | grep -E "^(nounset|pipefail)"'
+    proc = subprocess.run(["bash", "-c", script, "_", str(SCRIPT), str(doc), LOCAL], capture_output=True, text=True, check=False)
+    first, *rest = proc.stdout.splitlines()
+    assert first.startswith("rc=1 ") and "e" not in first.split("opts=")[1] and "u" not in first.split("opts=")[1]
+    assert all(line.split()[1] == "off" for line in rest)

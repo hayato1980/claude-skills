@@ -16,7 +16,7 @@
 #
 # 使い方: agent_doc.sh <doc.md> <見出し（'## ' を除いたもの）>
 #        source agent_doc.sh; agent_doc_bullets <doc.md> <見出し>
-set -euo pipefail
+# source されたとき呼び手のシェルの errexit / nounset / pipefail を変えない（set は CLI 分岐の中だけ）。
 
 _AGENT_DOC_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _AGENT_DOC_SPEC="${_AGENT_DOC_DIR}/../agent-headings.json"
@@ -30,7 +30,10 @@ agent_doc_bullets() {
   kind="$(jq -r --arg h "$heading" '
     [.files[] | (if (.headings // [] | index($h)) then "required"
                  elif (.optional_headings // [] | index($h)) then "optional" else empty end)]
-    | first // "unknown"' "$_AGENT_DOC_SPEC")"
+    | first // "unknown"' "$_AGENT_DOC_SPEC")" || {
+    echo "agent-headings.json を読めません: ${_AGENT_DOC_SPEC}" >&2
+    return 3
+  }
   if [ "$kind" = "unknown" ]; then
     echo "agent-headings.json に無い見出しです: ${heading}" >&2
     return 3
@@ -67,6 +70,7 @@ agent_doc_bullets() {
 
 # source されたときは関数だけ定義する。直接実行したときだけ CLI として動く。
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -euo pipefail
   if [ $# -ne 2 ]; then
     echo "usage: $0 <doc.md> <heading>" >&2
     exit 3
