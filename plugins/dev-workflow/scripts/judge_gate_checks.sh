@@ -6,7 +6,7 @@
 # マージしてよいかだけを判定する。ネットワークには一切アクセスしない。
 #
 # ブロッキングジョブ名は環境変数 GATE_BLOCKING_JOBS（改行区切り。ジョブ名は空白を含みうる）で受ける。各リポの
-# docs/agents/pr-merge-gate.md から ready_wait_merge.sh が読んで渡す（blocking_jobs.sh）。
+# docs/agents/pr-merge-gate.md から ready_wait_merge.sh が読んで渡す（agent_doc.sh）。
 # すべてが conclusion=success なら OK。
 #
 # 使い方: GATE_BLOCKING_JOBS="gate" judge_gate_checks.sh <check-runs.json> [baseline_id]
