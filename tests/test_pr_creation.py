@@ -180,6 +180,23 @@ class TestHeadSources:
         pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
         assert head_of(bash(cmd, {"stdout": pr, "stderr": ""})) == "claude/issue-76"
 
+    @pytest.mark.parametrize("head", ["$BR", "${BR}", "`git branch --show-current`", "claude/issue-$N"])
+    def test_a_variable_head_in_a_heredoc_body_is_unreadable(self, head: str) -> None:
+        cmd = f'gh api repos/o/r/pulls --input - <<EOF\n{{"head": "{head}"}}\nEOF'
+        assert bash(cmd) == PrCreation(head=None)
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+        assert head_of(bash(cmd, {"stdout": pr})) == "claude/issue-76"
+
+    def test_a_variable_head_in_the_input_file_is_unreadable(self) -> None:
+        files = {"/work/pr.json": json.dumps({"head": "$BR"})}
+        assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
+
+    def test_a_gh_api_called_from_inside_a_python_heredoc_is_not_read(self) -> None:
+        # 扱わない形（detect.py の docstring に理由）。PR は bash の gh api で直接作る旨を、作成前に読まれる案内に書く。
+        cmd = ("python - <<'EOF2'\nimport subprocess\n"
+               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '--input', '-'], input='{}')\nEOF2")
+        assert bash(cmd, {"stdout": "5\nhttps://github.com/o/r/pull/5"}) is None
+
     def test_a_shell_variable_head_without_a_response_is_unknown(self) -> None:
         assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None)
 
@@ -237,7 +254,7 @@ class TestIssueOf:
 
 
 class TestRender:
-    RULES = "1. 返信の先頭に `[修正]` を付ける。\n2. resolve しない。"
+    RULES = "1. 返信の先頭に `[修正]` を付ける。\n2. resolve しない。\n\n自分で `/code-review` は回さない。"
 
     def test_names_the_issue_branch_and_the_child_file(self) -> None:
         ctx = render(1429, "/p", self.RULES)
@@ -250,28 +267,29 @@ class TestRender:
         assert "scripts/ci/session_closeout.sh --plugin-root /p counterpart --want reviewer --issue 7" in ctx
         assert "found なら" in ctx and "none なら" in ctx and "ambiguous" in ctx and "automode-blocked" in ctx
 
-    def test_embeds_the_rules_when_given(self) -> None:
+    def test_embeds_the_rules_once_when_given(self) -> None:
         ctx = render(7, "/p", self.RULES)
         assert "`[修正]` を付ける" in ctx and "resolve しない" in ctx
-        assert "/code-review は回さない" in ctx
+        assert ctx.count("/code-review") == 1  # 節に書いてある 1 回だけ。render が足さない
 
-    def test_points_at_the_runbook_when_the_rules_are_missing(self) -> None:
+    def test_without_the_rules_only_points_at_the_runbook(self) -> None:
         ctx = render(7, "/p", None)
-        assert "修正側の手順" in ctx and "runbook" in ctx
-        assert "/code-review は回さない" in ctx
+        assert "「修正側の手順」" in ctx and "runbook" in ctx
+        assert "[修正]" not in ctx and "resolve しない" not in ctx  # 規則の写しを持たない
 
 
 class TestHookMain:
     """`hook` サブコマンドの入口。stdin の JSON を読み、stdout に PostToolUse の出力を書く。"""
 
     @staticmethod
-    def run(stdin: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    def run(stdin: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+            plugin_root: Path = PLUGIN) -> tuple[int, str, str]:
         import io
 
         from pr_creation.__main__ import main
 
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
-        code = main(["hook", "--plugin-root", str(PLUGIN)])
+        code = main(["hook", "--plugin-root", str(plugin_root)])
         captured = capsys.readouterr()
         return code, captured.out, captured.err
 
@@ -288,14 +306,8 @@ class TestHookMain:
 
     def test_missing_runbook_section_still_dispatches_with_a_warning(self, monkeypatch: pytest.MonkeyPatch,
                                                                      capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-        import io
-
-        from pr_creation.__main__ import main
-
         payload = json.dumps({"tool_name": "mcp__github__create_pull_request", "tool_input": {"head": "claude/issue-9"}})
-        monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
-        code = main(["hook", "--plugin-root", str(tmp_path)])
-        captured = capsys.readouterr()
-        ctx = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]
+        code, out, err = self.run(payload, monkeypatch, capsys, plugin_root=tmp_path)
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         assert code == 0 and "claude/issue-9" in ctx and "修正側の手順" in ctx
-        assert "runbook" in captured.err
+        assert "runbook" in err

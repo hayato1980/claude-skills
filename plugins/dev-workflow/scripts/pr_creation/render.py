@@ -2,13 +2,6 @@
 
 from __future__ import annotations
 
-_FALLBACK_RULES = (
-    "runbook の「修正側の手順」（と「ラウンドの閉じ方」）を読む。"
-    "最低限: スレッドへの返信の先頭に役割マーカー [修正] を付ける。修正側はスレッドを resolve しない。"
-    "返信と push のあとは、ラウンドの閉じ方の 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じてからターンを終える。"
-)
-
-
 def render(issue: int, plugin_root: str, rules: str | None) -> str:
     """`rules` は runbook「hook が差し込む最低限」の節の本文。無ければ runbook を読む案内に替える。"""
     msg = f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、"
@@ -22,6 +15,8 @@ def render(issue: int, plugin_root: str, rules: str | None) -> str:
     msg += "create_session が auto モードの分類器に拒否された（automode-blocked）ときは、迂回せず止まり、何をしたいかと要る許可（mcp__claude-code-remote__create_session の許可ルール）をオーナーに伝えて待つ。"
     msg += "伝え方と許可後の再実行は child-review-dispatch.md「PR 作成後の自動レビュー払い出し」が正本。"
     msg += "払い出したあと、最初のスレッド返信・push・ポークより前に、review-dialogue の runbook の「修正側の手順」と「ラウンドの閉じ方」を読む。"
-    msg += f"読んでいなくても最低限守ること:\n{(rules or _FALLBACK_RULES).strip()}\n"
-    msg += "自分で /code-review は回さない。"
+    # 規則の本文（`/code-review` を回さない旨も含む）は runbook の節が正本。節を読めたときだけ差し込む。
+    # 読めないときは、上の「runbook の「修正側の手順」を読む」の案内だけが残る（規則の写しは持たない）。
+    if rules:
+        msg += f"読んでいなくても最低限守ること:\n{rules.strip()}"
     return msg

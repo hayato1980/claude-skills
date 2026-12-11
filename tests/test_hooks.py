@@ -23,16 +23,15 @@ DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
 
 
 def run_hook(hook: Path, payload: dict[str, object], *, env_path: str | None = None,
-             stdin_override: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, **({"PATH": env_path} if env_path is not None else {})}
-    return subprocess.run(["bash", str(hook)], input=stdin_override if stdin_override is not None else json.dumps(payload),
-                          capture_output=True, text=True, check=False, env=env)
-
-
-def run_dispatch_raw(stdin: str, *, env_path: str | None = None, cwd: Path | None = None,
-                     extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+             stdin_override: str | None = None, cwd: Path | None = None,
+             extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, **({"PATH": env_path} if env_path is not None else {}), **(extra_env or {})}
-    return subprocess.run(["bash", str(DISPATCH_HOOK)], input=stdin, capture_output=True, text=True, check=False, env=env, cwd=cwd)
+    return subprocess.run(["bash", str(hook)], input=stdin_override if stdin_override is not None else json.dumps(payload),
+                          capture_output=True, text=True, check=False, env=env, cwd=cwd)
+
+
+def run_dispatch_raw(stdin: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    return run_hook(DISPATCH_HOOK, {}, stdin_override=stdin, **kwargs)
 
 
 def run_dispatch(payload: dict[str, object], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -74,7 +73,7 @@ class TestPrReviewDispatchHook:
         path = HOOKS.parent / "skills" / "create-ccw-session" / "child-review-dispatch.md"
         assert str(path) in ctx and path.is_file()
         assert f"scripts/ci/session_closeout.sh --plugin-root {PLUGIN} counterpart --want reviewer --issue 1429" in ctx
-        assert "/code-review は回さない" in ctx
+        assert "`/code-review` は回さない" in ctx
 
     def test_the_minimum_rules_come_from_the_runbook_section(self) -> None:
         # 規則の文は runbook の節が正本。節を読めていれば、その本文（役割マーカー・resolve しない・4 手）が差し込まれる。

@@ -10,7 +10,7 @@
 # 判定（PR の作成か・head は何か）と差し込み文は scripts/pr_creation/ の Python が持つ（#154）。この本体は
 #   - Bash で `pulls` を含まない入力を、python を起動せずに捨てる（Bash は全呼び出しで中継が走る）
 #   - python3 を、利用側 cwd の同名モジュールに乗っ取られない形（scripts/ に cd して -m）で呼ぶ
-# だけ。判定の規則（#74/#116/#120/B1 の経緯）は pr_creation/detect.py に書く。
+# だけ。判定の規則と経緯（#74・#116・#146 の B1）は scripts/pr_creation/detect.py の docstring に書く。
 # python3 が無い・Python が例外を出したときは、黙って成功にせず stderr に出して exit 1（non-blocking）。黙ると、この hook が
 # 防ぎたい「レビューが払い出されないまま止まる」がそのまま起きる。入力が読めない・判定対象外は何も出さず exit 0。
 set -uo pipefail

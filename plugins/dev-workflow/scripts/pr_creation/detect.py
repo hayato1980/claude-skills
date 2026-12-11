@@ -3,6 +3,22 @@
 - MCP の `create_pull_request`: `tool_input.head`、無ければ応答の `head.ref`。
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。
+
+規則の経緯（旧 hook `pr-review-dispatch.sh` から引き継いだもの。形はすべて tests/test_pr_creation.py の表で固定してある）:
+
+- #74: GitHub MCP が使えない環境では PR を `gh api` で作る。Bash の入力でも作成を拾う。
+- #116: heredoc の演算子と本文を除き、行継続をつないだ 1 行ずつを見る。改行区切りの 2 行目以降や先行する heredoc の後ろの
+  `gh api` も作成と見なし、heredoc 本文の中の `gh api …/pulls` や `"head"` は拾わない。
+  head の本文は、それを開いた行（`--input -`）のものだけを読む。
+- #146（B1）: `head="$BR"` の `$BR` は変数の名前でありブランチ名ではない。値に `$`・バッククォートを含む head は、
+  どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
+- 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
+
+扱わない形: Python などの heredoc の中から `subprocess` で `gh api …/pulls` を呼ぶ形（#154 のコメント）。heredoc の本文は
+開いた行に結び付けるだけで、本文の中の呼び出しは探さない。本文は任意のプログラムで、引数の組み立て（リスト・変数・連結）を
+静的には読めず、読もうとすると誤検知（本文中の文字列や別の呼び出しを作成と見なす。#116 で直した向き）が増える。
+代わりに、PR は bash の `gh api …/pulls` で直接作る（Python の中から呼ばない）と、PR を作る前に読まれる案内
+（tdd-seam-policy の差し込み・runbook 手順 1）に書く。
 """
 
 from __future__ import annotations
@@ -18,7 +34,7 @@ from typing import Any
 from session_closeout import results
 
 MCP_CREATE = "mcp__github__create_pull_request"
-_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field")
+_FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -71,7 +87,11 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
 
 @dataclass(frozen=True)
 class _Creation:
-    args: list[str]  # `api` の後ろの引数
+    """`gh api …/pulls` の 1 回の呼び出しを、引数の 1 回の走査で読んだ結果。"""
+
+    is_creation: bool
+    head_field: str | None  # -f head=… の値
+    input_target: str | None  # --input の値（`-` は標準入力）
     bodies: list[str]  # その行が開いた heredoc の本文
 
 
@@ -134,76 +154,61 @@ def _creation_in(command: str) -> _Creation | None:
             if tokens[i : i + 2] != ["gh", "api"]:
                 continue
             args = [t for t in tokens[i + 2 :] if not set(t) <= set("<>")]
-            if _is_creation(args):
-                return _Creation(args=args, bodies=bodies)
+            if creation := _read_call(args, bodies):
+                return creation
     return None
 
 
-def _is_creation(args: list[str]) -> bool:
-    endpoint = method = None
+def _flag(arg: str) -> tuple[str, str | None]:
+    """`--name=value` を (name, value) に分ける。`=` の無い引数は (arg, None)。短い `-X=…` も同じ。"""
+    name, eq, inline = arg.partition("=")
+    return (name, inline) if eq and name.startswith("-") else (arg, None)
+
+
+def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
+    """1 回の走査で endpoint・method・field・input をまとめて読み、作成なら `_Creation`、そうでなければ None。"""
+    endpoint = method = head_field = input_target = None
     has_field = False
     i = 0
     while i < len(args):
-        arg = args[i]
-        value = args[i + 1] if i + 1 < len(args) else ""
-        if arg in ("-X", "--method"):
-            method = method or value
-            i += 2
-        elif arg.startswith(("--method=", "-X=")):
-            method = method or arg.split("=", 1)[1]
-            i += 1
-        elif arg in _FIELD_FLAGS or arg == "--input":
-            has_field = True
-            i += 2
-        elif arg.startswith(("--field=", "--raw-field=", "--input=")):
-            has_field = True
-            i += 1
-        elif arg in _VALUE_FLAGS:
-            i += 2
+        name, inline = _flag(args[i])
+        takes_value = name in ({"-X", "--method", "--input"} | _FIELD_FLAGS | _VALUE_FLAGS)
+        if takes_value:
+            value = inline if inline is not None else (args[i + 1] if i + 1 < len(args) else "")
+            i += 1 if inline is not None else 2
+            if name in ("-X", "--method"):
+                method = method or value
+            elif name == "--input":
+                has_field, input_target = True, input_target or value
+            elif name in _FIELD_FLAGS:
+                has_field = True
+                if value.startswith("head=") and head_field is None:
+                    head_field = value[len("head="):]
         else:
-            if endpoint is None and _ENDPOINT.fullmatch(arg):
-                endpoint = arg
+            if endpoint is None and _ENDPOINT.fullmatch(args[i]):
+                endpoint = args[i]
             i += 1
     if endpoint is None:
-        return False
-    return method.upper() == "POST" if method else has_field
+        return None
+    created = method.upper() == "POST" if method else has_field
+    return _Creation(created, head_field, input_target, bodies) if created else None
 
 
-def _field_values(args: list[str]) -> list[str]:
-    values: list[str] = []
-    for i, arg in enumerate(args):
-        if arg in _FIELD_FLAGS and i + 1 < len(args):
-            values.append(args[i + 1])
-        elif arg.startswith(("--field=", "--raw-field=")):
-            values.append(arg.split("=", 1)[1])
-    return values
-
-
-def _input_target(args: list[str]) -> str | None:
-    for i, arg in enumerate(args):
-        if arg == "--input" and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith("--input="):
-            return arg.split("=", 1)[1]
-    return None
+def _readable(head: str | None) -> str | None:
+    """変数展開・コマンド置換（`$BR`・`…`）は値ではなく名前なので、コマンドからは読めない扱いにして応答へ落とす（B1）。"""
+    return None if not head or "$" in head or "`" in head else head
 
 
 def _head_from_command(creation: _Creation, cwd: str, read_file: ReadFile) -> str | None:
-    for value in _field_values(creation.args):
-        if value.startswith("head="):
-            head = value[len("head="):]
-            # 変数展開・コマンド置換は値ではなく名前なので、コマンドからは読めない扱いにして応答へ落とす。
-            return None if "$" in head or "`" in head else head or None
-    target = _input_target(creation.args)
+    if creation.head_field is not None:
+        return _readable(creation.head_field)
+    target = creation.input_target
     if target is None:
         return None
     if target == "-":
-        for body in creation.bodies:
-            if m := _BODY_HEAD.search(body):
-                return m.group(1)
-        return None
+        return _readable(next((m.group(1) for body in creation.bodies if (m := _BODY_HEAD.search(body))), None))
     text = read_file(target if posixpath.isabs(target) else posixpath.join(cwd, target))
-    return _head_ref(_loads(text)) if text is not None else None
+    return _readable(_head_ref(_loads(text))) if text is not None else None
 
 
 # --- 応答の読み取り ---
