@@ -2,8 +2,8 @@
 
 結果の出どころは `Results` の adapter が持つ: 既定は記録（jsonl）の起点より後（`TranscriptResults`）、予備は保存ファイル（`FileResults`）。
 `solve` は純粋関数で、状態を持たない。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0018）。
-stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ 判定（`found` `none` `ambiguous`）。
-終了コード: 0 = 判定 / 1 = 人へ渡す / 2 = 呼び足しが要る。
+stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ 判定（`found` `none` `ambiguous` `pass` `stop`）。
+終了コード: 0 = 判定 / 4 = `gate` が止まる / 1 = 人へ渡す / 2 = 呼び足しが要る。
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from .results import Body
 EXIT_VERDICT = 0
 EXIT_HANDOFF = 1
 EXIT_CALL = 2
+EXIT_STOP = 4  # `gate` が止まる（判定の一種。`Stop`）
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
@@ -45,6 +46,23 @@ class Verdict:
         return f"{self.kind} {','.join(self.ids)}".strip()
 
 
+@dataclass(frozen=True)
+class Stop:
+    """払い出しを止める判定。理由を 1 行ずつ（`stop <コード> <理由>`）出し、終了コード 4。"""
+
+    lines: tuple[str, ...]
+
+    def line(self) -> str:
+        return "\n".join(self.lines)
+
+
+class Ask(Exception):
+    """足りない結果。`solve` の中から投げ、`drive` が `call` 行にして終了コード 2 で返す。"""
+
+    def __init__(self, needs: list[Need]) -> None:
+        self.needs = needs
+
+
 class Handoff(Exception):
     """機械では進められない。理由を stderr に出し、終了コード 1 で人へ渡す。"""
 
@@ -57,15 +75,18 @@ class Results(Protocol):
         """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
 
 
-Solve = Callable[[Results], "Verdict | list[Need]"]
+Solve = Callable[[Results], "Verdict | Stop | list[Need]"]
 
 
 def drive(solve: Solve, results: Results) -> int:
     try:
-        out = solve(results)
-        if isinstance(out, Verdict):
+        try:
+            out = solve(results)
+        except Ask as ask:
+            out = ask.needs
+        if isinstance(out, (Verdict, Stop)):
             print(out.line())
-            return EXIT_VERDICT
+            return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
         last = results.rerun(out)
     except Handoff as e:
         print(e, file=sys.stderr)

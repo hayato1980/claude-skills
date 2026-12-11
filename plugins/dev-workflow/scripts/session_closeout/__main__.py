@@ -44,13 +44,13 @@ def github_fetcher(repo: str, token: str) -> Fetch:
     owner = repo.split("/")[0]
 
     def fetch(issue: int) -> IssueState:
-        state = _gh_get(f"/repos/{repo}/issues/{issue}", token)["state"]
+        info = _gh_get(f"/repos/{repo}/issues/{issue}", token)
         query = urllib.parse.urlencode({"head": f"{owner}:{issue_branch(issue)}", "state": "all", "per_page": 100})
         prs = [
             PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
             for p in _gh_get(f"/repos/{repo}/pulls?{query}", token)
         ]
-        return IssueState(state=state, prs=prs)
+        return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"))
 
     return fetch
 
