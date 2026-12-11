@@ -10,6 +10,9 @@ inputs:
   draft-ci-ignore:
     description: draft の PR で CI を回さない検査から外すワークフロー（.github/workflows/xxx.yml の形で空白区切り。意図して draft でも回すもの用）
     default: ""
+  relay-ignore:
+    description: 中継の写しの検査から外すもの（scripts/ci/xxx.sh の形で空白区切り。意図して古い版を置くリポ用）
+    default: ""
 runs:
   using: composite
   steps:
@@ -40,3 +43,16 @@ runs:
           export PYTHONPATH="$RUNNER_TEMP/check-draft-ci-deps${PYTHONPATH:+:$PYTHONPATH}"
         fi
         python3 "$ACTION_PATH/check_draft_ci.py" --root "$ROOT" --ignore-list "$IGNORE"
+
+    # 写しが古くても、他の結果は出す。最初のリリースは ::warning だけで落とさない（周知の後に失敗へ切り替える）。
+    - name: Check that scripts/ci relays match the plugin templates
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ROOT: ${{ inputs.root }}
+        IGNORE: ${{ inputs.relay-ignore }}
+      run: |
+        python3 "$ACTION_PATH/check_relays.py" \
+          --plugin-root "$ACTION_PATH/../../../plugins/dev-workflow" \
+          --root "$ROOT" --ignore-list "$IGNORE"
