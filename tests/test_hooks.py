@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,14 +23,29 @@ DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
 
 
 def run_hook(hook: Path, payload: dict[str, object], *, env_path: str | None = None,
-             stdin_override: str | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, **({"PATH": env_path} if env_path is not None else {})}
+             stdin_override: str | None = None, cwd: Path | None = None,
+             extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, **({"PATH": env_path} if env_path is not None else {}), **(extra_env or {})}
     return subprocess.run(["bash", str(hook)], input=stdin_override if stdin_override is not None else json.dumps(payload),
-                          capture_output=True, text=True, check=False, env=env)
+                          capture_output=True, text=True, check=False, env=env, cwd=cwd)
 
 
-def run_dispatch(head: str | None, *, env_path: str | None = None, stdin_override: str | None = None,
-                 tool_response: object | None = None) -> subprocess.CompletedProcess[str]:
+def run_dispatch_raw(stdin: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    return run_hook(DISPATCH_HOOK, {}, stdin_override=stdin, **kwargs)
+
+
+def run_dispatch(payload: dict[str, object], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    return run_dispatch_raw(json.dumps(payload, separators=(",", ":")), **kwargs)
+
+
+def dispatch_context(proc: subprocess.CompletedProcess[str]) -> str:
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "PostToolUse"
+    return out["additionalContext"]
+
+
+def mcp_payload(head: str | None, tool_response: object | None = None) -> dict[str, object]:
     tool_input: dict[str, object] = {"owner": "o", "repo": "r", "title": "t", "base": "main"}
     if head is not None:
         tool_input["head"] = head
@@ -37,286 +53,81 @@ def run_dispatch(head: str | None, *, env_path: str | None = None, stdin_overrid
                                   "tool_input": tool_input}
     if tool_response is not None:
         payload["tool_response"] = tool_response
-    return run_hook(DISPATCH_HOOK, payload, env_path=env_path, stdin_override=stdin_override)
+    return payload
 
 
-class TestPrReviewDispatch:
-    """判定は prompt ではなく、作成した PR の head ブランチ（claude/issue-<N>）で行う。"""
+def bash_payload(command: str, tool_response: object | None = None) -> dict[str, object]:
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+    if tool_response is not None:
+        payload["tool_response"] = tool_response
+    return payload
 
-    def test_issue_branch_gets_the_dispatch_reminder(self) -> None:
-        proc = run_dispatch("claude/issue-1429")
-        assert proc.returncode == 0
-        out = json.loads(proc.stdout)["hookSpecificOutput"]
-        assert out["hookEventName"] == "PostToolUse"
-        ctx = out["additionalContext"]
+
+class TestPrReviewDispatchHook:
+    """配線だけを subprocess で確かめる。判定の表は tests/test_pr_creation.py（純粋関数）が持つ。"""
+
+    def test_mcp_creation_of_an_issue_branch_gets_the_dispatch_reminder(self) -> None:
+        ctx = dispatch_context(run_dispatch(mcp_payload("claude/issue-1429")))
         assert "PR 作成後の自動レビュー払い出し" in ctx
-        assert "create-ccw-session" in ctx
         assert "#1429" in ctx and "claude/issue-1429" in ctx
-        assert "/code-review は回さない" in ctx
-
-    def test_reminder_points_at_the_child_only_file(self) -> None:
-        # #96: 子だけが読む手順は SKILL.md から分けてある。差し込み文はそのファイルの実在する絶対パスを指す。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
         path = HOOKS.parent / "skills" / "create-ccw-session" / "child-review-dispatch.md"
-        assert str(path) in ctx
-        assert path.is_file()
+        assert str(path) in ctx and path.is_file()
+        assert f"scripts/ci/session_closeout.sh --plugin-root {PLUGIN} counterpart --want reviewer --issue 1429" in ctx
+        assert "`/code-review` は回さない" in ctx
 
-    def test_reminder_pins_the_fixer_side_wording(self) -> None:
-        # #32: 最初の返信の前に runbook の修正側の手順を読む。要点 3 つは本文にも書く。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "最初のスレッド返信・push・ポークより前に" in ctx
-        assert "修正側の手順" in ctx and "ラウンドの閉じ方" in ctx
-        assert "[修正]" in ctx
-        assert "resolve しない" in ctx
+    def test_the_minimum_rules_come_from_the_runbook_section(self) -> None:
+        # 規則の文は runbook の節が正本。節を読めていれば、その本文（役割マーカー・resolve しない・4 手）が差し込まれる。
+        proc = run_dispatch(mcp_payload("claude/issue-7"))
+        ctx = dispatch_context(proc)
+        assert "[修正]" in ctx and "resolve しない" in ctx
         assert "相手を引く" in ctx and "ポーク" in ctx and "自己チェックイン" in ctx and "購読" in ctx
+        assert proc.stderr == ""
 
-    def test_reminder_hands_the_lookup_to_the_counterpart_script(self) -> None:
-        # 判断 0008: 相手引きの規則はスクリプトの 1 か所だけ。hook はその呼び方と、結果ごとの動作だけを渡す。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert f"scripts/ci/session_closeout.sh --plugin-root {PLUGIN} counterpart --want reviewer --issue 7" in ctx
-        assert "found なら" in ctx and "払い出さない" in ctx
-        assert "none なら" in ctx and "create_session" in ctx
-        assert "ambiguous" in ctx and "人へ渡す" in ctx
-        assert "tags に issue-7 を含み" not in ctx  # 規則の写しは残さない
+    def test_gh_api_creation_gets_the_dispatch_reminder(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f title=t -f head=claude/issue-74 -f base=main"
+        ctx = dispatch_context(run_dispatch(bash_payload(cmd)))
+        assert "#74" in ctx and "claude/issue-74" in ctx
 
-    def test_reminder_says_to_stop_and_tell_the_owner_when_create_session_is_blocked(self) -> None:
-        # #125: auto モードの分類器が create_session を拒否（automode-blocked）したら、迂回せず止まり、オーナーへ伝えて待つ。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "automode-blocked" in ctx
-        assert "迂回せず" in ctx
-        assert "mcp__claude-code-remote__create_session" in ctx
-        assert "オーナーに伝えて待つ" in ctx
+    @pytest.mark.parametrize("command", ["ls -la", "git push -u origin claude/issue-74", "gh api repos/o/r/pulls/5"])
+    def test_a_bash_input_without_a_creation_is_dropped_quietly(self, command: str) -> None:
+        # `pulls` を含まない入力は python を起動せずに捨てる。含むが作成でないものは python が捨てる。
+        proc = run_dispatch(bash_payload(command))
+        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
 
-    def test_reminder_does_not_pin_a_list_sessions_limit(self) -> None:
-        # #98: 件数の正本はスクリプト（runbook 手順 1）。hook が 100 件を指示すると、1 回約 2.6 万字が PR のたびに文脈へ入る。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "limit=100" not in ctx
-        assert "runbook" in ctx and "手順 1" in ctx
-
-    def test_reminder_tells_to_run_the_call_lines_and_rerun_with_the_cursor(self) -> None:
-        # #148: 結果・--since・払い出した子はスクリプトが記録と自分の get_session から読む。呼び手は call 行を呼んで rerun 行で再実行する。
-        ctx = json.loads(run_dispatch("claude/issue-7").stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "counterpart --want reviewer --issue 7" in ctx
-        assert "call 行" in ctx and "rerun 行" in ctx
-        assert "--since <このセッションの created_at>" not in ctx
-
-    def test_head_is_read_from_tool_response_when_tool_input_has_none(self) -> None:
-        resp = {"head": {"ref": "claude/issue-88"}}
-        proc = run_dispatch(None, tool_response=resp)
-        assert "claude/issue-88" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    def test_head_is_read_from_stringified_tool_response(self) -> None:
-        resp = json.dumps({"head": {"ref": "claude/issue-89"}})
-        proc = run_dispatch(None, tool_response=resp)
-        assert "claude/issue-89" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    def test_head_is_read_from_content_block_array(self) -> None:
-        resp = [{"type": "text", "text": json.dumps({"head": {"ref": "claude/issue-90"}})}]
-        proc = run_dispatch(None, tool_response=resp)
-        assert "claude/issue-90" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    def test_head_is_read_from_mcp_content_object(self) -> None:
-        # MCP ツールの結果の典型形: {"content":[{"type":"text","text":"<PR の JSON>"}]}
-        resp = {"content": [{"type": "text", "text": json.dumps({"head": {"ref": "claude/issue-91"}})}]}
-        proc = run_dispatch(None, tool_response=resp)
-        assert "claude/issue-91" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    @pytest.mark.parametrize(
-        "head",
-        [
-            "claude/happy-fox-1a2b3c",
-            "claude/issue-",
-            "claude/issue-12-extra",
-            "feature/claude/issue-12",
-            "main",
-            "",
-        ],
-    )
+    @pytest.mark.parametrize("head", ["claude/happy-fox-1a2b3c", "claude/issue-12-extra", "main"])
     def test_other_heads_get_nothing(self, head: str) -> None:
-        proc = run_dispatch(head)
+        proc = run_dispatch(mcp_payload(head))
+        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
+
+    @pytest.mark.parametrize("stdin", ["", "not json", "[]"])
+    def test_unreadable_input_is_fail_soft(self, stdin: str) -> None:
+        proc = run_dispatch_raw(stdin)
         assert (proc.returncode, proc.stdout.strip()) == (0, "")
 
-    def test_no_head_anywhere_gets_nothing(self) -> None:
-        proc = run_dispatch(None)
-        assert (proc.returncode, proc.stdout.strip()) == (0, "")
-
-    @pytest.mark.parametrize("stdin_override", ["", "not json", "[]"])
-    def test_unreadable_input_is_fail_soft(self, stdin_override: str) -> None:
-        proc = run_dispatch(None, stdin_override=stdin_override)
-        assert (proc.returncode, proc.stdout.strip()) == (0, "")
-
-    def test_no_head_anywhere_says_so_on_stderr(self) -> None:
-        proc = run_dispatch(None, tool_response={"id": 1, "url": "u"})
+    def test_a_creation_without_a_readable_head_says_so_on_stderr(self) -> None:
+        proc = run_dispatch(mcp_payload(None, {"id": 1, "url": "u"}))
         assert (proc.returncode, proc.stdout.strip()) == (0, "")
         assert "head" in proc.stderr
 
-    def test_owner_prefixed_head_is_matched(self) -> None:
-        proc = run_dispatch("hayato1980:claude/issue-90")
-        assert "claude/issue-90" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    def test_missing_jq_is_loud_not_silent(self, tmp_path: Path) -> None:
-        # jq が無いのに黙って成功すると、この hook が防ぎたい「レビューが払い出されないまま止まる」が起きる。
+    def test_missing_python3_is_loud_not_silent(self, tmp_path: Path) -> None:
+        # python3 が無いのに黙って成功すると、この hook が防ぎたい「レビューが払い出されないまま止まる」が起きる。
         bindir = tmp_path / "bin"
         bindir.mkdir()
         for tool in ("bash", "cat", "dirname"):
             found = shutil.which(tool)
             assert found
             (bindir / tool).symlink_to(found)
-        proc = run_dispatch("claude/issue-1", env_path=str(bindir))
+        proc = run_dispatch(mcp_payload("claude/issue-1"), env_path=str(bindir))
         assert proc.returncode == 1
-        assert "jq" in proc.stderr
+        assert "python3" in proc.stderr
         assert proc.stdout.strip() == ""
 
-
-def run_dispatch_bash(command: str, *, tool_response: object | None = None,
-                      cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    payload: dict[str, object] = {"hook_event_name": "PostToolUse", "tool_name": "Bash",
-                                  "tool_input": {"command": command}}
-    if tool_response is not None:
-        payload["tool_response"] = tool_response
-    if cwd is not None:
-        payload["cwd"] = str(cwd)
-    return run_hook(DISPATCH_HOOK, payload)
-
-
-def dispatch_context(proc: subprocess.CompletedProcess[str]) -> str:
-    assert proc.returncode == 0
-    return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-
-class TestPrReviewDispatchViaGhApi:
-    """#74: GitHub MCP が使えない環境では PR を gh api で作る。Bash の PostToolUse でも同じ差し込みを出す。"""
-
-    def test_gh_api_post_with_head_field_gets_the_dispatch_reminder(self) -> None:
-        cmd = "gh api repos/o/r/pulls -X POST -f title=t -f head=claude/issue-74 -f base=main"
-        ctx = dispatch_context(run_dispatch_bash(cmd))
-        assert "PR 作成後の自動レビュー払い出し" in ctx
-        assert "#74" in ctx and "claude/issue-74" in ctx
-
-
-    @pytest.mark.parametrize(
-        "cmd",
-        [
-            "gh api repos/o/r/pulls -F head=claude/issue-74 -f title=t",
-            "gh api repos/o/r/pulls --field head=claude/issue-74",
-            "gh api repos/o/r/pulls --raw-field head=claude/issue-74",
-            "gh api repos/o/r/pulls --method POST -f head=claude/issue-74",
-            "gh api -X POST repos/o/r/pulls -f 'head=claude/issue-74'",
-            'gh api repos/o/r/pulls -f head="claude/issue-74" -f base=main',
-            "gh api repos/o/r/pulls -f head=hayato1980:claude/issue-74",
-            "cd /x && gh api repos/o/r/pulls -f head=claude/issue-74 --jq .html_url",
-            "GH_TOKEN=x gh api repos/o/r/pulls -f head=claude/issue-74",
-            "GH_TOKEN=x FOO=\"a\" gh api repos/o/r/pulls -f head=claude/issue-74",
-            'gh api repos/o/r/pulls -f head=claude/issue-74 -f body="use -X GET"',
-            "gh api repos/o/r/pulls -f body='see -X GET' -f head=claude/issue-74",
-        ],
-    )
-    def test_gh_api_spellings_are_read(self, cmd: str) -> None:
-        assert "claude/issue-74" in dispatch_context(run_dispatch_bash(cmd))
-
-    def test_head_is_read_from_input_file(self, tmp_path: Path) -> None:
-        (tmp_path / "pr.json").write_text(json.dumps({"title": "t", "head": "claude/issue-75", "base": "main"}))
-        proc = run_dispatch_bash("gh api repos/o/r/pulls --input pr.json", cwd=tmp_path)
-        assert "claude/issue-75" in dispatch_context(proc)
-
-    def test_head_is_read_from_the_created_pr_output(self) -> None:
-        # head をコマンドから読めなくても（heredoc・変数展開など）、出力の PR の head.ref で拾う。
-        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
-        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST --input - <<< \"$BODY\"",
-                                 tool_response={"stdout": pr, "stderr": ""})
-        assert "claude/issue-76" in dispatch_context(proc)
-
-    def test_head_given_as_a_shell_variable_is_read_from_the_created_pr_output(self) -> None:
-        # head="$BR" の $BR は変数の名前であってブランチ名ではない。コマンドからは読めない扱いにして応答へ落とす。
-        pr = json.dumps({"number": 9, "head": {"ref": "claude/issue-5"}})
-        cmd = 'BR=claude/issue-5; gh api repos/o/r/pulls -f title=t -f head="$BR" -f base=main'
-        proc = run_dispatch_bash(cmd, tool_response={"stdout": pr, "stderr": ""})
+    def test_a_module_of_the_same_name_in_the_cwd_is_not_picked_up(self, tmp_path: Path) -> None:
+        (tmp_path / "pr_creation").mkdir()
+        (tmp_path / "pr_creation" / "__init__.py").write_text("raise SystemExit('hijacked')\n")
+        (tmp_path / "pr_creation.py").write_text("raise SystemExit('hijacked')\n")
+        proc = run_dispatch(mcp_payload("claude/issue-5"), cwd=tmp_path, extra_env={"PYTHONPATH": ""})
         assert "claude/issue-5" in dispatch_context(proc)
-
-    def test_head_is_read_from_a_heredoc_body_even_when_output_is_filtered(self) -> None:
-        cmd = ('gh api -X POST repos/o/r/pulls --input - --jq .html_url <<EOF\n'
-               '{"title":"t","head":"claude/issue-74","base":"main","body":"use -X GET"}\nEOF')
-        proc = run_dispatch_bash(cmd, tool_response={"stdout": "https://github.com/o/r/pull/9"})
-        assert "claude/issue-74" in dispatch_context(proc)
-
-    @pytest.mark.parametrize(
-        "cmd",
-        [
-            "echo hi && gh api repos/o/r/pulls --input pr.json",
-            "git push x\ngh api repos/o/r/pulls --input pr.json",
-            "git push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "gh api repos/o/r/pulls -q '.[].number'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "jq . <<<foo\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "git commit -F - <<'EOF'\nmsg\nEOF\ngit push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls --input pr.json",
-        ],
-    )
-    def test_gh_api_after_a_newline_or_an_earlier_heredoc_is_a_pr_creation(self, cmd: str, tmp_path: Path) -> None:
-        # #116: 改行区切り・先行する heredoc の後ろでも PR 作成と見なす。
-        (tmp_path / "pr.json").write_text(json.dumps({"head": "claude/issue-116"}))
-        assert "claude/issue-116" in dispatch_context(run_dispatch_bash(cmd, cwd=tmp_path))
-
-    @pytest.mark.parametrize(
-        "cmd",
-        [
-            "git commit -F - <<'EOF'\nsee -f head=claude/issue-9\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
-            "git commit -F - <<'EOF'\n{\"head\": \"claude/issue-9\"}\nEOF\n"
-            "gh api -X POST repos/o/r/pulls --input - <<EOF\n{\"head\": \"claude/issue-116\"}\nEOF",
-        ],
-    )
-    def test_head_is_not_read_from_an_earlier_heredoc(self, cmd: str) -> None:
-        ctx = dispatch_context(run_dispatch_bash(cmd))
-        assert "claude/issue-116" in ctx and "claude/issue-9" not in ctx
-
-    @pytest.mark.parametrize(
-        "cmd",
-        [
-            "git push x\ngh api repos/o/r/pulls -X GET -f head=claude/issue-116",
-            "git push x\ngh api repos/o/r/pulls/5",
-            "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls",
-            "git commit -F - <<'EOF'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116\nEOF",
-            "cat <<'EOF'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116\nEOF\nls",
-        ],
-    )
-    def test_newline_forms_that_are_not_a_pr_creation_get_nothing(self, cmd: str) -> None:
-        proc = run_dispatch_bash(cmd)
-        assert (proc.returncode, proc.stdout.strip()) == (0, "")
-
-    @pytest.mark.parametrize(
-        "cmd",
-        [
-            "ls -la",
-            "git push -u origin claude/issue-74",
-            "gh api repos/o/r/pulls/5",
-            "gh api repos/o/r/pulls -X GET -f head=claude/issue-74",
-            "gh api repos/o/r/pulls/5/comments -f body=x -f head=claude/issue-74",
-            "gh api repos/o/r/issues -f head=claude/issue-74",
-            "echo gh api repos/o/r/pulls -f head=claude/issue-74",
-            "gh api repos/o/r/pulls -f head=claude/happy-fox-1a2b3c",
-            "gh api repos/o/r/pulls -f head=claude/issue-74-retry",
-        ],
-    )
-    def test_everything_else_gets_nothing_and_stays_quiet(self, cmd: str) -> None:
-        proc = run_dispatch_bash(cmd)
-        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
-
-    @pytest.mark.parametrize(
-        "response",
-        [
-            {"stdout": json.dumps({"message": "Validation Failed", "errors": [], "status": "422"})},
-            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
-            {"stdout": json.dumps({"message": "Not Found", "status": "404"}), "stderr": "gh: Not Found (HTTP 404)"},
-        ],
-    )
-    def test_a_failed_pr_creation_gets_nothing_even_when_head_is_in_the_command(self, response: object) -> None:
-        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", tool_response=response)
-        assert (proc.returncode, proc.stdout.strip(), proc.stderr.strip()) == (0, "", "")
-
-    def test_a_pr_creation_without_readable_head_says_so_on_stderr(self) -> None:
-        proc = run_dispatch_bash("gh api repos/o/r/pulls -X POST --input -", tool_response={"stdout": "{}"})
-        assert (proc.returncode, proc.stdout.strip()) == (0, "")
-        assert "head" in proc.stderr
 
 
 def write_dev_workflow(project: Path, body: str | None) -> None:

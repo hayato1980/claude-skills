@@ -1,0 +1,79 @@
+"""CLI: `python3 -m pr_creation hook --plugin-root <根>`（PostToolUse の JSON を標準入力から読み、差し込み文の JSON を標準出力へ）。
+
+終了コード: 0 = 判定した（出力なしも含む。入力が読めない・作成でない・head が claude/issue-<N> でない）/ 1 = 例外（stderr に出す。黙って成功にしない）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from runbook_section import read_section
+
+from .detect import detect, issue_of
+from .render import render
+
+RULES_HEADING = "hook が差し込む最低限"
+MANUAL = "create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。"
+
+
+def _read_file(path: str) -> str | None:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _rules(plugin_root: Path) -> str | None:
+    runbook = plugin_root / "skills" / "review-dialogue" / "runbook.md"
+    try:
+        section = read_section(runbook, RULES_HEADING).strip()
+    except OSError:
+        section = ""
+    if not section:
+        print(f"pr-review-dispatch: runbook に「{RULES_HEADING}」の節が読めませんでした（{runbook}）。最低限の規則の代わりに、runbook を読む案内を差し込みます。", file=sys.stderr)
+        return None
+    return section
+
+
+def hook(plugin_root: Path) -> int:
+    try:
+        event = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0
+    if not isinstance(event, dict):
+        return 0
+    cwd = event.get("cwd") if isinstance(event.get("cwd"), str) else os.getcwd()
+    creation = detect(str(event.get("tool_name") or ""), event.get("tool_input"), event.get("tool_response"),
+                      cwd=cwd, read_file=_read_file)
+    if creation is None:
+        return 0
+    if creation.head is None:
+        print(f"pr-review-dispatch: PostToolUse の入力から head ブランチを読めませんでした。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)
+        return 0
+    issue = issue_of(creation.head)
+    if issue is None:
+        return 0
+    context = render(issue, str(plugin_root), _rules(plugin_root))
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}}, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="pr_creation", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("hook", help="PostToolUse の JSON を読んで差し込み文を出す")
+    p.add_argument("--plugin-root", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        return hook(args.plugin_root)
+    except Exception as e:
+        print(f"pr-review-dispatch: 判定に失敗しました ({type(e).__name__}: {e})。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

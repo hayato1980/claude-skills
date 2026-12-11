@@ -1,0 +1,313 @@
+"""pr_creation の純粋関数（detect / issue_of / render）。subprocess を使わず、PostToolUse の入力に当たる引数だけで確かめる。"""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import Any
+
+import pytest
+
+from pathlib import Path
+
+from conftest import PLUGIN, SCRIPTS
+
+sys.path.insert(0, str(SCRIPTS))
+
+from pr_creation import PrCreation, detect, issue_of, render
+
+CWD = "/work"
+
+
+def bash(command: str, response: object | None = None, *, files: dict[str, str] | None = None) -> PrCreation | None:
+    files = files or {}
+    return detect("Bash", {"command": command}, response, cwd=CWD, read_file=lambda p: files.get(p))
+
+
+def mcp(head: str | None, response: object | None = None) -> PrCreation | None:
+    tool_input: dict[str, Any] = {"owner": "o", "repo": "r", "title": "t", "base": "main"}
+    if head is not None:
+        tool_input["head"] = head
+    return detect("mcp__github__create_pull_request", tool_input, response, cwd=CWD, read_file=lambda p: None)
+
+
+def head_of(result: PrCreation | None) -> str | None:
+    assert result is not None
+    return result.head
+
+
+class TestMcpCreate:
+    def test_head_comes_from_the_tool_input(self) -> None:
+        assert mcp("claude/issue-1429") == PrCreation(head="claude/issue-1429")
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"head": {"ref": "claude/issue-88"}},
+            json.dumps({"head": {"ref": "claude/issue-88"}}),
+            [{"type": "text", "text": json.dumps({"head": {"ref": "claude/issue-88"}})}],
+            {"content": [{"type": "text", "text": json.dumps({"head": {"ref": "claude/issue-88"}})}]},
+        ],
+    )
+    def test_head_comes_from_the_response_when_the_input_has_none(self, response: object) -> None:
+        assert head_of(mcp(None, response)) == "claude/issue-88"
+
+    @pytest.mark.parametrize("response", [None, {"id": 1, "url": "u"}, "not json", []])
+    def test_a_creation_without_a_readable_head_is_still_a_creation(self, response: object) -> None:
+        assert mcp(None, response) == PrCreation(head=None)
+
+    def test_other_tools_are_not_creations(self) -> None:
+        assert detect("Read", {"file_path": "x"}, None, cwd=CWD, read_file=lambda p: None) is None
+
+
+class TestGhApiSpellings:
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "gh api repos/o/r/pulls -X POST -f title=t -f head=claude/issue-74 -f base=main",
+            "gh api repos/o/r/pulls -F head=claude/issue-74 -f title=t",
+            "gh api repos/o/r/pulls --field head=claude/issue-74",
+            "gh api repos/o/r/pulls --raw-field head=claude/issue-74",
+            "gh api repos/o/r/pulls --method POST -f head=claude/issue-74",
+            "gh api repos/o/r/pulls --method=post -f head=claude/issue-74",
+            "gh api -X POST repos/o/r/pulls -f 'head=claude/issue-74'",
+            'gh api repos/o/r/pulls -f head="claude/issue-74" -f base=main',
+            "cd /x && gh api repos/o/r/pulls -f head=claude/issue-74 --jq .html_url",
+            "GH_TOKEN=x gh api repos/o/r/pulls -f head=claude/issue-74",
+            "GH_TOKEN=x FOO=\"a\" gh api repos/o/r/pulls -f head=claude/issue-74",
+            'gh api repos/o/r/pulls -f head=claude/issue-74 -f body="use -X GET"',
+            "gh api repos/o/r/pulls -f body='see -X GET' -f head=claude/issue-74",
+            "(gh api repos/o/r/pulls -f head=claude/issue-74)",
+            "gh api repos/o/r/pulls -f head=claude/issue-74 2>&1 | tail -1",
+        ],
+    )
+    def test_the_head_is_read(self, cmd: str) -> None:
+        assert head_of(bash(cmd)) == "claude/issue-74"
+
+    def test_an_owner_prefix_is_kept_for_issue_of_to_strip(self) -> None:
+        assert head_of(bash("gh api repos/o/r/pulls -f head=hayato1980:claude/issue-74")) == "hayato1980:claude/issue-74"
+
+    def test_a_line_continuation_joins_the_lines(self) -> None:
+        cmd = "gh api repos/o/r/pulls \\\n  -X POST \\\n  -f head=claude/issue-3"
+        assert head_of(bash(cmd)) == "claude/issue-3"
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "ls -la",
+            "git push -u origin claude/issue-74",
+            "gh api repos/o/r/pulls/5",
+            "gh api repos/o/r/pulls -X GET -f head=claude/issue-74",
+            "gh api repos/o/r/pulls/5/comments -f body=x -f head=claude/issue-74",
+            "gh api repos/o/r/issues -f head=claude/issue-74",
+            "echo gh api repos/o/r/pulls -f head=claude/issue-74",
+            "gh api repos/o/r/pulls",
+            "gh api repos/o/r/pulls -q '.[].number'",
+            "gh api repos/o/r/pulls -f body='x' -X GET",
+        ],
+    )
+    def test_everything_else_is_not_a_creation(self, cmd: str) -> None:
+        assert bash(cmd) is None
+
+    def test_a_flag_in_a_quoted_value_does_not_make_a_get_a_creation(self) -> None:
+        assert bash('gh api repos/o/r/pulls --jq "-f x"') is None
+
+
+class TestCommandStructure:
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "git push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "gh api repos/o/r/pulls -q '.[].number'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "jq . <<<foo\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<'EOF'\nmsg\nEOF\ngit push x\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<-EOF\n\tmsg\n\tEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<\"EOF\"\nmsg\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+        ],
+    )
+    def test_a_creation_after_a_newline_or_an_earlier_heredoc(self, cmd: str) -> None:
+        assert head_of(bash(cmd)) == "claude/issue-116"
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "git push x\ngh api repos/o/r/pulls -X GET -f head=claude/issue-116",
+            "git push x\ngh api repos/o/r/pulls/5",
+            "git commit -F - <<'EOF'\nmsg\nEOF\ngh api repos/o/r/pulls",
+            "git commit -F - <<'EOF'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116\nEOF",
+            "cat <<'EOF'\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116\nEOF\nls",
+        ],
+    )
+    def test_a_gh_api_inside_a_heredoc_body_or_a_get_is_not_a_creation(self, cmd: str) -> None:
+        assert bash(cmd) is None
+
+    def test_a_get_followed_by_a_creation_on_a_later_line_is_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls\ngh api repos/o/r/pulls -X POST -f head=claude/issue-5"
+        assert head_of(bash(cmd)) == "claude/issue-5"
+
+    def test_an_unclosed_quote_is_not_a_creation_by_the_command_alone(self) -> None:
+        assert bash("gh api repos/o/r/pulls -X POST -f title='oops -f head=claude/issue-9") is None
+
+    def test_an_unclosed_quote_falls_back_to_the_response(self) -> None:
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+        cmd = "gh api repos/o/r/pulls -X POST -f title='oops"
+        assert head_of(bash(cmd, {"stdout": pr, "stderr": ""})) == "claude/issue-76"
+
+
+class TestHeadSources:
+    def test_head_is_read_from_the_input_file_relative_to_cwd(self) -> None:
+        files = {"/work/pr.json": json.dumps({"title": "t", "head": "claude/issue-75"})}
+        assert head_of(bash("gh api repos/o/r/pulls --input pr.json", files=files)) == "claude/issue-75"
+
+    def test_head_is_read_from_an_absolute_input_file(self) -> None:
+        files = {"/x/pr.json": json.dumps({"head": "claude/issue-75"})}
+        assert head_of(bash("gh api repos/o/r/pulls --input=/x/pr.json", files=files)) == "claude/issue-75"
+
+    def test_an_unreadable_input_file_falls_back_to_the_response(self) -> None:
+        assert bash("gh api repos/o/r/pulls --input missing.json") == PrCreation(head=None)
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "gh api repos/o/r/pulls -X POST --input - <<< \"$BODY\"",
+            'BR=claude/issue-5; gh api repos/o/r/pulls -f title=t -f head="$BR" -f base=main',
+            "gh api repos/o/r/pulls -f head=`git branch --show-current`",
+            "gh api repos/o/r/pulls -f head=${BR}",
+        ],
+    )
+    def test_a_head_the_command_cannot_give_is_read_from_the_created_pr(self, cmd: str) -> None:
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+        assert head_of(bash(cmd, {"stdout": pr, "stderr": ""})) == "claude/issue-76"
+
+    @pytest.mark.parametrize("head", ["$BR", "${BR}", "`git branch --show-current`", "claude/issue-$N"])
+    def test_a_variable_head_in_a_heredoc_body_is_unreadable(self, head: str) -> None:
+        cmd = f'gh api repos/o/r/pulls --input - <<EOF\n{{"head": "{head}"}}\nEOF'
+        assert bash(cmd) == PrCreation(head=None)
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+        assert head_of(bash(cmd, {"stdout": pr})) == "claude/issue-76"
+
+    def test_a_variable_head_in_the_input_file_is_unreadable(self) -> None:
+        files = {"/work/pr.json": json.dumps({"head": "$BR"})}
+        assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
+
+    def test_a_gh_api_called_from_inside_a_python_heredoc_is_not_read(self) -> None:
+        # 扱わない形（detect.py の docstring に理由）。PR は bash の gh api で直接作る旨を、作成前に読まれる案内に書く。
+        cmd = ("python - <<'EOF2'\nimport subprocess\n"
+               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '--input', '-'], input='{}')\nEOF2")
+        assert bash(cmd, {"stdout": "5\nhttps://github.com/o/r/pull/5"}) is None
+
+    def test_a_shell_variable_head_without_a_response_is_unknown(self) -> None:
+        assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None)
+
+    def test_head_is_read_from_a_heredoc_body(self) -> None:
+        cmd = ('gh api -X POST repos/o/r/pulls --input - --jq .html_url <<EOF\n'
+               '{"title":"t","head":"claude/issue-74","base":"main","body":"use -X GET"}\nEOF')
+        assert head_of(bash(cmd, {"stdout": "https://github.com/o/r/pull/9"})) == "claude/issue-74"
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "git commit -F - <<'EOF'\nsee -f head=claude/issue-9\nEOF\ngh api repos/o/r/pulls -X POST -f head=claude/issue-116",
+            "git commit -F - <<'EOF'\n{\"head\": \"claude/issue-9\"}\nEOF\n"
+            "gh api -X POST repos/o/r/pulls --input - <<EOF\n{\"head\": \"claude/issue-116\"}\nEOF",
+        ],
+    )
+    def test_head_is_not_read_from_an_earlier_heredoc(self, cmd: str) -> None:
+        assert head_of(bash(cmd)) == "claude/issue-116"
+
+    def test_a_creation_without_a_readable_head(self) -> None:
+        assert bash("gh api repos/o/r/pulls -X POST --input -", {"stdout": "{}"}) == PrCreation(head=None)
+
+
+class TestFailedCreation:
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"stdout": json.dumps({"message": "Validation Failed", "errors": [], "status": "422"})},
+            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
+            {"stdout": json.dumps({"message": "Not Found", "status": "404"}), "stderr": "gh: Not Found (HTTP 404)"},
+        ],
+    )
+    def test_a_failed_creation_is_not_a_creation(self, response: object) -> None:
+        assert bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", response) is None
+
+    def test_a_pr_response_with_a_message_field_is_still_a_creation(self) -> None:
+        pr = json.dumps({"number": 5, "message": "m", "head": {"ref": "claude/issue-74"}})
+        assert head_of(bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", {"stdout": pr})) == "claude/issue-74"
+
+
+class TestIssueOf:
+    @pytest.mark.parametrize(
+        ("head", "issue"),
+        [("claude/issue-1429", 1429), ("hayato1980:claude/issue-90", 90), ("claude/issue-0", 0)],
+    )
+    def test_issue_branches(self, head: str, issue: int) -> None:
+        assert issue_of(head) == issue
+
+    @pytest.mark.parametrize(
+        "head",
+        [None, "", "claude/happy-fox-1a2b3c", "claude/issue-", "claude/issue-12-extra", "feature/claude/issue-12", "main", "claude/issue-12\n"],
+    )
+    def test_other_heads(self, head: str | None) -> None:
+        assert issue_of(head) is None
+
+
+class TestRender:
+    RULES = "1. 返信の先頭に `[修正]` を付ける。\n2. resolve しない。\n\n自分で `/code-review` は回さない。"
+
+    def test_names_the_issue_branch_and_the_child_file(self) -> None:
+        ctx = render(1429, "/p", self.RULES)
+        assert "#1429" in ctx and "claude/issue-1429" in ctx
+        assert "/p/skills/create-ccw-session/child-review-dispatch.md" in ctx
+        assert "PR 作成後の自動レビュー払い出し" in ctx
+
+    def test_hands_the_lookup_to_the_counterpart_script(self) -> None:
+        ctx = render(7, "/p", self.RULES)
+        assert "scripts/ci/session_closeout.sh --plugin-root /p counterpart --want reviewer --issue 7" in ctx
+        assert "found なら" in ctx and "none なら" in ctx and "ambiguous" in ctx and "automode-blocked" in ctx
+
+    def test_embeds_the_rules_once_when_given(self) -> None:
+        ctx = render(7, "/p", self.RULES)
+        assert "`[修正]` を付ける" in ctx and "resolve しない" in ctx
+        assert ctx.count("/code-review") == 1  # 節に書いてある 1 回だけ。render が足さない
+
+    def test_without_the_rules_only_points_at_the_runbook(self) -> None:
+        ctx = render(7, "/p", None)
+        assert "「修正側の手順」" in ctx and "runbook" in ctx
+        assert "[修正]" not in ctx and "resolve しない" not in ctx  # 規則の写しを持たない
+
+
+class TestHookMain:
+    """`hook` サブコマンドの入口。stdin の JSON を読み、stdout に PostToolUse の出力を書く。"""
+
+    @staticmethod
+    def run(stdin: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+            plugin_root: Path = PLUGIN) -> tuple[int, str, str]:
+        import io
+
+        from pr_creation.__main__ import main
+
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        code = main(["hook", "--plugin-root", str(plugin_root)])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    def test_an_exception_is_loud_and_exit_1(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        import pr_creation.__main__ as cli
+
+        def boom(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(cli, "detect", boom)
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "x"}})
+        code, out, err = self.run(payload, monkeypatch, capsys)
+        assert (code, out) == (1, "") and "boom" in err
+
+    def test_missing_runbook_section_still_dispatches_with_a_warning(self, monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+        payload = json.dumps({"tool_name": "mcp__github__create_pull_request", "tool_input": {"head": "claude/issue-9"}})
+        code, out, err = self.run(payload, monkeypatch, capsys, plugin_root=tmp_path)
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        assert code == 0 and "claude/issue-9" in ctx and "修正側の手順" in ctx
+        assert "runbook" in err

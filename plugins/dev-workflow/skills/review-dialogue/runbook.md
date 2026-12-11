@@ -337,6 +337,8 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 **head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。`create-ccw-session` で払い出された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分自身で review-dialogue セッションを払い出す（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー払い出し」。プラグインの hook が PR 作成直後にこれを思い出させる）。
 
+**PR は bash の `gh api repos/<o>/<r>/pulls` で直接作る（Python などの heredoc の中から呼ばない）。** hook は PR 作成の呼び出しをコマンド行から読むので、heredoc の中の呼び出しは拾えず、この払い出しが差し込まれないまま止まる（理由は `scripts/pr_creation/detect.py` の docstring）。
+
 **それ以外の修正側はこの手順を飛ばす** —— head が `claude/issue-<番号>` でないセッション（ふつうの直接作業）はレビューを自分で払い出さない。線は prompt ではなく head ブランチで引く（`create_session` は `/` で始まる prompt を拒むので、prompt の文面は当てにならない）。レビューは引き続きオーナーが `/create-ccw-session #NNN review-dialogue` で別途払い出す。
 
 ### 2. PR を作ったら必ず自己チェックインを張る

@@ -64,5 +64,6 @@ fi
 # 既存のレビューの確認（counterpart）があるので 2 本は立たない。
 msg+="${msg:+ }claude/issue-${issue} の PR（draft）を作ったら、subscribe してターンを終える前に、オーナーの指示を待たず、"
 msg+="create-ccw-session スキル（dev-workflow）の ${dispatch} の「PR 作成後の自動レビュー払い出し」を自分で実行する（対象 issue: #${issue}）。"
+msg+="PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが払い出されないまま止まる）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'
