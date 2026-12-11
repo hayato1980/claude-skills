@@ -9,6 +9,7 @@ stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファ�
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -75,7 +76,7 @@ class Results(Protocol):
         """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
 
 
-Solve = Callable[[Results], "Verdict | Stop | list[Need]"]
+Solve = Callable[[Results], "Verdict | Stop"]  # 足りない結果は `Ask` を投げて頼む
 
 
 def drive(solve: Solve, results: Results) -> int:
@@ -83,18 +84,18 @@ def drive(solve: Solve, results: Results) -> int:
         try:
             out = solve(results)
         except Ask as ask:
-            out = ask.needs
-        if isinstance(out, (Verdict, Stop)):
+            needs = ask.needs
+            last = results.rerun(needs)
+        else:
             print(out.line())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
-        last = results.rerun(out)
     except Handoff as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
     except (OSError, ValueError, KeyError) as e:
         print(f"結果を読めない: {e}", file=sys.stderr)
         return EXIT_HANDOFF
-    print("\n".join([*(n.line() for n in out), last]))
+    print("\n".join([*(n.line() for n in needs), last]))
     return EXIT_CALL
 
 
@@ -171,3 +172,20 @@ class FileResults:
 
     def rerun(self, needs: list[Need]) -> str:
         return "append-file"
+
+
+def require_self_id(self_id: str | None) -> str:
+    if not self_id:
+        raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
+                         "自分の除外が黙って無効になるので止める")
+    return self_id
+
+
+def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None) -> tuple[Results, bool]:
+    """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
+    if pages or sessions or children:
+        return FileResults(pages, sessions, children), True
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session_id:
+        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
+    return TranscriptResults.from_record(session_id, cursor), False

@@ -14,18 +14,15 @@ import json
 import os
 import sys
 from collections.abc import Callable
-from pathlib import Path
-
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
-from . import results as results_mod
-from .bundles import (SourceRef, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, session_from,
-                      validate_buckets)
-from .counterpart import read_pages
+from .bundles import Session, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, validate_buckets
 from .environment import default_repo, default_self_id
+from .listing import read_details, read_pages
 from .judge import IssueState
-from .loop import EXIT_HANDOFF, Ask, FileResults, Handoff, Need, Results, Stop, TranscriptResults, Verdict, drive
+from .loop import EXIT_HANDOFF, Handoff, Results, Stop, Verdict, drive, open_results, require_self_id
 
 # 実装の PR が出たあとに払い出すので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
@@ -66,31 +63,19 @@ class Options:
     state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは取らない）
 
 
-def solve(results: Results, o: Options) -> Verdict | Stop | list[Need]:
+def solve(results: Results, o: Options) -> Verdict | Stop:
     pages = read_pages(results, o.since)
     validate_buckets(pages)
     grouping = group(pages, o.self_id, {o.issue}, o.repo)
     if grouping.needs_context:
-        wanted = [Need("get_session", {"session_id": s.id}) for s in grouping.needs_context]
-        details: dict[str, SourceRef] = {}
-        missing = []
-        for need in wanted:
-            body = results.get(need)
-            if body is None:
-                missing.append(need)
-                continue
-            assert isinstance(body, results_mod.SessionDetail)
-            d = session_from(body)
-            details[d.id] = SourceRef(d.repo_url, d.revision)
-        if missing:
-            raise Ask(missing)
+        details = read_details(results, grouping.needs_context)
         pages = fill_session_context(pages, details)
         grouping = group(pages, o.self_id, {o.issue}, o.repo)
     stops = _stops(grouping.bundles.get(o.issue, []), o)
     return Stop(tuple(stops)) if stops else Verdict("pass")
 
 
-def _stops(sessions: list, o: Options) -> list[str]:
+def _stops(sessions: list[Session], o: Options) -> list[str]:
     stops: list[str] = []
     skills = find_skills(o.flow)
     if not skills:
@@ -137,9 +122,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     args = ap.parse_args(argv)
     try:
         repo = args.repo or default_repo()
-        if not args.self_id:
-            raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
-                             "自分の除外が黙って無効になるので止める")
+        self_id = require_self_id(args.self_id)
         since = parse_timestamp(args.since) if args.since else None
         state: IssueState | None = None
         if since is None or (not args.allow_spec and args.flow != REVIEW_FLOW):
@@ -149,19 +132,11 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
                 raise ValueError(f"#{args.issue} の issue / PR を取れない: {type(e).__name__}: {e}") from e
             if since is None and state.created_at:
                 since = parse_timestamp(state.created_at)
-        from_files = bool(args.pages or args.session)
-        results: Results
-        if from_files:
-            results = FileResults(args.pages, args.session)
-        else:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-            if not session_id:
-                raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
-            results = TranscriptResults.from_record(session_id, args.cursor)
+        results, _ = open_results(args.pages, args.session, None, args.cursor)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
     # spec の判定は払い出すフローだけ（レビューは、実装の PR が出たあとに払い出すのでマージ済み PR があっても spec ではない）。
     spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-    o = Options(args.issue, args.flow, repo, args.self_id, since, args.allow_duplicate, spec_state)
+    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state)
     return drive(lambda r: solve(r, o), results)

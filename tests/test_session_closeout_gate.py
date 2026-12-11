@@ -227,6 +227,8 @@ class TestSpecIssue:
         assert "#72 の issue / PR を取れない" in err
 
 
+# 結果ファイルを渡す予備の入口の確認（`append-file` で終わる）。記録 fixture の側は「記録モード」の節の
+# test_record_mode_asks_for_get_session_of_a_row_without_context_and_then_passes が受け持つ。
 def test_candidate_row_without_session_context_asks_for_get_session(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     row = _row("session_A", ["tdd", "issue-72"])

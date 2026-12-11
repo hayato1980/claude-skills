@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,10 +16,11 @@ from datetime import datetime
 from pathlib import Path
 
 from . import results as results_mod
-from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, SourceRef, fill_session_context, forget_context, group,
-                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from, should_stop)
+from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
+                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, Ask, FileResults, Handoff, Need, Results, TranscriptResults, Verdict, drive
+from .listing import read_details, read_pages
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
 
 
 @dataclass(frozen=True)
@@ -137,41 +137,11 @@ def solve(results: Results, o: Options) -> Verdict:
     return Verdict("found", found) if len(found) == 1 else Verdict("ambiguous", found)
 
 
-def read_pages(results: Results, since: datetime | None) -> list[Page]:
-    """`list_sessions` のページを、続きが要らなくなるまで先頭から順に読む。足りなければ `Ask`。"""
-    pages: list[Page] = []
-    args: dict[str, object] = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
-    while True:
-        need = Need("list_sessions", dict(args))
-        body = results.get(need)
-        if body is None:
-            raise Ask([need])
-        assert isinstance(body, results_mod.SessionsPage)
-        pages.append(page_from(body))
-        if not pages[-1].has_more or should_stop(pages, since):
-            return pages
-        if pages[-1].last_id is None:
-            raise ValueError("続きがあるのに last_id が無い")
-        args["after_id"] = pages[-1].last_id
-
-
 def _group_confirmed(results: Results, pages: list[Page], o: Options, issues: set[int] | None, prs: set[int] | None) -> tuple[Grouping, list[Page]]:
     """行に載っている session_context は信じず、候補ごとに `get_session` の結果で確かめる。"""
     pages = forget_context(pages)
     grouping = group(pages, o.self_id, issues, o.repo, prs=prs)
-    needs = [Need("get_session", {"session_id": s.id}) for s in grouping.needs_context]
-    details: dict[str, SourceRef] = {}
-    missing = []
-    for need in needs:
-        body = results.get(need)
-        if body is None:
-            missing.append(need)
-            continue
-        assert isinstance(body, results_mod.SessionDetail)
-        d = session_from(body)
-        details[d.id] = SourceRef(d.repo_url, d.revision)
-    if missing:
-        raise Ask(missing)
+    details = read_details(results, grouping.needs_context)
     pages = fill_session_context(pages, details)
     return group(pages, o.self_id, issues, o.repo, prs=prs), pages
 
@@ -205,21 +175,11 @@ def run(argv: list[str]) -> int:
         target = Target.from_args(args)
         repo = args.repo or default_repo()
         since = parse_timestamp(args.since) if args.since else None
-        if not args.self_id:
-            raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
-                             "自分の除外が黙って無効になるので止める")
-        from_files = bool(args.pages or args.session or args.children)
-        results: Results
-        if from_files:
-            results = FileResults(args.pages, args.session, args.children)
-        else:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-            if not session_id:
-                raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
-            results = TranscriptResults.from_record(session_id, args.cursor)
+        self_id = require_self_id(args.self_id)
+        results, from_files = open_results(args.pages, args.session, args.children, args.cursor)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
-    o = Options(want=args.want, target=target, repo=repo, self_id=args.self_id, since=since,
+    o = Options(want=args.want, target=target, repo=repo, self_id=self_id, since=since,
                 parent=args.parent, child=args.child, auto=not from_files)
     return drive(lambda r: solve(r, o), results)
