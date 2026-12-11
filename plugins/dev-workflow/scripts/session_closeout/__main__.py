@@ -1,8 +1,10 @@
 """CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py / self_archive.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
-終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 2 = ページが足りない（次の `after_id` を stderr に出す）/
-3 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）/ 1 = 入力・通信の失敗。
+終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 1 = 入力・通信の失敗。
+`counterpart` と `gate` は 2 = 呼び足しが要る（stdout の `call <tool> <json>` 行と `rerun --cursor` 行 → loop.py）。
+先頭の語が無い既定の問い合わせだけは、2 = ページが足りない（次の `after_id` を stderr に出す）/
+3 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
 """
