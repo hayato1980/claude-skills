@@ -46,6 +46,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 次のラベルが付いたものは候補母集団から除外し、ラベルごとに件数だけ数えておく（手順 7 の出力で使う）。
 
 - `deferred`（前回の棚卸しで「今はやらない」と判断済み）
+- `observation`（観察 issue。着手の対象ではなく、手順 6 で別に扱う）
 - `docs/agents/triage-labels.md` が「棚卸しで除外する」と定めたラベル（例: 外部の上流待ち）
 
 `docs/agents/triage-labels.md` が「子セッションへ払い出せない」と定めたラベル（例: `ready-for-human`）は**除外しない**。人が着手すれば進むので候補に挙げてよいが、手順 7 の `/create-ccw-session` 行は付けない。
@@ -92,6 +93,15 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 対象を深く読み、重複と判断したものは既存の `duplicate` ラベル + 統合先へのコメント案を、見送りと判断したものは `deferred` ラベル + 理由コメント案を用意する（実際の書き込みは手順 7 の承認後）。
 
+### 6b. 観察 issue を見る
+
+手順 3 で除外した open の `observation` issue（`gh api -X GET repos/{owner}/{repo}/issues -f labels=observation -f state=open`）の本文とコメントを読み、記録された**別個のセッション（PR）**を数える。同じ PR からの記録は 1 回とする。
+
+- **格上げ案**: 直近 60 日以内に、別個の PR で 3 回以上記録されたもの。`observation` ラベルを外して通常の issue にする案を出す（タイトルの `観察: ` を外し、実害を 1 行で言えるよう本文の先頭に書き直す案を添える）。格上げ後は通常の候補として次回以降の手順 4 に乗る
+- **close 案**: 最後の記録（本文またはコメント）から 60 日間再発が無いもの。理由コメントつきで close（not planned）する案を出す
+- 同じ内容の観察 issue が複数あれば、統合先を 1 つ決め、`duplicate` ラベル + 統合先へのコメント案を出す
+- どれにも当たらないものは何もしない（件数だけ出力に載せる）
+
 ### 7. 出力する
 
 次の 2 セクションで出力し、**まとめて 1 回**ユーザーに承認を求める。承認されたぶんだけ、tracker への書き込み（ラベル変更・コメント・クローズ）を実行する。承認前に書き込みをしない。tracker へ書くコメントの署名・定型（attribution footer 等）は `docs/agents/issue-tracker.md` に従い、無ければ実行環境の既定の署名に従う。
@@ -103,7 +113,8 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 ## 2. 書き込み提案（承認後まとめて実行）
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
-   末尾: 現在 deferred が N 件（手順 3 で除外した他のラベルも同様に件数を出す）
+   観察 issue: 格上げ（observation を外す）/ 60 日再発なしの close / 重複の統合
+   末尾: 現在 deferred が N 件、observation が M 件（手順 3 で除外した他のラベルも同様に件数を出す）
 ```
 
 ---
