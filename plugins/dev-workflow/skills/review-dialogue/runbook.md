@@ -90,11 +90,11 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 
 ### 2. 相手を起こす（ポーク）
 
-**予約の名前 `[往復] PR #<PR 番号> → …` の形は、`session_closeout self-archive` が「自分の往復の予約」の判定に使う。** 変えるときは `self_archive.py` も直す（直さないと往復のポークが無関係な予約に見えて、修正側が自分を残してしまう）。
+**予約の名前は `scripts/ci/session_closeout.sh --plugin-root <根> trigger-name poke --pr <PR 番号> --partner <相手の役割>` の出力をそのまま `name` に使う。** 名前の規則は `triggers.py` の 1 か所にあり、`self-archive` も同じ規則で「自分の往復の予約」を判定する。
 
 ```
 mcp__claude-code-remote__create_trigger(
-  name="[往復] PR #<PR 番号> → <相手の役割>",
+  name="<trigger-name poke の出力>",
   persistent_session_id="<手順 1 で引いた session_id>",
   run_once_at="<現在の UTC + 1 分、RFC3339>",
   initiation="own_followup",
@@ -111,10 +111,10 @@ mcp__claude-code-remote__create_trigger(
 
 ```
 mcp__claude-code-remote__delete_trigger(trigger_id="<前回張ったチェックイン>")
-mcp__claude-code-remote__send_later(delay_minutes=<5 → 10 → 20 → 40>, message="...", name="[往復] PR #<PR 番号> チェックイン")
+mcp__claude-code-remote__send_later(delay_minutes=<5 → 10 → 20 → 40>, message="...", name="<trigger-name checkin の出力>")
 ```
 
-- **`name` は `[往復] PR #<PR 番号> チェックイン` の形にする。** retro-closeout は、この形で自分のチェックインを探して消し、`session_closeout self-archive` は同じ形を「自分の往復の予約」と判定する（ポークの節の注記と同じ）。別の名前にすると、消されずに残り、修正側が自分を残してしまう。
+- **`name` は `trigger-name checkin --pr <PR 番号> --step <段>` の出力をそのまま使う。** 段は待ちのラダー（5 → 10 → 20 → 40 分）の位置（1〜4）で、名前に載るので、いまの段は `list_triggers` で見える。retro-closeout は `[往復] PR #<番号>` で自分のチェックインを探して消し、`self-archive` は同じ規則で往復の予約と判定する。別の名前にすると、消されずに残り、修正側が自分を残してしまう。旧形式（段の無い `チェックイン`）も往復として認める。
 - **消してから張る。** 「待っているチェックインは常に 1 本」を保つ。消さないと古いものが残って起床が増え、**残り回数も数えられなくなる**。
 - **ラダーは相手の沈黙が続いている間だけ進む。相手が返してきたら 5 に戻す。** これが無いと、往復が順調に 5 ラウンド続いただけで「4 回使い切った」に達してしまう —— 打ち切りは[相手が来ないとき](#相手が来ないとき)の判定であって、ラウンド数の上限ではない。
 - 間隔は **5 → 10 → 20 → 40 分の 4 回（計 75 分）**。相手が黙っている理由は時間とともに変わる —— 最初の数分は「まだ差分を読んでいる」で待てば解決するが、30 分黙っているなら「テストが長い」か「セッションが消えた」で、5 分刻みで突いても解決しない。

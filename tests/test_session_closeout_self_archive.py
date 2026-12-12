@@ -173,3 +173,14 @@ def test_pull_is_no_longer_a_word_of_the_cli(capsys: pytest.CaptureFixture[str])
     with pytest.raises(SystemExit):
         main(["pull", "--tool", "list_triggers", "--out", "x"])
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("name", ["[往復] PR #95 チェックイン 2/4", "[往復] PR #95 → レビュー側"])
+def test_stepped_check_in_and_poke_of_this_pr_do_not_keep_me(tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str) -> None:
+    rc, out = _run(tmp_path, capsys, [_trigger(name, ME)])
+    assert (rc, out) == (0, "archive-self")
+
+
+def test_stepped_check_in_of_another_pr_keeps_me(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out = _run(tmp_path, capsys, [_trigger("[往復] PR #950 チェックイン 1/4", ME)])
+    assert (rc, out) == (0, "keep-self [往復] PR #950 チェックイン 1/4")
