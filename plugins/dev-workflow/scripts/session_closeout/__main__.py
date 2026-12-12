@@ -1,10 +1,10 @@
 """CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `roundtrip` / `trigger-name` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
-`session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
+`session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
-終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 1 = 入力・通信の失敗。
-`counterpart` / `gate` / `self-archive` は 2 = 呼び足しが要る（stdout の `call <tool> <json>` 行と `rerun --cursor` 行 → loop.py）。
-先頭の語が無い既定の問い合わせだけは、2 = ページが足りない（次の `after_id` を stderr に出す）/
-1 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）。
+既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
+（→ loop.py。ページの続きも `session_context` の補完も同じ）。結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、
+記録を読めないとき（サブエージェントの中など）の予備で、呼び足しは `call` 行と `append-file` になる。
+終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
 """
@@ -23,9 +23,11 @@ from pathlib import Path
 from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
-from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, EXIT_INCOMPLETE, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
-                      bucket_short, group, issue_branch, needs_context_message, read_listing, validate_buckets)
+from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
+                      fill_session_context, group, is_truncated, issue_branch, load_pages, next_after_id, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
+from .listing import read_details, read_pages
+from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
 
 _GH_API = "https://api.github.com"
 
@@ -164,63 +166,66 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
 
         return run_gate(args_in[1:], (lambda _repo: fetch) if fetch else _github_from_env)
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
-    ap.add_argument("pages", nargs="+", type=Path, help="list_sessions の結果ファイル（取得順）")
+    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
     ap.add_argument("--pr", type=int, action="append", help="対象を絞る PR 番号（issue を持たない PR の `pr-<番号>` タグ。複数可）")
     ap.add_argument("--self-id", default=_default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[],
-                    help="get_session の結果ファイル（要補完の id ごとに 1 つ。複数可）")
+                    help="get_session の結果ファイル（予備。要補完の id ごとに 1 つ。複数可）")
+    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
     ap.add_argument("--format", choices=["table", "json"], default="table")
     args = ap.parse_args(args_in)
 
     try:
         repo = args.repo or _default_repo()
-    except ValueError as e:
+        if args.pages:
+            next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
+        results, _ = open_results(args.pages, args.session, None, args.cursor)
+    except (OSError, ValueError, Handoff) as e:
         print(e, file=sys.stderr)
-        return 1
+        return EXIT_HANDOFF
+    render = _render_json if args.format == "json" else _render_table
+    return drive(lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render)), results)
 
-    try:
-        pages, truncated = read_listing(args.pages, args.session, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
-        validate_buckets(pages)
-    except ListingIncomplete as e:
-        print(e, file=sys.stderr)
-        return EXIT_INCOMPLETE
-    except (OSError, ValueError) as e:
-        print(f"結果ファイルを読めない: {e}", file=sys.stderr)
-        return 1
-    grouping = group(pages, args.self_id, set(args.issue) if args.issue else None, repo,
-                     truncated_after=STOP_AFTER_ARCHIVED_SESSIONS if truncated else None,
-                     prs=set(args.pr) if args.pr else None)
+
+def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetch | None,
+           fetch_pr: FetchPr | None, render: Callable[..., str]) -> str:
+    """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
+
+    GitHub は、MCP の結果（ページと `get_session`）が揃った後にだけ読む（`loop.py` の「純粋関数」の例外）。"""
+    pages = read_pages(results, None, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
+    validate_buckets(pages)
+    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS)
+    only_issues, only_prs = (set(args.issue) if args.issue else None), (set(args.pr) if args.pr else None)
+    truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
+
+    def regroup(p: list[Page]) -> Grouping:
+        return group(p, args.self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
+
+    grouping = regroup(pages)
     if grouping.needs_context:
-        print(needs_context_message(grouping.needs_context), file=sys.stderr)
-        return 1
+        grouping = regroup(fill_session_context(pages, read_details(results, grouping.needs_context)))
     states: dict[int, IssueState] = {}
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}
     pr_verdicts: dict[int, Verdict] = {}
-    try:
-        get = fetch or _github_from_env(repo)
-        for n, sessions in grouping.bundles.items():
+    get = fetch or _github_from_env(repo)
+    for n, sessions in grouping.bundles.items():
+        try:
+            states[n] = get(n)
+        except (OSError, KeyError, json.JSONDecodeError) as e:
+            raise ValueError(f"#{n} の issue / PR を取れない: {type(e).__name__}: {e}") from e
+        verdicts[n] = judge(sessions, states[n])
+    if grouping.pr_bundles:
+        get_pr = fetch_pr or _github_pr_from_env(repo)
+        for n, sessions in grouping.pr_bundles.items():
             try:
-                states[n] = get(n)
+                prs[n] = get_pr(n)
             except (OSError, KeyError, json.JSONDecodeError) as e:
-                raise ValueError(f"#{n} の issue / PR を取れない: {type(e).__name__}: {e}") from e
-            verdicts[n] = judge(sessions, states[n])
-        if grouping.pr_bundles:
-            get_pr = fetch_pr or _github_pr_from_env(repo)
-            for n, sessions in grouping.pr_bundles.items():
-                try:
-                    prs[n] = get_pr(n)
-                except (OSError, KeyError, json.JSONDecodeError) as e:
-                    raise ValueError(f"PR #{n} を取れない: {type(e).__name__}: {e}") from e
-                pr_verdicts[n] = judge_pr(sessions, prs[n])
-    except ValueError as e:
-        print(e, file=sys.stderr)
-        return 1
-    render = _render_json if args.format == "json" else _render_table
-    print(render(grouping, states, verdicts, prs, pr_verdicts))
-    return 0
+                raise ValueError(f"PR #{n} を取れない: {type(e).__name__}: {e}") from e
+            pr_verdicts[n] = judge_pr(sessions, prs[n])
+    return render(grouping, states, verdicts, prs, pr_verdicts)
 
 
 if __name__ == "__main__":
