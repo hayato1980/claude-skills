@@ -22,7 +22,6 @@ KNOWN_BUCKETS = frozenset({BUCKET_WORKING, BUCKET_BLOCKED, BUCKET_FAILED, _BUCKE
 
 
 EXIT_INCOMPLETE = 2
-EXIT_NEEDS_CONTEXT = 3
 STOP_AFTER_ARCHIVED_SESSIONS = 200  # 末尾からアーカイブ済みの行がこの件数続いたら打ち切る。ページ数ではなく件数で数える（1 ページの件数を変えても判定が変わらない。#98）
 LIST_SESSIONS_LIMIT = 20  # `list_sessions` を呼ぶときの `limit`。散文（runbook 手順 1）と stderr の指示の値の正本はここ（#98）
 CLOSEOUT_LIST_SESSIONS_LIMIT = 100  # `session-closeout` の束ねは全ページを読むので大きく取る（呼び足しを増やさないため。#123）

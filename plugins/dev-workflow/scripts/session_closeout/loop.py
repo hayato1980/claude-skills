@@ -144,8 +144,10 @@ class TranscriptResults:
 class FileResults:
     """予備: 保存ファイルから読む。`list_sessions` はページを取得順に、`get_session` は id で引く。"""
 
-    def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None) -> None:
+    def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None, triggers: list[Path] | None = None) -> None:
         self._pages = pages
+        self._triggers = triggers or []
+        self._asked_triggers = 0
         self._sessions = sessions
         self._children = children
         self._asked_pages = 0
@@ -158,6 +160,9 @@ class FileResults:
             # （ページの JSON は自分がどの after_id で引かれたかを持たない）。
             n, self._asked_pages = self._asked_pages, self._asked_pages + 1
             return self._read(need, self._pages[n]) if n < len(self._pages) else None
+        if need.tool == "list_triggers":
+            n, self._asked_triggers = self._asked_triggers, self._asked_triggers + 1  # list_sessions のページと同じ（取得順に n 番目）
+            return self._read(need, self._triggers[n]) if n < len(self._triggers) else None
         if need.tool == "get_session":
             wanted = need.args.get("session_id")
             for p in self._sessions:
@@ -181,10 +186,11 @@ def require_self_id(self_id: str | None) -> str:
     return self_id
 
 
-def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None) -> tuple[Results, bool]:
+def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
+                 triggers: list[Path] | None = None) -> tuple[Results, bool]:
     """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
-    if pages or sessions or children:
-        return FileResults(pages, sessions, children), True
+    if pages or sessions or children or triggers:
+        return FileResults(pages, sessions, children, triggers), True
     session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not session_id:
         raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")

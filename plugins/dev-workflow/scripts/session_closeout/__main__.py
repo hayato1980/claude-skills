@@ -1,10 +1,10 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `pull` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / pull.py / self_archive.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
 終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 1 = 入力・通信の失敗。
-`counterpart` と `gate` は 2 = 呼び足しが要る（stdout の `call <tool> <json>` 行と `rerun --cursor` 行 → loop.py）。
+`counterpart` / `gate` / `self-archive` は 2 = 呼び足しが要る（stdout の `call <tool> <json>` 行と `rerun --cursor` 行 → loop.py）。
 先頭の語が無い既定の問い合わせだけは、2 = ページが足りない（次の `after_id` を stderr に出す）/
-3 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）。
+1 = list_sessions の行に session_context が無く、get_session での補完が要る（id を stderr に出す）。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
-from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
+from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, EXIT_INCOMPLETE, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, ListingIncomplete,
                       bucket_short, group, issue_branch, needs_context_message, read_listing, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 
@@ -143,10 +143,6 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .list_call import run as run_list_call
 
         return run_list_call(args_in[1:])
-    if args_in[:1] == ["pull"]:
-        from .pull import run as run_pull
-
-        return run_pull(args_in[1:])
     if args_in[:1] == ["self-archive"]:
         from .self_archive import run as run_self_archive
 
@@ -190,7 +186,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
                      prs=set(args.pr) if args.pr else None)
     if grouping.needs_context:
         print(needs_context_message(grouping.needs_context), file=sys.stderr)
-        return EXIT_NEEDS_CONTEXT
+        return 1
     states: dict[int, IssueState] = {}
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}

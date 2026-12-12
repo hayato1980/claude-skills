@@ -32,7 +32,7 @@ Use this skill when: 払い出した子セッションが溜まり、終わっ�
 **エージェントがやるのは `list_sessions` を呼ぶことだけ。** 束ね・判定はスクリプトが行う。`list_sessions` は MCP ツールでしか呼べないので、そこだけが手作業として残る。
 
 ```
-scripts/ci/session_closeout.sh --plugin-root <根> list-call --for closeout   # 出た 1 行（`list_sessions(mine=true, limit=…)`）をそのまま MCP で呼ぶ。件数はここが正本。結果はファイルに保存されるとは限らない（画面に返る場合は runbook の `pull` で取り出す）
+scripts/ci/session_closeout.sh --plugin-root <根> list-call --for closeout   # 出た 1 行（`list_sessions(mine=true, limit=…)`）をそのまま MCP で呼ぶ。件数はここが正本。結果はファイルに保存されるとは限らない（保存されたときはそのパスを渡す。画面に返ったときは本文をファイルに書き写して渡す）
 ```
 
 ```bash

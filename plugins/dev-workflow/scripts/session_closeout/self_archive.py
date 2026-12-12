@@ -1,12 +1,12 @@
 """`self-archive`: retro-closeout が自分をアーカイブしてよいかを判定する。
 
+既定ではセッションの記録（jsonl）から `list_triggers` の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも同じ）。
+結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備（取得順。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
-入力は `list_triggers(enabled=true, limit=100)` の結果ファイル（取得順。実際の形は `{"data": […], "has_more": …, "next_cursor": …}`。
-`pull --tool list_triggers` で取り出せる。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
+呼び足しは `call list_triggers {"enabled":true,"limit":100,"cursor":…}` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
 残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `[往復] PR #<--pr>` で始まらない（番号は最後まで一致）。
 `[往復] PR #<番号> → …` の名前の形は review-dialogue の runbook が決めている。
-終了コード: 0 = 判定を出した / 2 = 最後のページに `has_more` / `next_cursor` が残っている（stderr に出す）/
-1 = 自分の session id が決まらない、または入力を読めない（どれも自分をアーカイブ対象にしない）。
+終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自分をアーカイブ対象にしない）。
 """
 
 from __future__ import annotations
@@ -16,36 +16,51 @@ import re
 import sys
 from pathlib import Path
 
-from .bundles import EXIT_INCOMPLETE
-from . import results
+from . import results as results_mod
 from .environment import default_self_id
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
+
+
+def read_pages(results: Results) -> list[results_mod.TriggersPage]:
+    """`list_triggers` のページを、続きが無くなるまで先頭から順に読む。足りなければ `Ask`。"""
+    pages: list[results_mod.TriggersPage] = []
+    args: dict[str, object] = {"enabled": True, "limit": 100}
+    while True:
+        need = Need("list_triggers", dict(args))
+        body = results.get(need)
+        if body is None:
+            raise Ask([need])
+        assert isinstance(body, results_mod.TriggersPage)
+        pages.append(body)
+        if not body.has_more and not body.next_cursor:
+            return pages
+        if not body.next_cursor:
+            raise ValueError("続きがあるのに next_cursor が無い")
+        args["cursor"] = body.next_cursor
+
+
+def solve(results: Results, pr: int, self_id: str) -> Verdict:
+    kept: list[str] = []
+    for page in read_pages(results):
+        for trigger in page.data:
+            own_roundtrip = re.match(rf"\[往復\] PR #{pr}(?!\d)", trigger.get("name", "")) is not None
+            if trigger.get("enabled") and trigger.get("persistent_session_id") == self_id and not own_roundtrip:
+                kept.append(trigger["name"])
+    return Verdict("keep-self", (", ".join(kept),)) if kept else Verdict("archive-self")  # 名前は `, ` でつなぐ
 
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh self-archive", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pages", nargs="+", type=Path, help="list_triggers の結果ファイル（取得順）")
+    ap.add_argument("pages", nargs="*", type=Path, help="list_triggers の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--pr", type=int, required=True, help="いま締める PR の番号")
     ap.add_argument("--self-id", default=default_self_id(), help="自分の session id（既定は環境変数から）")
+    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
     args = ap.parse_args(argv)
-    if not args.self_id:
-        print("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
-              "判定できないので、自分はアーカイブ対象にしない。", file=sys.stderr)
-        return 1
     try:
-        pages = [results.read_triggers(path.read_text(encoding="utf-8")) for path in args.pages]
-    except (OSError, ValueError) as e:
-        print(f"結果ファイルを読めない: {e}", file=sys.stderr)
-        return 1
-    if pages[-1].has_more or pages[-1].next_cursor:
-        print(f"続きのページがある。list_triggers を cursor={pages[-1].next_cursor} で呼び足し、"
-              "保存したファイルを末尾に足して再実行する。", file=sys.stderr)
-        return EXIT_INCOMPLETE
-    kept: list[str] = []
-    for page in pages:
-        for trigger in page.data:
-            own_roundtrip = re.match(rf"\[往復\] PR #{args.pr}(?!\d)", trigger.get("name", "")) is not None
-            if trigger.get("enabled") and trigger.get("persistent_session_id") == args.self_id and not own_roundtrip:
-                kept.append(trigger["name"])
-    print(f"keep-self {', '.join(kept)}" if kept else "archive-self")
-    return 0
+        self_id = require_self_id(args.self_id)
+        results, _ = open_results([], [], None, args.cursor, triggers=args.pages)
+    except (ValueError, Handoff) as e:
+        print(f"{e}。判定できないので、自分はアーカイブ対象にしない。", file=sys.stderr)
+        return EXIT_HANDOFF
+    return drive(lambda r: solve(r, args.pr, self_id), results)
