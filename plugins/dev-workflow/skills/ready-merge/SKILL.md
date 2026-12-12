@@ -59,8 +59,8 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 
 ## 手動確認手順
 
-手元ゲートの設定の読み取りと、ready 化・コメントの有無は pytest で検査済み（偽の API サーバへ `READY_MERGE_GH_API` で向ける）。
-実際の GitHub との結線は次で確認する。
+手元ゲート・ready 化（GraphQL → REST shim）・CI 待ち（タイムアウト・stale な baseline）・マージのステータス（405 / 409 / 500）・引数と設定のエラーは、偽の GitHub（`tests/fake_github.py`。`READY_MERGE_GH_API` で向ける）に対する pytest で検査済み。stdout の最後の `result:` 行・終了コード・PUT merge の回数を一緒に確かめている。
+テストが偽にしている部分（実際の GitHub と agent proxy の応答）との結線は次で確認する。
 
 - draft PR に対して実行し、「ready 化 → CI green → マージ」まで一連通ること
 - CI を意図的に失敗させた draft PR に対して実行し、「報告して非ゼロ終了（マージしない）」こと

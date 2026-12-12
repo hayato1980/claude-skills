@@ -44,11 +44,12 @@ finish() {
 }
 trap finish EXIT
 
-# 失敗して終える。$1: 結果の語、$2: 人向けの文言（標準エラーへ）。終了コードは常に 1。
+# 失敗して終える。$1: 結果の語、$2 以降: 人向けの文言（見出し、補足の順に 1 引数 1 行で標準エラーへ）。終了コードは常に 1。
+# コマンド置換の中で呼ぶと RESULT が親に届かず internal-error になる。親のシェルで呼ぶこと。
 die() {
   RESULT="$1"
   shift
-  [ $# -eq 0 ] || echo "$*" >&2
+  [ $# -eq 0 ] || printf '%s\n' "$@" >&2
   exit 1
 }
 
@@ -186,26 +187,27 @@ _api() {
 _api_body() { printf '%s' "$1" | sed '$d'; }
 _api_status() { printf '%s' "$1" | tail -n1; }
 
-# _api を呼び、200 以外ならラベル付きメッセージを stderr に出して即終了する。
-# 200 ならボディを stdout に返す。「$(_api_status ...) != 200 なら echo して exit 1」
-# という同型のブロックが何箇所にも分かれていたのをここへ集約した。
-# $1: HTTP method, $2: 完全な URL, $3: 失敗時のラベル, $4: リクエストボディ（省略可）
-_api_or_die() {
-  local method="$1" url="$2" label="$3" data="${4:-}"
-  local resp status
-  resp=$(_api "$method" "$url" "$data")
-  status=$(_api_status "$resp")
-  if [ "$status" != "200" ]; then
-    die api-error "${label}（HTTP ${status}）: $(_api_body "$resp")"
-  fi
-  _api_body "$resp"
+# _api を呼び、応答を API_STATUS と API_BODY に入れる（コマンド置換の外で呼ぶので、続く die の RESULT が親に届く）。
+# $1: HTTP method, $2: 完全な URL, $3: リクエストボディ（省略可）
+_call() {
+  local resp
+  resp=$(_api "$1" "$2" "${3:-}")
+  API_STATUS=$(_api_status "$resp")
+  API_BODY=$(_api_body "$resp")
+}
+
+# _call を呼び、200 以外ならラベル付きメッセージを stderr に出して api-error で終える。
+# $1: 失敗時のラベル, $2: HTTP method, $3: 完全な URL, $4: リクエストボディ（省略可）
+_call_or_die() {
+  _call "$2" "$3" "${4:-}"
+  [ "$API_STATUS" = "200" ] || die api-error "${1}（HTTP ${API_STATUS}）: ${API_BODY}"
 }
 
 # 手元ゲート。draft → ready 化する経路から呼ぶ。失敗したら exit 1 で ready 化に進ませない。
 # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
 # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
 run_local_gate() {
-  local local_gate_commands comment_payload comment_resp comment_status
+  local local_gate_commands comment_payload
   local local_head_sha gate_command gate_exit
   # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
   # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
@@ -215,11 +217,10 @@ run_local_gate() {
   elif [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
     # 抜け道を使った理由は、ready 化の **前** に PR へ残す。残せないまま通さない（失敗したら ready にしない）。
     comment_payload=$(jq -n --arg body "[ready-merge] 手元ゲートを省略しました: ${SKIP_LOCAL_GATE_REASON}" '{body: $body}')
-    comment_resp=$(_api POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" "$comment_payload")
-    comment_status=$(_api_status "$comment_resp")
-    if [ "$comment_status" != "201" ]; then
-      echo "理由を残せないまま省略できないので、ready にしません。" >&2
-      die skip-comment-failed "手元ゲートを省略した理由の PR コメントに失敗しました（HTTP ${comment_status}）: $(_api_body "$comment_resp")"
+    _call POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" "$comment_payload"
+    if [ "$API_STATUS" != "201" ]; then
+      die skip-comment-failed "手元ゲートを省略した理由の PR コメントに失敗しました（HTTP ${API_STATUS}）: ${API_BODY}" \
+        "理由を残せないまま省略できないので、ready にしません。"
     fi
     echo "手元ゲートを省略します（理由を PR #${PR_NUMBER} にコメントしました）: ${SKIP_LOCAL_GATE_REASON}"
   elif [ -n "$local_gate_commands" ]; then
@@ -228,14 +229,14 @@ run_local_gate() {
     # 手元の HEAD が PR の head と一致し、未コミットの変更が無いことを確かめる。
     local_head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
     if [ "$local_head_sha" != "$pr_head_sha" ]; then
-      echo "  手元の HEAD: ${local_head_sha}" >&2
-      echo "  PR の head : ${pr_head_sha}" >&2
-      echo "PR のブランチをチェックアウトして最新にしてから再実行してください。" >&2
-      die local-head-mismatch "手元の HEAD が PR #${PR_NUMBER} の head と一致しません。ready にしません。"
+      die local-head-mismatch "手元の HEAD が PR #${PR_NUMBER} の head と一致しません。ready にしません。" \
+        "  手元の HEAD: ${local_head_sha}" \
+        "  PR の head : ${pr_head_sha}" \
+        "PR のブランチをチェックアウトして最新にしてから再実行してください。"
     fi
     if [ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]; then
-      echo "コミットするか退避してから再実行してください。" >&2
-      die local-dirty "作業ツリーに未コミットの変更があります。手元だけにある変更で通ってしまうため、ready にしません。"
+      die local-dirty "作業ツリーに未コミットの変更があります。手元だけにある変更で通ってしまうため、ready にしません。" \
+        "コミットするか退避してから再実行してください。"
     fi
     while IFS= read -r gate_command; do
       echo "手元ゲート: ${gate_command}"
@@ -246,8 +247,7 @@ run_local_gate() {
       gate_exit=$?
       set -e
       if [ "$gate_exit" -ne 0 ]; then
-        echo "ready にしません。" >&2
-        die local-gate-failed "手元ゲートが失敗しました（終了コード ${gate_exit}）: ${gate_command}"
+        die local-gate-failed "手元ゲートが失敗しました（終了コード ${gate_exit}）: ${gate_command}" "ready にしません。"
       fi
     done <<< "$local_gate_commands"
   fi
@@ -314,8 +314,8 @@ run_post_merge_checks() {
 # ---- PR 番号の解決 ----
 if [ -z "$PR_NUMBER" ]; then
   branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)
-  body=$(_api_or_die GET "${GH_API}/repos/${OWNER}/${REPO}/pulls?head=${OWNER}:${branch}&state=open" "PR検索に失敗しました")
-  PR_NUMBER=$(printf '%s' "$body" | jq -r '.[0].number // empty')
+  _call_or_die "PR検索に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/pulls?head=${OWNER}:${branch}&state=open"
+  PR_NUMBER=$(printf '%s' "$API_BODY" | jq -r '.[0].number // empty')
   if [ -z "$PR_NUMBER" ]; then
     die pr-not-found "ブランチ '${branch}' に対応する open PR が見つかりません。PR番号を引数で指定してください。"
   fi
@@ -325,11 +325,10 @@ readonly PR_NUMBER
 echo "対象PR: #${PR_NUMBER}"
 
 # ---- PR 状態の取得 ----
-pr_resp=$(_api GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}")
-pr_status=$(_api_status "$pr_resp")
-[ "$pr_status" != "404" ] || die pr-not-found "PR #${PR_NUMBER} が見つかりません（HTTP 404）"
-[ "$pr_status" = "200" ] || die api-error "PR #${PR_NUMBER} の取得に失敗しました（HTTP ${pr_status}）: $(_api_body "$pr_resp")"
-pr_body=$(_api_body "$pr_resp")
+_call GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}"
+[ "$API_STATUS" != "404" ] || die pr-not-found "PR #${PR_NUMBER} が見つかりません（HTTP 404）"
+[ "$API_STATUS" = "200" ] || die api-error "PR #${PR_NUMBER} の取得に失敗しました（HTTP ${API_STATUS}）: ${API_BODY}"
+pr_body="$API_BODY"
 
 pr_state=$(printf '%s' "$pr_body" | jq -r '.state')
 pr_merged=$(printf '%s' "$pr_body" | jq -r '.merged')
@@ -358,9 +357,9 @@ if [ "$pr_draft" = "true" ]; then
   # judge_gate_checks.sh にこの id を渡し、これより新しい run だけを見させる。
   # ここで失敗を 0 にフォールバックすると S-6 対策が無言で無効化され、stale な green を
   # 今回の結果として読んでマージしうる。他の API 失敗と同じく
-  # _api_or_die で exit 1 に倒す（fail-open ではなく fail-closed）。
-  baseline_body=$(_api_or_die GET "$CHECK_RUNS_URL" "baseline 取得に失敗しました")
-  BASELINE_ID=$(printf '%s' "$baseline_body" | jq -r '[.check_runs[].id] | max // 0')
+  # _call_or_die で api-error に倒す（fail-open ではなく fail-closed）。
+  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  BASELINE_ID=$(printf '%s' "$API_BODY" | jq -r '[.check_runs[].id] | max // 0')
   readonly BASELINE_ID
 
   echo "PR #${PR_NUMBER} を ready for review にします。"
@@ -377,16 +376,15 @@ if [ "$pr_draft" = "true" ]; then
   # GitHub 側が下の variables から解決する。展開させると空文字になりクエリが壊れる。
   mutation='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }'
   gql_payload=$(jq -n --arg query "$mutation" --arg id "$pr_node_id" '{query: $query, variables: {id: $id}}')
-  gql_resp=$(_api POST "$GH_GRAPHQL_API" "$gql_payload")
-  gql_status=$(_api_status "$gql_resp")
-  gql_body=$(_api_body "$gql_resp")
+  _call POST "$GH_GRAPHQL_API" "$gql_payload"
+  gql_status="$API_STATUS"
+  gql_body="$API_BODY"
 
   if [ "$gql_status" = "403" ] && printf '%s' "$gql_body" | jq -e '.message | test("Claude Code sessions"; "i")' >/dev/null 2>&1; then
     echo "agent proxy が GraphQL をブロックしました。REST shim (ccr/ready_for_review) にフォールバックします。"
-    shim_resp=$(_api POST "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/ccr/ready_for_review")
-    shim_status=$(_api_status "$shim_resp")
-    if [ "$shim_status" != "200" ]; then
-      die ready-failed "ready化に失敗しました（shim, HTTP ${shim_status}）: $(_api_body "$shim_resp")"
+    _call POST "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/ccr/ready_for_review"
+    if [ "$API_STATUS" != "200" ]; then
+      die ready-failed "ready化に失敗しました（shim, HTTP ${API_STATUS}）: ${API_BODY}"
     fi
   elif [ "$gql_status" != "200" ] || printf '%s' "$gql_body" | jq -e '.errors' >/dev/null 2>&1; then
     die ready-failed "ready化に失敗しました（HTTP ${gql_status}）: ${gql_body}"
@@ -412,8 +410,8 @@ else
   # 数秒〜数十秒遅れることがある。1回だけ猶予を置いて再確認し、
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
   for _attempt in 1 2; do
-    precheck_body=$(_api_or_die GET "$CHECK_RUNS_URL" "check-runs 取得に失敗しました")
-    precheck_count=$(printf '%s' "$precheck_body" | jq -r --arg jobs "$GATE_BLOCKING_JOBS" '
+    _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
+    precheck_count=$(printf '%s' "$API_BODY" | jq -r --arg jobs "$GATE_BLOCKING_JOBS" '
       ($jobs | split("\n") | map(select(test("\\S")))) as $jobs
       | [.check_runs[] | select(.name as $n | $jobs | index($n))] | length
     ')
@@ -425,8 +423,8 @@ else
     fi
   done
   if [ "$precheck_count" -eq 0 ]; then
-    echo "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。" >&2
-    die no-ci-run "この head SHA (${pr_head_sha}) に対する CI run がありません。"
+    die no-ci-run "この head SHA (${pr_head_sha}) に対する CI run がありません。" \
+      "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。"
   fi
 fi
 
@@ -440,12 +438,12 @@ runs_file="${tmp_dir}/check-runs.json"
 while :; do
   elapsed=$(( $(date +%s) - start_ts ))
   if [ "$elapsed" -ge "$TIMEOUT_SECONDS" ]; then
-    echo "確認: https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}/checks" >&2
-    die timeout "タイムアウトしました（${TIMEOUT_SECONDS}秒）。判定不能のためマージしません。"
+    die timeout "タイムアウトしました（${TIMEOUT_SECONDS}秒）。判定不能のためマージしません。" \
+      "確認: https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}/checks"
   fi
 
-  checks_body=$(_api_or_die GET "$CHECK_RUNS_URL" "check-runs 取得に失敗しました")
-  printf '%s' "$checks_body" > "$runs_file"
+  _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  printf '%s' "$API_BODY" > "$runs_file"
 
   set +e
   judge_output=$(bash "$JUDGE_SCRIPT" "$runs_file" "$BASELINE_ID")
@@ -464,8 +462,7 @@ while :; do
       break
       ;;
     1)
-      echo "$judge_output" >&2
-      die ci-red "CI red。マージしません。"
+      die ci-red "CI red。マージしません。" "$judge_output"
       ;;
     2)
       sleep "$POLL_INTERVAL_SECONDS"
@@ -482,14 +479,13 @@ done
 # sha を指定しないと「判定した SHA」と「実際にマージする SHA」がずれ、CI が一度も
 # 走っていない新しい head を素通りでマージしうる（本ゲートの目的そのものに関わる）。ずれていれば GitHub 側が 409 を返すので、それを検出する。
 merge_payload=$(jq -n --arg sha "$pr_head_sha" '{merge_method: "squash", sha: $sha}')
-merge_resp=$(_api PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "$merge_payload")
-merge_status=$(_api_status "$merge_resp")
-merge_resp_body=$(_api_body "$merge_resp")
-case "$merge_status" in
+_call PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "$merge_payload"
+merge_resp_body="$API_BODY"
+case "$API_STATUS" in
   200) ;;
   405) die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}" ;;
   409) die head-moved "マージできません（HTTP 409。判定した head ${pr_head_sha} から head が動きました）: ${merge_resp_body}" ;;
-  *) die api-error "マージに失敗しました（HTTP ${merge_status}）: ${merge_resp_body}" ;;
+  *) die api-error "マージに失敗しました（HTTP ${API_STATUS}）: ${merge_resp_body}" ;;
 esac
 # マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
 merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)

@@ -6,141 +6,35 @@ GitHub には触れない: READY_MERGE_GH_API で向き先を手元の偽 API �
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
-from conftest import SCRIPTS
+from fake_github import DRAFT_RUNS, GATE_DOC, FakeGitHub, git, run, run_script, serve, serve_handler
 
-SCRIPT = SCRIPTS / "ready_wait_merge.sh"
 PR = 7
-GATE_DOC_WITH_COMMANDS = "## CI で止めるジョブ\n\n- `gate`\n\n## ready 前に実行するコマンド\n\n{commands}\n"
-GATE_DOC_WITHOUT_COMMANDS = "## CI で止めるジョブ\n\n- `gate`\n"
-
-
-@dataclass
-class FakeGitHub:
-    """偽の GitHub API。受けたリクエストを `requests` に (method, path, body) で残す。"""
-
-    head_sha: str
-    draft: bool = True
-    comment_status: int = 201
-    conclusion: str = "success"
-    merge_sha: str = ""
-    job_name: str = "gate"
-    requests: list[tuple[str, str, str]] = field(default_factory=list)
-    _check_runs_calls: int = 0
-
-    def calls(self, method: str, suffix: str) -> list[str]:
-        return [body for m, path, body in self.requests if m == method and path.endswith(suffix)]
-
-    @property
-    def ready_calls(self) -> int:
-        return len(self.calls("POST", "/graphql"))
-
-    @property
-    def merge_calls(self) -> int:
-        return len(self.calls("PUT", f"/pulls/{PR}/merge"))
-
-    @property
-    def comments(self) -> list[str]:
-        return [json.loads(body)["body"] for body in self.calls("POST", f"/issues/{PR}/comments")]
-
-    def respond(self, method: str, path: str) -> tuple[int, object]:
-        if method == "GET" and path == f"/repos/acme/widgets/pulls/{PR}":
-            return 200, {"state": "open", "merged": False, "draft": self.draft, "node_id": "N", "head": {"sha": self.head_sha}}
-        if method == "GET" and path.startswith(f"/repos/acme/widgets/commits/{self.head_sha}/check-runs"):
-            self._check_runs_calls += 1
-            # draft の最初の 1 回は baseline 取得（run 無し）。以後は baseline より新しい成功 run を返す。
-            if self.draft and self._check_runs_calls == 1:
-                return 200, {"check_runs": []}
-            run = {"id": 5, "name": self.job_name, "status": "completed", "conclusion": self.conclusion, "html_url": "u"}
-            return 200, {"check_runs": [run]}
-        if method == "POST" and path == "/graphql":
-            return 200, {"data": {"markPullRequestReadyForReview": {"pullRequest": {"number": PR, "isDraft": False}}}}
-        if method == "POST" and path == f"/repos/acme/widgets/issues/{PR}/comments":
-            return self.comment_status, {"id": 1}
-        if method == "PUT" and path == f"/repos/acme/widgets/pulls/{PR}/merge":
-            return 200, {"merged": True, "sha": self.merge_sha}
-        return 404, {"message": "unexpected"}
-
-
-@contextmanager
-def serve(handler_cls: type[BaseHTTPRequestHandler], host: str = "127.0.0.1") -> Iterator[int]:
-    """handler_cls を受ける HTTP サーバを起動し、ポートを返す。抜けるときに止める。"""
-    server = ThreadingHTTPServer((host, 0), handler_cls)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield server.server_port
-    finally:
-        server.shutdown()
-        server.server_close()
+GATE_DOC_WITH_COMMANDS = GATE_DOC + "\n## ready 前に実行するコマンド\n\n{commands}\n"
 
 
 @pytest.fixture
 def fake_github(repo: Path) -> Iterator[tuple[FakeGitHub, str]]:
-    state = FakeGitHub(head_sha=local_head(repo))
-
-    class Handler(BaseHTTPRequestHandler):
-        def _handle(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(length).decode() if length else ""
-            state.requests.append((self.command, self.path, body))
-            status, payload = state.respond(self.command, self.path.split("?")[0])
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        do_GET = do_POST = do_PUT = _handle
-
-        def log_message(self, *_args: object) -> None:
-            pass
-
-    with serve(Handler) as port:
-        yield state, f"http://127.0.0.1:{port}"
-
-
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+    """draft の PR（baseline は run 無し、ready 化後は成功 run）を返す偽 GitHub。head は手元の HEAD に合わせる。"""
+    state = FakeGitHub(head_sha=local_head(repo), draft=True, check_runs=DRAFT_RUNS)
+    with serve(state) as api:
+        yield state, api
 
 
 def local_head(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    """GATE_DOC を未設定で持つ、コミット済みの偽の利用側リポジトリ。"""
-    path = tmp_path / "repo"
-    (path / "docs" / "agents").mkdir(parents=True)
-    git(path.parent, "init", "-q", str(path))
-    git(path, "remote", "add", "origin", "https://github.com/acme/widgets.git")
-    set_gate_doc(path, GATE_DOC_WITHOUT_COMMANDS)
-    return path
-
-
 def set_gate_doc(repo: Path, body: str) -> None:
     (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(body, encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "gate doc", "--allow-empty")
-
-
-def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
-    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False, env=env, cwd=repo)
 
 
 def sync_fake_head_to_local(repo: Path, fake: FakeGitHub) -> None:
@@ -339,7 +233,7 @@ class TestJobNameWithSpaces:
     def test_already_ready_pr_with_spaced_job_name_is_merged(self, repo: Path, fake_github: tuple[FakeGitHub, str]) -> None:
         fake, api = fake_github
         fake.draft = False
-        fake.job_name = self.JOB
+        fake.check_runs = [[], [run(5, name=self.JOB)]]
         set_gate_doc(repo, f"## CI で止めるジョブ\n\n- `{self.JOB}`\n")
         sync_fake_head_to_local(repo, fake)
 
@@ -367,7 +261,7 @@ class TestNoMerge:
 
     def test_red_reports_like_before_and_does_not_merge(self, repo: Path, fake_github: tuple[FakeGitHub, str]) -> None:
         fake, api = fake_github
-        fake.conclusion = "failure"
+        fake.check_runs = [[], [run(5, "failure")]]
 
         proc = run_script(repo, api, "--no-merge", str(PR))
 
@@ -538,7 +432,7 @@ class TestApiEndpointGuard:
     def test_host_outside_the_allowlist_is_refused_without_calling_the_api(self, repo: Path) -> None:
         seen: list[str] = []
         # 127.0.0.2 は loopback 帯だが、許すのは 127.0.0.1 と localhost だけ。
-        with serve(self._recording_handler(seen), host="127.0.0.2") as port:
+        with serve_handler(self._recording_handler(seen), host="127.0.0.2") as port:
             proc = run_script(repo, f"http://127.0.0.2:{port}", str(PR))
 
         assert proc.returncode == 1
@@ -551,7 +445,7 @@ class TestApiEndpointGuard:
     ) -> None:
         # curl は http://127.0.0.1:80@127.0.0.2:<port> を「userinfo 127.0.0.1:80、ホスト 127.0.0.2」と読む。
         seen: list[str] = []
-        with serve(self._recording_handler(seen), host="127.0.0.2") as port:
+        with serve_handler(self._recording_handler(seen), host="127.0.0.2") as port:
             proc = run_script(repo, f"http://{userinfo_host}:80@127.0.0.2:{port}", str(PR))
 
         assert proc.returncode == 1
@@ -568,7 +462,7 @@ class TestApiTimeout:
             def log_message(self, *_args: object) -> None:
                 pass
 
-        with serve(Handler) as port:
+        with serve_handler(Handler) as port:
             started = time.monotonic()
             proc = run_script(repo, f"http://127.0.0.1:{port}", str(PR), extra_env={"READY_MERGE_CURL_MAX_TIME": "1"})
             elapsed = time.monotonic() - started
