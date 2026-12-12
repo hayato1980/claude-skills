@@ -1,7 +1,7 @@
 """MCP の結果を読む規則を 1 か所に置く（封筒の検出・`ccr` の剥がし・素の JSON・ツールごとの必須キー）。
 
 結果のテキストは次のどれかの形で来る: `<other-session …>` の封筒に包まれた `{"ccr":…}` の 1 行、保存ファイル（ラッパー行つき）、
-素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手は `read_*`（と、記録から結果を書き出す `pull` が使う `ccr_line`）だけを使う。`payload` は `PR_HEAD_JQ` の形を含む広い読み取りで、C3 が使う。
+素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手は `read_*`だけを使う。`payload` は `PR_HEAD_JQ` の形を含む広い読み取りで、C3 が使う。
 """
 
 from __future__ import annotations

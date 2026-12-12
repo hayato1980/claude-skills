@@ -23,7 +23,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         raise pytest.UsageError("jq が必要です（スクリプトも hook も jq に依存する）")
 
 
-# --- セッションの記録（jsonl）の fixture。`pull` と `counterpart`（記録モード）のテストが共有する ---
+# --- セッションの記録（jsonl）の fixture。`transcript` の読みのテストと、`counterpart`・`gate`・`self-archive`（記録モード）のテストが共有する ---
 
 SESSION_ID = "11111111-2222-3333-4444-555555555555"
 MCP_PREFIX = "mcp__claude-code-remote__"

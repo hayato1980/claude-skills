@@ -55,11 +55,8 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
   - 通った: その行は通常の「起票」として出す（clone は要らない）
   - 拒否された: その行だけ操作を「文面を渡す」にする。利用側の対象リポへ代わりに起票することはしない。手順 5 の報告に起票の文面（タイトルと本文）をそのまま書いてオーナーに渡す
 - **払い出しはしない。** 後続 issue は親の [`issue-inventory`](../issue-inventory/SKILL.md) が拾う
-- **自分をアーカイブしてよいかは `self-archive` が決める。** `list_triggers(enabled=true, limit=100)` を呼び、`scripts/ci/session_closeout.sh --plugin-root <根> pull --tool list_triggers --out <dir>` で記録から結果を取り出し、`scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号> <保存ファイル>...`（取得順）に渡す。規則の正本は `self-archive --help`。結果の扱い:
-  - `archive-self`: アーカイブの行は「レビュー側 → 自分」。
-  - `keep-self <予約の名前>`: アーカイブの行はレビュー側だけにし、自分は残す（理由列に予約の名前を書く）。
-  - 終了コード 2（続きのページがある）: stderr の cursor で `list_triggers` を呼び足し、保存ファイルを末尾に足して再実行する。
-  - 上以外（終了コード 1・中継が無い・失敗した・出力が上の 2 つでない）: 判定できていない。自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
+- **自分をアーカイブしてよいかは `self-archive --pr <PR番号>` が決める**（`scripts/ci/session_closeout.sh --plugin-root <根>` 経由。`call` 行を MCP で呼び、`rerun` 行を実行する。呼び方・規則の正本は `self-archive --help`）。`archive-self` ならアーカイブの行は「レビュー側 → 自分」、`keep-self <予約の名前>` ならレビュー側だけにして自分は残す（理由列に予約の名前）
+- 判定できなかったとき（終了コード 1・中継が無い・出力が上の 2 つでない）: 自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
 - 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ。アーカイブする対象が 1 つも無い（`keep-self` かつレビュー側が `none`）ときは、アーカイブ行を出さず、自分を残す理由だけを書いた表を出して返事を待つ
 
 ### 5. 実行する

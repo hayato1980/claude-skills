@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS
+from conftest import SCRIPTS, _call, _envelope, _result, _transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -99,8 +99,7 @@ def test_unfinished_paging_asks_for_the_next_page_with_exit_2(tmp_path: Path, ca
     f = _write(tmp_path, "t.json", json.dumps({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"}))
     rc = main(["self-archive", "--pr", "95", str(f)])
     cap = capsys.readouterr()
-    assert (rc, cap.out) == (2, "")
-    assert "CUR1" in cap.err
+    assert (rc, cap.out.splitlines()) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "append-file"])
 
 
 def test_trigger_on_a_later_page_is_not_missed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -108,3 +107,69 @@ def test_trigger_on_a_later_page_is_not_missed(tmp_path: Path, capsys: pytest.Ca
     p2 = _write(tmp_path, "p2.json", json.dumps({"data": [_trigger("来週の払い出し", ME)], "has_more": False}))
     rc = main(["self-archive", "--pr", "95", str(p1), str(p2)])
     assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")
+
+
+# --- 呼び足し（記録モード）。結果ファイルを渡さず、記録から読む ---
+
+START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
+CALL_PAGE_1 = 'call list_triggers {"enabled":true,"limit":100}'
+PAGE_1_ARGS = {"enabled": True, "limit": 100}
+
+
+def _self_archive(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
+    rc = main(["self-archive", "--pr", "95", *argv])
+    cap = capsys.readouterr()
+    return rc, cap.out.splitlines(), cap.err
+
+
+def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _self_archive(capsys)
+    assert (rc, out) == (2, [CALL_PAGE_1, "rerun --cursor start"])
+
+
+def test_rerun_reads_the_result_from_the_record_and_decides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _envelope({"data": [_trigger("来週の払い出し", ME)], "has_more": False})
+    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", result)])
+    rc, out, _ = _self_archive(capsys, "--cursor", "start")
+    assert (rc, out) == (0, ["keep-self 来週の払い出し"])
+
+
+def test_rerun_asks_for_the_next_page_with_the_cursor_and_does_not_decide_early(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = _envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
+    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", result)])
+    rc, out, _ = _self_archive(capsys, "--cursor", "start")
+    assert (rc, out) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "rerun --cursor start"])
+
+
+def test_trigger_on_the_second_page_is_found_through_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p1 = _envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
+    p2 = _envelope({"data": [_trigger("来週の払い出し", ME)], "has_more": False})
+    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", p1),
+                                        _call("list_triggers", "t2", {**PAGE_1_ARGS, "cursor": "CUR1"}), _result("t2", p2)])
+    rc, out, _ = _self_archive(capsys, "--cursor", "start")
+    assert (rc, out) == (0, ["keep-self 来週の払い出し"])
+
+
+def test_missing_self_id_in_record_mode_stops_before_asking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _self_archive(capsys)
+    assert (rc, out) == (1, [])
+    assert "session id" in err
+
+
+def test_pull_is_no_longer_a_word_of_the_cli(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["pull", "--tool", "list_triggers", "--out", "x"])
+    assert capsys.readouterr().out == ""

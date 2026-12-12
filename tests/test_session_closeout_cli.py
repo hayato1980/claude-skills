@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from session_closeout.__main__ import EXIT_INCOMPLETE, EXIT_NEEDS_CONTEXT, main
+from session_closeout.__main__ import EXIT_INCOMPLETE, main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 from session_closeout.judge import IssueState, PullRequest
 
@@ -165,7 +165,7 @@ class TestCompletionFromGetSession:
 
     def test_asks_for_get_session_on_the_ids_that_need_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
-        assert main(["--repo", REPO, str(page)], fetch=_merged) == EXIT_NEEDS_CONTEXT
+        assert main(["--repo", REPO, str(page)], fetch=_merged) == 1
         err = capsys.readouterr().err
         assert "get_session" in err and "impl" in err and "rev" in err and "--session" in err
 
@@ -180,7 +180,7 @@ class TestCompletionFromGetSession:
     def test_partial_completion_still_asks_for_the_rest(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
         d1 = self._detail(tmp_path, "impl", None)
-        assert main(["--repo", REPO, "--session", str(d1), str(page)], fetch=_merged) == EXIT_NEEDS_CONTEXT
+        assert main(["--repo", REPO, "--session", str(d1), str(page)], fetch=_merged) == 1
         err = capsys.readouterr().err
         assert "rev" in err and "impl" not in err.split("--session")[0]
 
