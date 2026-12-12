@@ -44,7 +44,7 @@ runs:
         fi
         python3 "$ACTION_PATH/check_draft_ci.py" --root "$ROOT" --ignore-list "$IGNORE"
 
-    # 写しが古くても、他の結果は出す。最初のリリースは ::warning だけで落とさない（周知の後に失敗へ切り替える）。
+    # 写しが古くても、他の結果は出す。古い・実行権限無しの写しは ::error で落とす（判断 0011）。外すなら relay-ignore。
     - name: Check that scripts/ci relays match the plugin templates
       if: ${{ !cancelled() }}
       shell: bash
