@@ -57,3 +57,18 @@ def _transcript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[di
     (project / f"{SESSION_ID}.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION_ID)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """CI で止めるジョブだけを設定に持つ、コミット済みの偽の利用側リポジトリ（ready_wait_merge.sh のテスト用）。"""
+    from fake_github import GATE_DOC, git
+
+    path = tmp_path / "repo"
+    (path / "docs" / "agents").mkdir(parents=True)
+    git(tmp_path, "init", "-q", str(path))
+    git(path, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+    (path / "docs" / "agents" / "pr-merge-gate.md").write_text(GATE_DOC, encoding="utf-8")
+    git(path, "add", "-A")
+    git(path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "gate doc")
+    return path

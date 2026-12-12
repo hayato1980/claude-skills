@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # PR ready化 → CI 完了待ち → 判定 → （成功時のみ）マージ。
 #
-# 判定ロジックは同じディレクトリの judge_gate_checks.sh に切り出してあり、そちらは pytest で
-# テスト済み。本スクリプトは GitHub REST/GraphQL API を実際に呼ぶグルーコードで、CI 待ち〜マージは
-# ネットワーク依存のため ready-merge スキルの手動確認手順で検証する。ただし手元ゲート
-# （ready 前に実行するコマンド・--skip-local-gate）は READY_MERGE_GH_API で偽 API に向けて pytest で検査する。
+# 判定ロジックは同じディレクトリの judge_gate_checks.sh に切り出してある。本スクリプトは GitHub
+# REST/GraphQL API を実際に呼ぶグルーコードで、READY_MERGE_GH_API で偽 API（tests/fake_github.py）に
+# 向けて pytest で検査する（stdout の最後の `result:` 行・終了コード・PUT merge の回数）。
 # 設定の読み取りは agent_doc.sh（pytest 済み）。
 #
 # CI で止めるジョブ名は、対象リポの docs/agents/pr-merge-gate.md（見出し
@@ -22,6 +21,76 @@
 #   PR番号 省略時は現在の git ブランチに対応する open PR を自動解決する。
 set -euo pipefail
 
+# 結果の語彙。stdout の最終行に `result: <語>` を 1 行出し、呼び出し側（runbook・SKILL）はそこで分岐する。
+# 人向けの日本語の文言はそのまま残すが、分岐の契約ではない。
+#   終了コード 0: merged / merged-post-merge-red / merged-post-merge-unverified / green-no-merge
+#   終了コード 1: それ以外（ci-red / merge-conflict / head-moved / local-gate-failed / local-head-mismatch /
+#     local-dirty / no-ci-run / timeout / already-merged / pr-closed / pr-not-found / ready-failed /
+#     judge-error / skip-comment-failed / api-error / config-error / usage-error / internal-error）
+# `set -e` で落ちた経路は RESULT が空のまま終わるので internal-error になる。
+RESULT=""
+tmp_dir=""
+finish() {
+  local rc=$?
+  trap - EXIT
+  [ -z "$tmp_dir" ] || rm -rf "$tmp_dir"
+  if [ "$rc" -ne 0 ] || [ -z "$RESULT" ]; then
+    [ -n "$RESULT" ] || RESULT="internal-error"
+    echo "result: ${RESULT}"
+    exit 1
+  fi
+  echo "result: ${RESULT}"
+  exit 0
+}
+trap finish EXIT
+
+# 失敗して終える。$1: 結果の語、$2 以降: 人向けの文言（見出し、補足の順に 1 引数 1 行で標準エラーへ）。終了コードは常に 1。
+# コマンド置換の中で呼ぶと RESULT が親に届かず internal-error になる。親のシェルで呼ぶこと。
+die() {
+  RESULT="$1"
+  shift
+  [ $# -eq 0 ] || printf '%s\n' "$@" >&2
+  exit 1
+}
+
+# ---- 引数の解釈 ----
+readonly USAGE='ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] [PR番号]'
+
+# 形: ready_wait_merge.sh [--skip-local-gate "<理由>"] [PR番号]（順不同）。
+# 抜け道なので、理由なしは API を 1 つも呼ぶ前に拒否する（直後が無い・空・空白だけ・`--` 始まり）。
+PR_NUMBER=""
+SKIP_LOCAL_GATE_REASON=""
+NO_MERGE=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-merge)
+      NO_MERGE=true
+      shift
+      ;;
+    --skip-local-gate)
+      if [ $# -lt 2 ] || [ -z "${2//[[:space:]]/}" ] || [[ "$2" == --* ]]; then
+        die usage-error "--skip-local-gate には理由が必須です（例: --skip-local-gate \"別 PR で検査済み\"）。理由なしでは手元ゲートを省略できません。"
+      fi
+      SKIP_LOCAL_GATE_REASON="$2"
+      shift 2
+      ;;
+    -*)
+      die usage-error "未知のオプションです: '$1'（使い方: ${USAGE}）"
+      ;;
+    *)
+      if [ -n "$PR_NUMBER" ]; then
+        die usage-error "PR番号は 1 つだけ指定してください: '${PR_NUMBER}' '$1'"
+      fi
+      PR_NUMBER="$1"
+      shift
+      ;;
+  esac
+done
+readonly SKIP_LOCAL_GATE_REASON NO_MERGE
+if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+  die usage-error "PR番号は数字で指定してください: '${PR_NUMBER}'"
+fi
+
 # `cd` は `CDPATH` の export や関数/エイリアス上書きで解決先を印字したり別所へ飛んだりする。
 # 隣のスクリプトを確実に指すため、この形で解決する。
 SCRIPT_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,18 +104,27 @@ else
   REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 fi
 if [ -z "$REPO_ROOT" ] || [ ! -d "$REPO_ROOT" ]; then
-  echo "対象リポジトリを解決できません（git 作業ツリーの中で実行するか、READY_MERGE_REPO_ROOT を指定してください）" >&2
-  exit 1
+  die config-error "対象リポジトリを解決できません（git 作業ツリーの中で実行するか、READY_MERGE_REPO_ROOT を指定してください）"
 fi
 readonly REPO_ROOT
 
 # CI で止めるジョブ（空・見出し無しは agent_doc.sh が非ゼロで止める = fail-closed）。
 # 1 行 1 ジョブの改行区切りのまま渡す（`test (3.13)` のように空白を含む名前があるため）。
-GATE_BLOCKING_JOBS="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "CI で止めるジョブ")"
+GATE_BLOCKING_JOBS="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "CI で止めるジョブ")" ||
+  die config-error "CI で止めるジョブの設定を読めません（docs/agents/pr-merge-gate.md）"
 export GATE_BLOCKING_JOBS
 
-readonly POLL_INTERVAL_SECONDS=30
-readonly TIMEOUT_SECONDS=$((40 * 60))
+# 待ち時間。テストが短くするための口（時計そのものは差し替えない）。非負の整数でなければ config-error。
+_seconds_setting() {
+  local variable="$1" env_name="$2" default="$3" value
+  value="${!env_name-$default}"
+  [[ "$value" =~ ^[0-9]+$ ]] || die config-error "${env_name} は非負の整数で指定してください: '${value}'"
+  printf -v "$variable" '%s' "$value"
+}
+_seconds_setting POLL_INTERVAL_SECONDS READY_MERGE_POLL_INTERVAL 30
+_seconds_setting TIMEOUT_SECONDS READY_MERGE_TIMEOUT 2400
+_seconds_setting PRECHECK_DELAY_SECONDS READY_MERGE_PRECHECK_DELAY 5
+readonly POLL_INTERVAL_SECONDS TIMEOUT_SECONDS PRECHECK_DELAY_SECONDS
 
 # 向き先は READY_MERGE_GH_API で差し替えられる（未設定なら本物の GitHub）。テストが手元の偽 API
 # サーバへ向けて、ready 化・マージ・コメントが呼ばれたかを検査するための口。
@@ -55,8 +133,7 @@ readonly GH_GRAPHQL_API="${GH_API}/graphql"
 # トークンを付けて送るので、向き先は本物の GitHub と loopback に限る（差し替え口が外へ送る道にならないように）。
 # ポートは数字だけ（`http://127.0.0.1:80@evil.example` のような userinfo 付きで外のホストへ抜けられないように）。
 if ! [[ "$GH_API" =~ ^(https://api\.github\.com|http://(127\.0\.0\.1|localhost):[0-9]+)$ ]]; then
-  echo "READY_MERGE_GH_API には https://api.github.com か loopback（http://127.0.0.1:<ポート> / http://localhost:<ポート>）しか指定できません: ${GH_API}" >&2
-  exit 1
+  die config-error "READY_MERGE_GH_API には https://api.github.com か loopback（http://127.0.0.1:<ポート> / http://localhost:<ポート>）しか指定できません: ${GH_API}"
 fi
 
 # 1 回の API 呼び出しの上限秒数。接続がハングしても TIMEOUT_SECONDS（全体の待ち）が効くようにする。
@@ -70,8 +147,7 @@ readonly POST_MERGE_TIMEOUT_SECONDS="${READY_MERGE_POST_MERGE_TIMEOUT:-600}"
 
 readonly TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 if [ -z "$TOKEN" ]; then
-  echo "GH_TOKEN（または GITHUB_TOKEN）が未設定です。" >&2
-  exit 1
+  die config-error "GH_TOKEN（または GITHUB_TOKEN）が未設定です。"
 fi
 
 remote_url=$(git -C "$REPO_ROOT" remote get-url origin)
@@ -111,27 +187,27 @@ _api() {
 _api_body() { printf '%s' "$1" | sed '$d'; }
 _api_status() { printf '%s' "$1" | tail -n1; }
 
-# _api を呼び、200 以外ならラベル付きメッセージを stderr に出して即終了する。
-# 200 ならボディを stdout に返す。「$(_api_status ...) != 200 なら echo して exit 1」
-# という同型のブロックが何箇所にも分かれていたのをここへ集約した。
-# $1: HTTP method, $2: 完全な URL, $3: 失敗時のラベル, $4: リクエストボディ（省略可）
-_api_or_die() {
-  local method="$1" url="$2" label="$3" data="${4:-}"
-  local resp status
-  resp=$(_api "$method" "$url" "$data")
-  status=$(_api_status "$resp")
-  if [ "$status" != "200" ]; then
-    echo "${label}（HTTP ${status}）: $(_api_body "$resp")" >&2
-    exit 1
-  fi
-  _api_body "$resp"
+# _api を呼び、応答を API_STATUS と API_BODY に入れる（コマンド置換の外で呼ぶので、続く die の RESULT が親に届く）。
+# $1: HTTP method, $2: 完全な URL, $3: リクエストボディ（省略可）
+_call() {
+  local resp
+  resp=$(_api "$1" "$2" "${3:-}")
+  API_STATUS=$(_api_status "$resp")
+  API_BODY=$(_api_body "$resp")
+}
+
+# _call を呼び、200 以外ならラベル付きメッセージを stderr に出して api-error で終える。
+# $1: 失敗時のラベル, $2: HTTP method, $3: 完全な URL, $4: リクエストボディ（省略可）
+_call_or_die() {
+  _call "$2" "$3" "${4:-}"
+  [ "$API_STATUS" = "200" ] || die api-error "${1}（HTTP ${API_STATUS}）: ${API_BODY}"
 }
 
 # 手元ゲート。draft → ready 化する経路から呼ぶ。失敗したら exit 1 で ready 化に進ませない。
 # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
 # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
 run_local_gate() {
-  local local_gate_commands comment_payload comment_resp comment_status
+  local local_gate_commands comment_payload
   local local_head_sha gate_command gate_exit
   # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
   # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
@@ -141,12 +217,10 @@ run_local_gate() {
   elif [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
     # 抜け道を使った理由は、ready 化の **前** に PR へ残す。残せないまま通さない（失敗したら ready にしない）。
     comment_payload=$(jq -n --arg body "[ready-merge] 手元ゲートを省略しました: ${SKIP_LOCAL_GATE_REASON}" '{body: $body}')
-    comment_resp=$(_api POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" "$comment_payload")
-    comment_status=$(_api_status "$comment_resp")
-    if [ "$comment_status" != "201" ]; then
-      echo "手元ゲートを省略した理由の PR コメントに失敗しました（HTTP ${comment_status}）: $(_api_body "$comment_resp")" >&2
-      echo "理由を残せないまま省略できないので、ready にしません。" >&2
-      exit 1
+    _call POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" "$comment_payload"
+    if [ "$API_STATUS" != "201" ]; then
+      die skip-comment-failed "手元ゲートを省略した理由の PR コメントに失敗しました（HTTP ${API_STATUS}）: ${API_BODY}" \
+        "理由を残せないまま省略できないので、ready にしません。"
     fi
     echo "手元ゲートを省略します（理由を PR #${PR_NUMBER} にコメントしました）: ${SKIP_LOCAL_GATE_REASON}"
   elif [ -n "$local_gate_commands" ]; then
@@ -155,16 +229,14 @@ run_local_gate() {
     # 手元の HEAD が PR の head と一致し、未コミットの変更が無いことを確かめる。
     local_head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
     if [ "$local_head_sha" != "$pr_head_sha" ]; then
-      echo "手元の HEAD が PR #${PR_NUMBER} の head と一致しません。ready にしません。" >&2
-      echo "  手元の HEAD: ${local_head_sha}" >&2
-      echo "  PR の head : ${pr_head_sha}" >&2
-      echo "PR のブランチをチェックアウトして最新にしてから再実行してください。" >&2
-      exit 1
+      die local-head-mismatch "手元の HEAD が PR #${PR_NUMBER} の head と一致しません。ready にしません。" \
+        "  手元の HEAD: ${local_head_sha}" \
+        "  PR の head : ${pr_head_sha}" \
+        "PR のブランチをチェックアウトして最新にしてから再実行してください。"
     fi
     if [ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]; then
-      echo "作業ツリーに未コミットの変更があります。手元だけにある変更で通ってしまうため、ready にしません。" >&2
-      echo "コミットするか退避してから再実行してください。" >&2
-      exit 1
+      die local-dirty "作業ツリーに未コミットの変更があります。手元だけにある変更で通ってしまうため、ready にしません。" \
+        "コミットするか退避してから再実行してください。"
     fi
     while IFS= read -r gate_command; do
       echo "手元ゲート: ${gate_command}"
@@ -175,9 +247,7 @@ run_local_gate() {
       gate_exit=$?
       set -e
       if [ "$gate_exit" -ne 0 ]; then
-        echo "手元ゲートが失敗しました（終了コード ${gate_exit}）: ${gate_command}" >&2
-        echo "ready にしません。" >&2
-        exit 1
+        die local-gate-failed "手元ゲートが失敗しました（終了コード ${gate_exit}）: ${gate_command}" "ready にしません。"
       fi
     done <<< "$local_gate_commands"
   fi
@@ -194,11 +264,13 @@ run_post_merge_checks() {
   local merge_sha="$1" post_merge_commands worktree_dir post_command post_exit failed_command="" fetch_exit
   # 読めない設定（見出しだけで箇条書きが空）は、マージ済みなので止めずに知らせる。
   if ! post_merge_commands="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "マージ後に main で流すコマンド" 2>&1)"; then
+    RESULT="merged-post-merge-unverified"
     echo "マージ後の確認の設定を読めませんでした（マージは完了済み）: ${post_merge_commands}" >&2
     return 0
   fi
   [ -n "$post_merge_commands" ] || return 0
   if [ -z "$merge_sha" ]; then
+    RESULT="merged-post-merge-unverified"
     echo "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません。マージは完了済み）。" >&2
     return 0
   fi
@@ -209,6 +281,7 @@ run_post_merge_checks() {
   fetch_exit=$?
   set -e
   if [ "$fetch_exit" -ne 0 ] || ! git -C "$REPO_ROOT" worktree add --quiet --detach "$worktree_dir" "$merge_sha" >/dev/null 2>&1; then
+    RESULT="merged-post-merge-unverified"
     echo "マージ後の確認を実行できませんでした（マージのコミット ${merge_sha} を取得できません。マージは完了済み）。" >&2
     return 0
   fi
@@ -223,9 +296,11 @@ run_post_merge_checks() {
     fi
   done <<< "$post_merge_commands"
   if [ "$post_exit" -eq 124 ] && [ -n "$failed_command" ]; then
+    RESULT="merged-post-merge-unverified"
     echo "マージ後の確認を実行できませんでした（タイムアウト ${POST_MERGE_TIMEOUT_SECONDS} 秒。マージは完了済み）: ${failed_command}" >&2
     echo "  マージのコミット: ${merge_sha}" >&2
   elif [ -n "$failed_command" ]; then
+    RESULT="merged-post-merge-red"
     echo "マージ後の確認が失敗しました（終了コード ${post_exit}）: ${failed_command}" >&2
     echo "  マージのコミット: ${merge_sha}（PR #${PR_NUMBER} のマージは完了済み）" >&2
     # 組み合わせの相手を探す手がかり: マージのコミットの親（直前にマージされたもの。squash なら subject に `(#NN)`）。
@@ -235,57 +310,14 @@ run_post_merge_checks() {
   git -C "$REPO_ROOT" worktree remove --force "$worktree_dir" >/dev/null 2>&1 || true
 }
 
-# ---- 引数の解釈 ----
-readonly USAGE='ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] [PR番号]'
-
-# 形: ready_wait_merge.sh [--skip-local-gate "<理由>"] [PR番号]（順不同）。
-# 抜け道なので、理由なしは API を 1 つも呼ぶ前に拒否する（直後が無い・空・空白だけ・`--` 始まり）。
-PR_NUMBER=""
-SKIP_LOCAL_GATE_REASON=""
-NO_MERGE=false
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --no-merge)
-      NO_MERGE=true
-      shift
-      ;;
-    --skip-local-gate)
-      if [ $# -lt 2 ] || [ -z "${2//[[:space:]]/}" ] || [[ "$2" == --* ]]; then
-        echo "--skip-local-gate には理由が必須です（例: --skip-local-gate \"別 PR で検査済み\"）。理由なしでは手元ゲートを省略できません。" >&2
-        exit 1
-      fi
-      SKIP_LOCAL_GATE_REASON="$2"
-      shift 2
-      ;;
-    -*)
-      echo "未知のオプションです: '$1'（使い方: ${USAGE}）" >&2
-      exit 1
-      ;;
-    *)
-      if [ -n "$PR_NUMBER" ]; then
-        echo "PR番号は 1 つだけ指定してください: '${PR_NUMBER}' '$1'" >&2
-        exit 1
-      fi
-      PR_NUMBER="$1"
-      shift
-      ;;
-  esac
-done
-readonly SKIP_LOCAL_GATE_REASON NO_MERGE
 
 # ---- PR 番号の解決 ----
-if [ -n "$PR_NUMBER" ]; then
-  if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-    echo "PR番号は数字で指定してください: '${PR_NUMBER}'" >&2
-    exit 1
-  fi
-else
+if [ -z "$PR_NUMBER" ]; then
   branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)
-  body=$(_api_or_die GET "${GH_API}/repos/${OWNER}/${REPO}/pulls?head=${OWNER}:${branch}&state=open" "PR検索に失敗しました")
-  PR_NUMBER=$(printf '%s' "$body" | jq -r '.[0].number // empty')
+  _call_or_die "PR検索に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/pulls?head=${OWNER}:${branch}&state=open"
+  PR_NUMBER=$(printf '%s' "$API_BODY" | jq -r '.[0].number // empty')
   if [ -z "$PR_NUMBER" ]; then
-    echo "ブランチ '${branch}' に対応する open PR が見つかりません。PR番号を引数で指定してください。" >&2
-    exit 1
+    die pr-not-found "ブランチ '${branch}' に対応する open PR が見つかりません。PR番号を引数で指定してください。"
   fi
 fi
 readonly PR_NUMBER
@@ -293,7 +325,10 @@ readonly PR_NUMBER
 echo "対象PR: #${PR_NUMBER}"
 
 # ---- PR 状態の取得 ----
-pr_body=$(_api_or_die GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}" "PR #${PR_NUMBER} の取得に失敗しました")
+_call GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}"
+[ "$API_STATUS" != "404" ] || die pr-not-found "PR #${PR_NUMBER} が見つかりません（HTTP 404）"
+[ "$API_STATUS" = "200" ] || die api-error "PR #${PR_NUMBER} の取得に失敗しました（HTTP ${API_STATUS}）: ${API_BODY}"
+pr_body="$API_BODY"
 
 pr_state=$(printf '%s' "$pr_body" | jq -r '.state')
 pr_merged=$(printf '%s' "$pr_body" | jq -r '.merged')
@@ -303,12 +338,10 @@ pr_head_sha=$(printf '%s' "$pr_body" | jq -r '.head.sha')
 readonly CHECK_RUNS_URL="${GH_API}/repos/${OWNER}/${REPO}/commits/${pr_head_sha}/check-runs?per_page=100"
 
 if [ "$pr_merged" = "true" ]; then
-  echo "PR #${PR_NUMBER} は既に merged です。" >&2
-  exit 1
+  die already-merged "PR #${PR_NUMBER} は既に merged です。"
 fi
 if [ "$pr_state" = "closed" ]; then
-  echo "PR #${PR_NUMBER} は既に closed です。" >&2
-  exit 1
+  die pr-closed "PR #${PR_NUMBER} は既に closed です。"
 fi
 
 # ---- ready化（既に ready ならスキップ。冪等性） ----
@@ -324,9 +357,9 @@ if [ "$pr_draft" = "true" ]; then
   # judge_gate_checks.sh にこの id を渡し、これより新しい run だけを見させる。
   # ここで失敗を 0 にフォールバックすると S-6 対策が無言で無効化され、stale な green を
   # 今回の結果として読んでマージしうる。他の API 失敗と同じく
-  # _api_or_die で exit 1 に倒す（fail-open ではなく fail-closed）。
-  baseline_body=$(_api_or_die GET "$CHECK_RUNS_URL" "baseline 取得に失敗しました")
-  BASELINE_ID=$(printf '%s' "$baseline_body" | jq -r '[.check_runs[].id] | max // 0')
+  # _call_or_die で api-error に倒す（fail-open ではなく fail-closed）。
+  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  BASELINE_ID=$(printf '%s' "$API_BODY" | jq -r '[.check_runs[].id] | max // 0')
   readonly BASELINE_ID
 
   echo "PR #${PR_NUMBER} を ready for review にします。"
@@ -343,16 +376,18 @@ if [ "$pr_draft" = "true" ]; then
   # GitHub 側が下の variables から解決する。展開させると空文字になりクエリが壊れる。
   mutation='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }'
   gql_payload=$(jq -n --arg query "$mutation" --arg id "$pr_node_id" '{query: $query, variables: {id: $id}}')
-  gql_resp=$(_api POST "$GH_GRAPHQL_API" "$gql_payload")
-  gql_status=$(_api_status "$gql_resp")
-  gql_body=$(_api_body "$gql_resp")
+  _call POST "$GH_GRAPHQL_API" "$gql_payload"
+  gql_status="$API_STATUS"
+  gql_body="$API_BODY"
 
   if [ "$gql_status" = "403" ] && printf '%s' "$gql_body" | jq -e '.message | test("Claude Code sessions"; "i")' >/dev/null 2>&1; then
     echo "agent proxy が GraphQL をブロックしました。REST shim (ccr/ready_for_review) にフォールバックします。"
-    _api_or_die POST "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/ccr/ready_for_review" "ready化に失敗しました（shim）" >/dev/null
+    _call POST "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/ccr/ready_for_review"
+    if [ "$API_STATUS" != "200" ]; then
+      die ready-failed "ready化に失敗しました（shim, HTTP ${API_STATUS}）: ${API_BODY}"
+    fi
   elif [ "$gql_status" != "200" ] || printf '%s' "$gql_body" | jq -e '.errors' >/dev/null 2>&1; then
-    echo "ready化に失敗しました（HTTP ${gql_status}）: ${gql_body}" >&2
-    exit 1
+    die ready-failed "ready化に失敗しました（HTTP ${gql_status}）: ${gql_body}"
   fi
 else
   echo "PR #${PR_NUMBER} は既に ready です。ready化はスキップします。"
@@ -375,8 +410,8 @@ else
   # 数秒〜数十秒遅れることがある。1回だけ猶予を置いて再確認し、
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
   for _attempt in 1 2; do
-    precheck_body=$(_api_or_die GET "$CHECK_RUNS_URL" "check-runs 取得に失敗しました")
-    precheck_count=$(printf '%s' "$precheck_body" | jq -r --arg jobs "$GATE_BLOCKING_JOBS" '
+    _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
+    precheck_count=$(printf '%s' "$API_BODY" | jq -r --arg jobs "$GATE_BLOCKING_JOBS" '
       ($jobs | split("\n") | map(select(test("\\S")))) as $jobs
       | [.check_runs[] | select(.name as $n | $jobs | index($n))] | length
     ')
@@ -384,34 +419,31 @@ else
       break
     fi
     if [ "$_attempt" -eq 1 ]; then
-      sleep 5
+      sleep "$PRECHECK_DELAY_SECONDS"
     fi
   done
   if [ "$precheck_count" -eq 0 ]; then
-    echo "この head SHA (${pr_head_sha}) に対する CI run がありません。" >&2
-    echo "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。" >&2
-    exit 1
+    die no-ci-run "この head SHA (${pr_head_sha}) に対する CI run がありません。" \
+      "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。"
   fi
 fi
 
 # ---- CI 完了待ち ----
 # タイムアウトの起算点はここ（ready化 API 呼び出し / スキップの直後）に統一する。
-echo "CI 完了待ち（最大 $((TIMEOUT_SECONDS / 60)) 分、${POLL_INTERVAL_SECONDS} 秒間隔）..."
+echo "CI 完了待ち（最大 ${TIMEOUT_SECONDS} 秒、${POLL_INTERVAL_SECONDS} 秒間隔）..."
 start_ts=$(date +%s)
 tmp_dir=$(mktemp -d)
-trap 'rm -rf "$tmp_dir"' EXIT
 runs_file="${tmp_dir}/check-runs.json"
 
 while :; do
   elapsed=$(( $(date +%s) - start_ts ))
   if [ "$elapsed" -ge "$TIMEOUT_SECONDS" ]; then
-    echo "タイムアウトしました（${TIMEOUT_SECONDS}秒）。判定不能のためマージしません。" >&2
-    echo "確認: https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}/checks" >&2
-    exit 1
+    die timeout "タイムアウトしました（${TIMEOUT_SECONDS}秒）。判定不能のためマージしません。" \
+      "確認: https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}/checks"
   fi
 
-  checks_body=$(_api_or_die GET "$CHECK_RUNS_URL" "check-runs 取得に失敗しました")
-  printf '%s' "$checks_body" > "$runs_file"
+  _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  printf '%s' "$API_BODY" > "$runs_file"
 
   set +e
   judge_output=$(bash "$JUDGE_SCRIPT" "$runs_file" "$BASELINE_ID")
@@ -422,6 +454,7 @@ while :; do
     0)
       echo "$judge_output"
       if [ "$NO_MERGE" = "true" ]; then
+        RESULT="green-no-merge"
         echo "CI green。マージせずに止めます。"
         exit 0
       fi
@@ -429,16 +462,13 @@ while :; do
       break
       ;;
     1)
-      echo "CI red。マージしません。" >&2
-      echo "$judge_output" >&2
-      exit 1
+      die ci-red "CI red。マージしません。" "$judge_output"
       ;;
     2)
       sleep "$POLL_INTERVAL_SECONDS"
       ;;
     *)
-      echo "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}" >&2
-      exit 1
+      die judge-error "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}"
       ;;
   esac
 done
@@ -449,10 +479,18 @@ done
 # sha を指定しないと「判定した SHA」と「実際にマージする SHA」がずれ、CI が一度も
 # 走っていない新しい head を素通りでマージしうる（本ゲートの目的そのものに関わる）。ずれていれば GitHub 側が 409 を返すので、それを検出する。
 merge_payload=$(jq -n --arg sha "$pr_head_sha" '{merge_method: "squash", sha: $sha}')
-merge_resp_body=$(_api_or_die PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "マージに失敗しました" "$merge_payload")
+_call PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "$merge_payload"
+merge_resp_body="$API_BODY"
+case "$API_STATUS" in
+  200) ;;
+  405) die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}" ;;
+  409) die head-moved "マージできません（HTTP 409。判定した head ${pr_head_sha} から head が動きました）: ${merge_resp_body}" ;;
+  *) die api-error "マージに失敗しました（HTTP ${API_STATUS}）: ${merge_resp_body}" ;;
+esac
 # マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
 merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)
 
+RESULT="merged"
 echo "PR #${PR_NUMBER} をマージしました。"
 
 # ---- マージ後の確認（`--no-merge` はここへ来ない: green で上の break の前に exit 0 する） ----

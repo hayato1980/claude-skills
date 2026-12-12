@@ -29,7 +29,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 | 各リポの `scripts/ci/ready_wait_merge.sh` | プラグイン本体への**中継**。無ければ作る（雛形: プラグインの `templates/ready_wait_merge.sh`） |
 | 各リポの `docs/agents/pr-merge-gate.md` | 見出し `## CI で止めるジョブ` の下に、止める対象のジョブ名を `- \`名前\`` で列挙する。**無い・空なら、スクリプトは何もせず非ゼロで終わる**（ジョブ 0 個＝常に green になってしまうため） |
 | 各リポの `docs/agents/pr-merge-gate.md`（任意）の `## ready 前に実行するコマンド` | ``- `コマンド` `` の箇条書き（1 行 1 コマンド）。draft → ready 化する前に、書いた順に `REPO_ROOT` で `bash -c` 実行し、最初に失敗したところで止めて ready にしない。**見出しが無ければ何もしない**。見出しがあって箇条書きが空ならエラー |
-| 各リポの `docs/agents/pr-merge-gate.md`（任意）の `## マージ後に main で流すコマンド` | 同じ書き方。**マージ成功の後**に、マージでできた main のコミットを一時 worktree に取り出して書いた順に実行する（**新しい worktree なので依存（venv・node_modules 等）は無い。要るコマンドは依存を自分で用意する形に書く**。1 コマンドあたり 10 分でタイムアウトする）（別々に green だった PR の組み合わせで main が赤になるのを、マージ直後に捕まえる）。**赤でもマージの結果（`PR #N をマージしました。`・終了コード 0）は変えず**、`マージ後の確認が失敗しました` と落ちたコマンド・マージのコミット SHA を標準エラーに出す（落ちたコマンドの終了コードと、マージのコミットの親の subject＝直前にマージされたものも出す）。流せなかったとき（設定が読めない・SHA が無い・コミットを取得できない・タイムアウト）は `マージ後の確認を実行できませんでした` / `マージ後の確認の設定を読めませんでした` を出す。`--no-merge` では流さない。見出しが無ければ何もしない |
+| 各リポの `docs/agents/pr-merge-gate.md`（任意）の `## マージ後に main で流すコマンド` | 同じ書き方。**マージ成功の後**に、マージでできた main のコミットを一時 worktree に取り出して書いた順に実行する（**新しい worktree なので依存（venv・node_modules 等）は無い。要るコマンドは依存を自分で用意する形に書く**。1 コマンドあたり 10 分でタイムアウトする）（別々に green だった PR の組み合わせで main が赤になるのを、マージ直後に捕まえる）。**赤でもマージの結果（終了コード 0。`result:` 行は `merged-post-merge-red`）は変えず**、`マージ後の確認が失敗しました` と落ちたコマンド・マージのコミット SHA を標準エラーに出す（落ちたコマンドの終了コードと、マージのコミットの親の subject＝直前にマージされたものも出す）。流せなかったとき（設定が読めない・SHA が無い・コミットを取得できない・タイムアウト）は `マージ後の確認を実行できませんでした` / `マージ後の確認の設定を読めませんでした` を出す。`--no-merge` では流さない。見出しが無ければ何もしない |
 | 環境変数 `GH_TOKEN`（無ければ `GITHUB_TOKEN`） | `gh` CLI には依存しない。マージゲートは GitHub の API を直接叩く（→ [判断](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0004-merge-gate-calls-the-github-api-directly.md)） |
 
 ## 何をするか
@@ -59,8 +59,8 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 
 ## 手動確認手順
 
-手元ゲートの設定の読み取りと、ready 化・コメントの有無は pytest で検査済み（偽の API サーバへ `READY_MERGE_GH_API` で向ける）。
-実際の GitHub との結線は次で確認する。
+手元ゲート・ready 化（GraphQL → REST shim）・CI 待ち（タイムアウト・stale な baseline）・マージのステータス（405 / 409 / 500）・引数と設定のエラーは、偽の GitHub（`tests/fake_github.py`。`READY_MERGE_GH_API` で向ける）に対する pytest で検査済み。stdout の最後の `result:` 行・終了コード・PUT merge の回数を一緒に確かめている。
+テストが偽にしている部分（実際の GitHub と agent proxy の応答）との結線は次で確認する。
 
 - draft PR に対して実行し、「ready 化 → CI green → マージ」まで一連通ること
 - CI を意図的に失敗させた draft PR に対して実行し、「報告して非ゼロ終了（マージしない）」こと
