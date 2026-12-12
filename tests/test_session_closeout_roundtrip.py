@@ -194,6 +194,32 @@ def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch:
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
+def test_wait_after_step_four_with_open_threads_asks_the_partner_instead_of_giving_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
+    assert rc == 0
+    tool, ask = _do(out[0])
+    assert (tool, ask["session_id"]) == ("send_message", "session_rev")
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4"
+
+
+def test_wait_after_asking_the_partner_with_threads_still_open_gives_up_as_unanswered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": "m"}, "ok"), *_sent("s5", 4)]
+    events = [*_waiting(4, None)[:-1], *asked, START, *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
+    assert (rc, out) == (0, ["give-up unanswered"])
+
+
+def test_wait_after_step_four_without_open_threads_still_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0")
+    assert (rc, out) == (0, ["give-up exhausted"])
+
+
 def test_wait_gives_up_at_once_when_the_partner_session_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                  capsys: pytest.CaptureFixture[str]) -> None:
     _transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("FAILED", "auto_disabled_session_gone")))

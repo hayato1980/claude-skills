@@ -2,7 +2,7 @@
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` を、この順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
+`none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
 `close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`ambiguous` は `handoff` で終了コード 1。
 `wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
@@ -114,11 +114,23 @@ def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
     return [*before, *(c for c in calls[start + 1:] if poke(c))]
 
 
-def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
+def _asked(record: list[str], pr: int, partner: str) -> bool:
+    """今ラウンド（最後の段 1 の `send_later` より後）に、相手へ「まだ待つべきか」を送ったか。"""
+    where = {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
+
+    def at(call: transcript.Call) -> int:
+        return where.get(call.uuid, -1)
+
+    firsts = [at(c) for c in transcript.calls(record, "send_later") if (n := _name(c)) and n.pr == pr and n.step == 1]
+    since = firsts[-1] if firsts else -1
+    return any(at(c) > since and c.input.get("session_id") == partner for c in transcript.calls(record, "send_message"))
+
+
+def wait(results: Results, record: list[str], pr: int, now: datetime, open_threads: int = 0) -> Plan:
     step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(step, pr, now, [])
+        return _advance(step, pr, now, [], open_threads, None, False)
     last = pokes[-1]
     found = _TRIGGER_ID.search(transcript.result_text(last.text))
     if not found:
@@ -134,11 +146,17 @@ def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
     if failed and len(pokes) >= 2:
         return Plan(("give-up delivery-failed",))
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
-    return _advance(step, pr, now, retry)
+    partner = str(last.input.get("persistent_session_id", "")) or None
+    return _advance(step, pr, now, retry, open_threads, partner, bool(partner) and _asked(record, pr, partner))
 
 
-def _advance(step: int, pr: int, now: datetime, before: list[str]) -> Plan:
+def _advance(step: int, pr: int, now: datetime, before: list[str], open_threads: int, partner: str | None, asked: bool) -> Plan:
     if step >= len(LADDER):
+        if open_threads > 0 and partner and asked:  # 確かめても答えが無い
+            return Plan(("give-up unanswered",))
+        if open_threads > 0 and partner:  # 未対応のスレッドが残るなら、黙って止まらず相手に確かめる
+            ask = {"session_id": partner, "message": f"PR #{pr} に未対応のスレッドが {open_threads} 件残ったまま、チェックインを使い切った。まだ待つべきか返答がほしい。"}
+            return Plan((_do("send_message", ask), *_checkin(pr, step, now)))
         return Plan(("give-up exhausted",))
     return Plan((*before, *_checkin(pr, step + 1, now)))
 
@@ -152,6 +170,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--self-id", default=default_self_id())
     ap.add_argument("--repo")
+    ap.add_argument("--open-threads", type=int, default=0, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）")
     ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` の値）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -169,7 +188,7 @@ def run(argv: list[str]) -> int:
         if args.action == "end":
             return drive(lambda r: end(r, args.pr, self_id), results)
         record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
-        return drive(lambda r: wait(r, record, args.pr, now), results)
+        return drive(lambda r: wait(r, record, args.pr, now, args.open_threads), results)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF

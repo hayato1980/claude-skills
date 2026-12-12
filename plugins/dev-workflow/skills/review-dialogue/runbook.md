@@ -132,7 +132,7 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 - `do …`（`create_trigger` と `send_later`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
 - `give-up partner-gone`（`ended_reason: auto_disabled_session_gone` ＝ 相手セッションが消えている）→ **即「打ち切り」**。残りのチェックインは確実に空振りするので 75 分待たない。
-- `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 回使い切った）→ **「打ち切り」**。
+- `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 回使い切った）/ `give-up unanswered`（未対応スレッドが残ったまま 4 回使い切り、確認にも答えが無い）→ **「打ち切り」**。修正側で未対応スレッドがある場合は `--open-threads <数>` を付ける（[6-1](#6-1-チェックインを使い切っても未対応の-thread-が残るならレビュー側に確かめる)）。
 
 ## レビュー側の手順
 
@@ -405,6 +405,14 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 ### 6. チェックインを使い切っても thread が 0 なら人へ渡す
 
 自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（払い出し忘れ、または払い出された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す（`roundtrip end`））。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
+
+### 6-1. チェックインを使い切っても未対応の thread が残るなら、レビュー側に確かめる
+
+**未対応の指摘スレッドが 1 件以上残ったまま**、チェックインのラダーを使い切ったときは、黙って止まらず、レビュー側（相手）にまだ待つべきかを `send_message` で確かめる。`roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` を使うと、`give-up exhausted` の代わりに `do send_message …`（確認）と `do send_later …`（最後の 4/4 の張り直し）が出る。出力の `do` 行を順に呼ぶ。
+
+- 確認のあと、次のチェックインで起きても答えが無く、スレッドがまだ残っているなら `give-up unanswered` が出る。**人へ渡す**（6 と同じ形: PR 本体に `[修正] 打ち切り`、`ready-for-human`、購読解除、`roundtrip end`）。確認は 1 回だけで、2 回目は送らない。
+- 相手から返答が来たら、その内容に従う（待つなら `roundtrip close` で段 1 から張り直す）。
+- 相手が分からない（ポークの記録が無い）ときは確認の宛先が無いので、従来どおり `give-up exhausted` で人へ渡す。
 
 ### 7. やらないこと
 
