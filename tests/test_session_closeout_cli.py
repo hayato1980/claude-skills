@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from session_closeout.__main__ import EXIT_INCOMPLETE, main
+from session_closeout.__main__ import main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 from session_closeout.judge import IssueState, PullRequest
 
@@ -42,15 +42,15 @@ def _merged(issue: int) -> IssueState:
 
 def test_missing_pages_returns_incomplete_with_after_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
-    assert rc == EXIT_INCOMPLETE
-    assert 'after_id="session_X"' in capsys.readouterr().err
+    assert rc == 2
+    assert capsys.readouterr().out.splitlines() == [f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},"after_id":"session_X"}}', "append-file"]
 
 
 def test_after_id_follows_the_last_page_given(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     p1 = _write(tmp_path, "p1", [], has_more=True, last_id="a")
     p2 = _write(tmp_path, "p2", [], has_more=True, last_id="b")
-    assert main(["--repo", REPO, str(p1), str(p2)], fetch=_merged) == EXIT_INCOMPLETE
-    assert 'after_id="b"' in capsys.readouterr().err
+    assert main(["--repo", REPO, str(p1), str(p2)], fetch=_merged) == 2
+    assert 'after_id":"b"' in capsys.readouterr().out
 
 
 def test_pages_out_of_order_are_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -165,9 +165,9 @@ class TestCompletionFromGetSession:
 
     def test_asks_for_get_session_on_the_ids_that_need_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
-        assert main(["--repo", REPO, str(page)], fetch=_merged) == 1
-        err = capsys.readouterr().err
-        assert "get_session" in err and "impl" in err and "rev" in err and "--session" in err
+        assert main(["--repo", REPO, str(page)], fetch=_merged) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            'call get_session {"session_id":"impl"}', 'call get_session {"session_id":"rev"}', "append-file"]
 
     def test_bundles_with_role_from_the_completed_revision(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
@@ -180,9 +180,8 @@ class TestCompletionFromGetSession:
     def test_partial_completion_still_asks_for_the_rest(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
         d1 = self._detail(tmp_path, "impl", None)
-        assert main(["--repo", REPO, "--session", str(d1), str(page)], fetch=_merged) == 1
-        err = capsys.readouterr().err
-        assert "rev" in err and "impl" not in err.split("--session")[0]
+        assert main(["--repo", REPO, "--session", str(d1), str(page)], fetch=_merged) == 2
+        assert capsys.readouterr().out.splitlines() == ['call get_session {"session_id":"rev"}', "append-file"]
 
 
 class TestTruncation:
@@ -205,10 +204,10 @@ class TestTruncation:
     def test_two_small_pages_are_not_enough_even_though_two_big_pages_were(self, tmp_path: Path) -> None:
         per_page = STOP_AFTER_ARCHIVED_SESSIONS // 10
         pages = [str(self._archived_page(tmp_path, f"p{i}", per_page)) for i in range(2)]
-        assert main(["--repo", REPO, *pages], fetch=_merged) == EXIT_INCOMPLETE
+        assert main(["--repo", REPO, *pages], fetch=_merged) == 2
 
     def test_without_enough_archived_sessions_still_incomplete(self, tmp_path: Path) -> None:
-        assert main(["--repo", REPO, str(self._archived_page(tmp_path, "p1"))], fetch=_merged) == EXIT_INCOMPLETE
+        assert main(["--repo", REPO, str(self._archived_page(tmp_path, "p1"))], fetch=_merged) == 2
 
 
 class TestPrBundle:
@@ -263,7 +262,7 @@ class TestPrBundle:
 
 
 def test_closeout_follow_up_call_uses_the_closeout_limit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # #123: 最初の 1 回（list-call --for closeout）と呼び足しの件数は揃える。
+    # #123: 件数は `call` 行にスクリプトが書く（最初の 1 回も呼び足しも、ファイル渡しの予備でも `CLOSEOUT_LIST_SESSIONS_LIMIT`）。
     rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
-    assert rc == EXIT_INCOMPLETE
-    assert f"limit={CLOSEOUT_LIST_SESSIONS_LIMIT}," in capsys.readouterr().err
+    assert rc == 2
+    assert f'"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},' in capsys.readouterr().out

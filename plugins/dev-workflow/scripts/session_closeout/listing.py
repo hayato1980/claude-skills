@@ -1,4 +1,4 @@
-"""`counterpart` と `gate` が共有する、`list_sessions` のページ読みと `get_session` の補完。
+"""`counterpart` と `gate` と既定の締め（`__main__._solve`）が共有する、`list_sessions` のページ読みと `get_session` の補完。
 
 足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方の規則はここの 1 か所に置く。
 """
@@ -12,10 +12,10 @@ from .bundles import LIST_SESSIONS_LIMIT, Page, Session, SourceRef, page_from, s
 from .loop import Ask, Need, Results
 
 
-def read_pages(results: Results, since: datetime | None) -> list[Page]:
+def read_pages(results: Results, since: datetime | None, limit: int = LIST_SESSIONS_LIMIT) -> list[Page]:
     """`list_sessions` のページを、続きが要らなくなるまで先頭から順に読む。足りなければ `Ask`。"""
     pages: list[Page] = []
-    args: dict[str, object] = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
+    args: dict[str, object] = {"mine": True, "limit": limit}
     while True:
         need = Need("list_sessions", dict(args))
         body = results.get(need)

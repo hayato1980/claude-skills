@@ -21,7 +21,6 @@ BUCKET_FAILED = _BUCKET_PREFIX + "FAILED"
 KNOWN_BUCKETS = frozenset({BUCKET_WORKING, BUCKET_BLOCKED, BUCKET_FAILED, _BUCKET_PREFIX + "REVIEW_READY", _BUCKET_PREFIX + "COMPLETED"})
 
 
-EXIT_INCOMPLETE = 2
 STOP_AFTER_ARCHIVED_SESSIONS = 200  # 末尾からアーカイブ済みの行がこの件数続いたら打ち切る。ページ数ではなく件数で数える（1 ページの件数を変えても判定が変わらない。#98）
 LIST_SESSIONS_LIMIT = 20  # `list_sessions` を呼ぶときの `limit`。散文（runbook 手順 1）と stderr の指示の値の正本はここ（#98）
 LIST_TRIGGERS_LIMIT = 100  # `list_triggers` を呼ぶときの `limit`。`self-archive` の呼び足しの値の正本はここ（#150）
@@ -223,18 +222,12 @@ def next_after_id(pages: list[Page]) -> str | None:
 
     ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
     検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `read_listing` と記録モードの `counterpart`）。
+    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `listing.read_pages`（`counterpart` / `gate` / 既定の締め））。
     """
     for i, page in enumerate(pages[:-1]):
         if not page.has_more:
             raise ValueError(f"{i + 1} 枚目が最終ページ（has_more=false）なのに後ろにページがある。取得順に渡す")
     return pages[-1].last_id if pages[-1].has_more else None
-
-
-def parse_session_detail(text: str) -> tuple[str, SourceRef]:
-    """`get_session` の結果ファイルから (id, リポジトリ URL, revision) を読む。"""
-    detail = results.read_session(text)
-    return detail.id, _source_ref(detail.context)
 
 
 def normalize_session_id(raw: str) -> str:
@@ -253,17 +246,6 @@ def session_from(detail: results.SessionDetail) -> Session:
     return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
-
-
-def load_details(paths: list[Path]) -> dict[str, SourceRef]:
-    details: dict[str, SourceRef] = {}
-    for p in paths:
-        try:
-            sid, ref = parse_session_detail(p.read_text(encoding="utf-8"))
-        except ValueError as e:
-            raise ValueError(f"{p}: {e}") from e
-        details[sid] = ref
-    return details
 
 
 def forget_context(pages: list[Page]) -> list[Page]:
@@ -343,30 +325,3 @@ def group(pages: list[Page], self_id: str | None, issues: set[int] | None, repo:
                 pr_bundles.setdefault(n, []).append(s)
     return Grouping(bundles=dict(sorted(bundles.items())), pr_bundles=dict(sorted(pr_bundles.items())), excluded=excluded, archived=archived, needs_context=needs_context,
                     truncated_after=truncated_after)
-
-
-class ListingIncomplete(Exception):
-    """続きのページが要る。メッセージは次に引く `after_id` を含み、そのまま stderr に出す。"""
-
-
-def read_listing(page_paths: list[Path], session_paths: list[Path], *, confirm_all: bool = False,
-                 since: datetime | None = None, limit: int = LIST_SESSIONS_LIMIT) -> tuple[list[Page], bool]:
-    """結果ファイルを読み、ページの不足を検出し、`get_session` の結果で `session_context` を補う。
-
-    `confirm_all` のときは、行に載っている `session_context` を信じず、`get_session` の結果がある行だけ確かめ済みとする。
-    `limit` は不足時に stderr へ出す呼び足しの件数（最初の 1 回と同じ値を呼び出し元が渡す）。
-    戻り値は (ページ, 打ち切ったか)。不足は ListingIncomplete、読めない入力は ValueError / OSError。
-    """
-    pages = load_pages(page_paths)
-    after_id = next_after_id(pages)  # 順序の誤りはここで検出する
-    truncated = should_stop(pages, since)
-    if after_id is not None and not truncated:
-        raise ListingIncomplete(f'ページが足りない: list_sessions(mine=true, limit={limit}, after_id="{after_id}") の結果を末尾に足す')
-    if confirm_all:
-        pages = forget_context(pages)
-    return fill_session_context(pages, load_details(session_paths)), truncated
-
-
-def needs_context_message(sessions: list[Session]) -> str:
-    ids = " ".join(s.id for s in sessions)
-    return f"list_sessions の行に session_context が無い。次の id を get_session で引き、保存された結果を --session で 1 つずつ足す: {ids}"
