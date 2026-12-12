@@ -142,27 +142,25 @@ class TranscriptResults:
 
 
 class FileResults:
-    """予備: 保存ファイルから読む。`list_sessions` はページを取得順に、`get_session` は id で引く。"""
+    """予備: 保存ファイルから読む。ページを持つツール（`list_sessions` / `list_triggers`）はページを取得順に、`get_session` は id で引く。"""
 
     def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None, triggers: list[Path] | None = None) -> None:
-        self._pages = pages
-        self._triggers = triggers or []
-        self._asked_triggers = 0
         self._sessions = sessions
         self._children = children
-        self._asked_pages = 0
+        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときはここに 1 行足す。
+        self._paged = {"list_sessions": pages, "list_triggers": triggers or []}
+        self._asked: dict[str, int] = {}
 
     def get(self, need: Need) -> Body | None:
         if need.tool == "list_sessions" and need.args.get("children"):
             return self._read(need, self._children) if self._children else None
-        if need.tool == "list_sessions":
+        if need.tool in self._paged:
             # ページは取得順に渡される。`solve` は 1 回の実行の中で先頭から順に頼むので、n 回目の頼みには n 番目のファイルを返す
-            # （ページの JSON は自分がどの after_id で引かれたかを持たない）。
-            n, self._asked_pages = self._asked_pages, self._asked_pages + 1
-            return self._read(need, self._pages[n]) if n < len(self._pages) else None
-        if need.tool == "list_triggers":
-            n, self._asked_triggers = self._asked_triggers, self._asked_triggers + 1  # list_sessions のページと同じ（取得順に n 番目）
-            return self._read(need, self._triggers[n]) if n < len(self._triggers) else None
+            # （ページの JSON は自分がどの after_id / cursor で引かれたかを持たない）。
+            files = self._paged[need.tool]
+            n = self._asked.get(need.tool, 0)
+            self._asked[need.tool] = n + 1
+            return self._read(need, files[n]) if n < len(files) else None
         if need.tool == "get_session":
             wanted = need.args.get("session_id")
             for p in self._sessions:

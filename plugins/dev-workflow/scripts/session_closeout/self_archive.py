@@ -3,7 +3,7 @@
 既定ではセッションの記録（jsonl）から `list_triggers` の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも同じ）。
 結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備（取得順。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
-呼び足しは `call list_triggers {"enabled":true,"limit":100,"cursor":…}` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
+呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
 残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `[往復] PR #<--pr>` で始まらない（番号は最後まで一致）。
 `[往復] PR #<番号> → …` の名前の形は review-dialogue の runbook が決めている。
 終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自分をアーカイブ対象にしない）。
@@ -17,14 +17,15 @@ import sys
 from pathlib import Path
 
 from . import results as results_mod
+from .bundles import LIST_TRIGGERS_LIMIT
 from .environment import default_self_id
 from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
 
 
-def read_pages(results: Results) -> list[results_mod.TriggersPage]:
+def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
     """`list_triggers` のページを、続きが無くなるまで先頭から順に読む。足りなければ `Ask`。"""
     pages: list[results_mod.TriggersPage] = []
-    args: dict[str, object] = {"enabled": True, "limit": 100}
+    args: dict[str, object] = {"enabled": True, "limit": LIST_TRIGGERS_LIMIT}
     while True:
         need = Need("list_triggers", dict(args))
         body = results.get(need)
@@ -41,7 +42,7 @@ def read_pages(results: Results) -> list[results_mod.TriggersPage]:
 
 def solve(results: Results, pr: int, self_id: str) -> Verdict:
     kept: list[str] = []
-    for page in read_pages(results):
+    for page in read_trigger_pages(results):
         for trigger in page.data:
             own_roundtrip = re.match(rf"\[往復\] PR #{pr}(?!\d)", trigger.get("name", "")) is not None
             if trigger.get("enabled") and trigger.get("persistent_session_id") == self_id and not own_roundtrip:
@@ -59,7 +60,7 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     try:
         self_id = require_self_id(args.self_id)
-        results, _ = open_results([], [], None, args.cursor, triggers=args.pages)
+        results, _ = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
     except (ValueError, Handoff) as e:
         print(f"{e}。判定できないので、自分はアーカイブ対象にしない。", file=sys.stderr)
         return EXIT_HANDOFF
