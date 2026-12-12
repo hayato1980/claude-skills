@@ -1,4 +1,4 @@
-"""`counterpart` と `gate` が共有する、`list_sessions` のページ読みと `get_session` の補完。
+"""`counterpart` と `gate` と既定の締め（`__main__._solve`）が共有する、`list_sessions` のページ読みと `get_session` の補完。
 
 足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方の規則はここの 1 か所に置く。
 """
