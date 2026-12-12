@@ -28,11 +28,11 @@
                   ↓ ポークで起床（1〜2 分）
 レビュー側  取り下げ or 維持を明示 → 納得したスレッドを resolve
                   ↓
-            全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → 修正側をポーク → チェックインを消す → 終了
+            全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → 修正側をポーク → チェックインを消す（`roundtrip end`）→ 終了
                             （needs-owner-merge なら --no-merge で ready 化して CI を見届けて止める / CI 赤・コンフリクトなら draft に戻して往復へ。直すのは修正側）
-            割れたまま 3 往復 → 決裂として人へ渡す → チェックインを消す → 終了
-            相手が来ない      → 打ち切りとして人へ渡す → チェックインを消す → 終了
-            表に無い中身の判断が要る → オーナー判断待ちとして人へ渡す → チェックインを消す → 終了（判断後はレビューを払い出し直す）
+            割れたまま 3 往復 → 決裂として人へ渡す → チェックインを消す（`roundtrip end`）→ 終了
+            相手が来ない      → 打ち切りとして人へ渡す → チェックインを消す（`roundtrip end`）→ 終了
+            表に無い中身の判断が要る → オーナー判断待ちとして人へ渡す → チェックインを消す（`roundtrip end`）→ 終了（判断後はレビューを払い出し直す）
                   ↓ マージ後、ポーク（オーナーマージなら merged イベント）で起床
 修正側      retro-closeout（retro → 承認表 → 着地 → レビュー側と自分をアーカイブ）
 ```
@@ -93,10 +93,10 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 **手順 1〜3 は `roundtrip close` が 1 回で出す。** 出力の `do` 行（書く・実行して終わり）を**その順に、引数のまま**呼ぶ。`call` 行（読む・結果を見て再実行）と `rerun` 行は手順 1 と同じ扱い。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> (--issue <番号> | --head <PR の head ブランチ>) [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
-- `do delete_trigger …` は自分の古いチェックイン、`do create_trigger …` はポーク（名前・`run_once_at` は +2 分・`prompt` はスクリプトが決める）。`none` の行はポークが無いしるし（手順 1 の `none`）。`ambiguous` は終了コード 1 の `handoff` で、ポークも張り直しも出さない。人へ渡す。
+- `do delete_trigger …` は自分の古いチェックイン、`do create_trigger …` はポーク（名前・`run_once_at` は +2 分・`prompt` はスクリプトが決める）。`none` の行はポークが無いしるし（手順 1 の `none`）。`ambiguous` は終了コード 1 の `handoff` で、ポークも張り直しも出さない。人へ渡す。`--issue` と `--head` の扱いは `counterpart` と同じ（`--head` は `claude/issue-<番号>` を上書きし、issue が無い PR は `--head` だけを渡す）。
 - **本文に指摘の要約を載せない。** 一次情報は PR にあり、載せるのは PR 番号だけ（情報源が 2 つになると、食い違ったときどちらが正か決まらない）。
 - **`fire_trigger` は使わない。** 実測で相手に届かない（→ [環境の前提](#環境の前提実測状況)）。発火した Routine は自動で無効になるので後始末は要らない。
 - `run_once_at` が拒否されたら、`close` を再実行する。名前の規則は `triggers.py` の 1 か所（`trigger-name` が出す）。
@@ -128,7 +128,7 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 ## 相手が来ないとき
 
-チェックインで起きたら、**`roundtrip wait --pr <PR 番号> --role <…> (--issue <番号> | --head <ブランチ>)`** で次を決める（`call get_trigger …` は自分が張った最後のポークの結末。呼んで `rerun`）。出力の語で動く:
+チェックインで起きたら、**`roundtrip wait --pr <PR 番号> --role <…>`** で次を決める（`call get_trigger …` は自分が張った最後のポークの結末。呼んで `rerun`）。出力の語で動く:
 
 - `do …`（`create_trigger` と `send_later`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
 - `give-up partner-gone`（`ended_reason: auto_disabled_session_gone` ＝ 相手セッションが消えている）→ **即「打ち切り」**。残りのチェックインは確実に空振りするので 75 分待たない。
@@ -240,7 +240,7 @@ scripts/ci/ready_wait_merge.sh --plugin-root <根> --no-merge <PR番号>   # Bas
 
 ready 化 → CI 完了待ち → green でも**マージせずに止める**（終了コード 0。最後の `result:` 行は `green-no-merge`）。マージはオーナーが行う。マージ＝オーナーの承認として残すための例外である。7-2b と同じスクリプトなので、手元ゲート・HEAD 一致の確認・前の周の check run を取り違えない仕組みも通る。**起動の形（単独・先頭に `bash` を付けない・バックグラウンド）と、`result:` の語ごとの分岐は 7-2b の表と同じ**。ただし次の 3 点が違う。
 
-- **`green-no-merge`**（`CI green。マージせずに止めます。`） → 保留中のチェックインを消して終わる（`delete_trigger`）。マージはオーナーを待つ。[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の承認依頼を出していれば、終わる前のセッションの応答にも同じビフォーアフターを書く。
+- **`green-no-merge`**（`CI green。マージせずに止めます。`） → 保留中のチェックインを消して終わる（[`roundtrip end`](#3-自己チェックインを張り直す)）。マージはオーナーを待つ。[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の承認依頼を出していれば、終わる前のセッションの応答にも同じビフォーアフターを書く。
 - 7-2b の表の **`merged` の行（修正側への retro-closeout のポーク）と `merged-post-merge-red` / `merged-post-merge-unverified` の行、`merge-conflict` の行・`head-moved` の行は、`--no-merge` では起こらない**（マージを呼ばない）。それ以外の行（`ci-red`・`timeout`・手元ゲート失敗・それ以外）は表どおり。赤なら**自分で draft に戻してから**往復に戻り、全スレッドが resolved になったら本手順 7 をやり直す。オーナーに赤い ready の PR を渡さない。
 - **green の判定は、対象リポの `docs/agents/pr-merge-gate.md` の「CI で止めるジョブ」だけで行う。** 以前の 7-2a は PR の最新 head の check を全部見ていたので、止めるジョブ以外の check はこのスクリプトでは見ない。green で止めた後、オーナーがマージ前に他の check も見る。
 
@@ -257,7 +257,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | `merged`（`PR #N をマージしました。`） | 完了 | 修正側を[ポーク](#2-相手を起こすポーク)で起こし（`prompt`: 「PR #<PR 番号> がマージされた。dev-workflow の retro-closeout スキルを実行せよ。」）、チェックインを消して終わる。アーカイブはしない（→ [`retro-closeout`](../retro-closeout/SKILL.md)） |
 | `merged-post-merge-red`（`マージ後の確認が失敗しました` が標準エラーに出ている。`PR #N をマージしました。` も出ており、終了コードは 0） | マージは完了しているが、マージ直後の main で高速テストが赤（別々に green だった PR の組み合わせ） | 上の `merged` の行と同じく修正側をポークして終わる。そのうえで、レビュー側が**落ちたコマンド・マージのコミット SHA・直前にマージされた PR（stderr の `直前のコミット:` の行。squash なら subject の `(#NN)`）を書いた issue を `gh api` で起票する**。PR はマージ済みなので往復には戻さない |
 | `merged-post-merge-unverified`（`マージ後の確認を実行できませんでした` または `マージ後の確認の設定を読めませんでした` が標準エラーに出ている。`PR #N をマージしました。` も出ており、終了コードは 0） | マージは完了しているが、確認は**流れていない**（タイムアウト・SHA が応答に無い・コミットを取得できない・設定の書き損じ）。赤ではなく「確認できなかった」 | 上の行と同じく修正側をポークして終わる。そのうえで、レビュー側が stderr の文言（理由）とマージのコミット SHA を書いた issue を `gh api` で起票する。**題に「確認できなかった」と書き、赤の issue と区別する**（この赤が「どこにも記録されない」のを防ぐ #73 の目的に照らし、流せなかった事実も残す） |
-| `green-no-merge`（`--no-merge` のときだけ。終了コード 0） | green で止めた | 保留中のチェックインを消す（[7-2a](#7-2a-オーナーマージ対象--ready-化しci-を見届けて止める)） |
+| `green-no-merge`（`--no-merge` のときだけ。終了コード 0） | green で止めた | 保留中のチェックインを消す（`roundtrip end`。[7-2a](#7-2a-オーナーマージ対象--ready-化しci-を見届けて止める)） |
 | `ci-red`（`CI red。マージしません。`） | ゲート失敗 | 下の「CI が赤だったとき」へ |
 | `timeout`（`タイムアウトしました`） | 判定不能 | まず `mergeable_state` を見る。`dirty` なら（待っている間に main が動いて衝突した）コンフリクトとして下の「CI が赤だったとき」へ。そうでなければ **1 回だけ**再実行する。2 回続いたら PR 本体に `[レビュー] CI 判定不能` と書き、`ready-for-human` を付けて人へ渡す |
 | `merge-conflict`（マージ時に `Pull Request is not mergeable`、HTTP `405`） | マージコンフリクト | 下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く） |
@@ -270,7 +270,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | `already-merged` | 起動前にマージ済み | PR を取り直して `merged` を確かめ、確かなら上の `merged` の行と同じに扱う。マージされていなければ下の「それ以外」へ |
 | `api-error` のうち、マージ時の `（HTTP 000）`（接続失敗・API 1 回の上限超過） | **マージ済みの可能性がある**（GitHub 側で完了しても応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら上の `merged` の行と同じに扱う。未マージなら下の「それ以外」へ |
 | それ以外の語（`api-error` `ready-failed` `pr-closed` `pr-not-found` `judge-error` `skip-comment-failed` `config-error` `usage-error`（上の `--plugin-root` の行を除く）`internal-error`） | スクリプトが途中で止まった | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |
-| ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す |
+| ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す（`roundtrip end`） |
 
 **CI が赤だったとき（コンフリクトも同じ）:**
 
@@ -300,7 +300,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 3. PR に `ready-for-human` ラベル
 4. **セッションの応答にも書いて終わる**（オーナーはセッションを開いて読む）
 5. **PR は draft のまま**。ready にしない
-6. **保留中のチェックインを消す**（合意側と同じ）
+6. **保留中のチェックインを消す**（合意側と同じ。`roundtrip end`）
 
 ---
 
@@ -404,7 +404,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 
 ### 6. チェックインを使い切っても thread が 0 なら人へ渡す
 
-自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（払い出し忘れ、または払い出された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す）。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
+自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（払い出し忘れ、または払い出された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す（`roundtrip end`））。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
 
 ### 7. やらないこと
 
@@ -438,7 +438,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 | 購読 / 解除 | `subscribe_pr_activity` / `unsubscribe_pr_activity` |
 | 相手を引く | `list_sessions`（`mine=true`）→ `scripts/ci/session_closeout.sh --plugin-root <根> counterpart`（手順 1） |
 | 相手を起こす | `create_trigger`（`persistent_session_id` ＋ `run_once_at`） |
-| 自己チェックイン | `send_later` ／ 消すのは `delete_trigger` |
+| 自己チェックイン | `send_later` ／ 消すのは `roundtrip end`（出力の `do delete_trigger`） |
 | ポークの結末を見る | `list_triggers(include_completed=true)` の `last_run` |
 
 ---

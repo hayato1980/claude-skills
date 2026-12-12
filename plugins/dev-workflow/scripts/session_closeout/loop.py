@@ -184,12 +184,16 @@ def require_self_id(self_id: str | None) -> str:
     return self_id
 
 
+def current_session_id() -> str:
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session_id:
+        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
+    return session_id
+
+
 def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
                  triggers: list[Path] | None = None) -> tuple[Results, bool]:
     """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
     if pages or sessions or children or triggers:
         return FileResults(pages, sessions, children, triggers), True
-    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if not session_id:
-        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
-    return TranscriptResults.from_record(session_id, cursor), False
+    return TranscriptResults.from_record(current_session_id(), cursor), False

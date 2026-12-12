@@ -17,7 +17,6 @@ import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-import os
 from typing import Any
 
 from . import results as results_mod
@@ -26,9 +25,9 @@ from .bundles import issue_branch
 from .counterpart import Options, Target
 from .counterpart import solve as solve_counterpart
 from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, drive, open_results, require_self_id
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, current_session_id, drive, open_results, require_self_id
 from .self_archive import read_trigger_pages
-from .triggers import LADDER, checkin_name, parse_name, poke_name
+from .triggers import LADDER, Name, checkin_name, is_own_checkin, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
@@ -54,14 +53,7 @@ def _utc(moment: datetime) -> str:
 
 
 def _own_checkins(results: Results, pr: int, self_id: str) -> list[dict[str, Any]]:
-    """自分宛て・有効・この PR の往復のチェックイン（ポークは自分宛てではない）。"""
-    found = []
-    for page in read_trigger_pages(results):
-        for t in page.data:
-            parsed = parse_name(t.get("name", ""))
-            if t.get("enabled") and t.get("persistent_session_id") == self_id and parsed and parsed.pr == pr and parsed.kind == "checkin":
-                found.append(t)
-    return found
+    return [t for page in read_trigger_pages(results) for t in page.data if is_own_checkin(t, pr, self_id)]
 
 
 def _checkin(pr: int, step: int, now: datetime) -> list[str]:
@@ -92,27 +84,39 @@ def end(results: Results, pr: int, self_id: str) -> Plan:
     return Plan(tuple(_do("delete_trigger", {"trigger_id": t["id"]}) for t in old) or ("nothing",))
 
 
-def _last_checkin_step(calls: list[transcript.Call], pr: int) -> int:
-    for call in reversed(calls):
-        parsed = parse_name(str(call.input.get("name", "")))
-        if call.tool == "send_later" and parsed and parsed.pr == pr and parsed.kind == "checkin" and parsed.step:
+def _name(call: transcript.Call) -> Name | None:
+    return parse_name(str(call.input.get("name", "")))
+
+
+def _last_checkin_step(sends: list[transcript.Call], pr: int) -> int:
+    for call in reversed(sends):
+        parsed = _name(call)
+        if parsed and parsed.pr == pr and parsed.kind == "checkin" and parsed.step:
             return parsed.step
     raise Handoff("記録に自分のチェックイン（send_later の名前の段）が無い。`close` から始める")
 
 
-def _is_poke(call: transcript.Call, pr: int) -> bool:
-    parsed = parse_name(str(call.input.get("name", "")))
-    return bool(parsed and parsed.pr == pr and parsed.kind == "poke")
+def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
+    """今ラウンドのポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
+    1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`）。"""
+    where = {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
+    calls = sorted((*transcript.calls(record, "send_later"), *transcript.calls(record, "create_trigger")), key=lambda c: where.get(c.uuid, -1))
+    first = [i for i, c in enumerate(calls) if c.tool == "send_later" and (n := _name(c)) and n.pr == pr and n.step == 1]
+    if not first:
+        return []
+    start = first[-1]
+
+    def poke(call: transcript.Call) -> bool:
+        n = _name(call)
+        return call.tool == "create_trigger" and bool(n and n.pr == pr and n.kind == "poke")
+
+    before = [calls[start - 1]] if start > 0 and poke(calls[start - 1]) else []
+    return [*before, *(c for c in calls[start + 1:] if poke(c))]
 
 
 def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
-    sends = transcript.calls(record, "send_later")
-    creates = transcript.calls(record, "create_trigger")
-    step = _last_checkin_step(sends, pr)
-    where = {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
-    order = {c.id: where.get(c.uuid, -1) for c in (*sends, *creates)}  # 位置の比較（結果の行の位置）
-    close_at = max((order[c.id] for c in sends if (p := parse_name(str(c.input.get("name", "")))) and p.pr == pr and p.step == 1), default=-1)
-    pokes = [c for c in creates if _is_poke(c, pr) and order[c.id] > close_at]
+    step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
+    pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
         return _advance(step, pr, now, [])
     last = pokes[-1]
@@ -129,8 +133,6 @@ def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
     failed = body.last_run.get("status") == "FAILED"
     if failed and len(pokes) >= 2:
         return Plan(("give-up delivery-failed",))
-    if step >= len(LADDER):
-        return Plan(("give-up exhausted",))
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
     return _advance(step, pr, now, retry)
 
@@ -146,9 +148,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("action", choices=["close", "wait", "end"])
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割")
-    which = ap.add_mutually_exclusive_group()
-    which.add_argument("--issue", type=int)
-    which.add_argument("--head", help="issue を持たない PR の head ブランチ")
+    ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
+    ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--self-id", default=default_self_id())
     ap.add_argument("--repo")
     ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` の値）")
@@ -161,14 +162,14 @@ def run(argv: list[str]) -> int:
         if args.action == "close":
             if args.issue is None and not args.head:
                 raise ValueError("close には --issue か --head が要る")
-            target = Target(args.issue, None if args.issue is not None else args.pr, args.head or issue_branch(args.issue))
+            target = Target(args.issue, None if args.issue is not None else args.pr, args.head or issue_branch(args.issue))  # `counterpart` と同じ規則
             o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=target, repo=args.repo or default_repo(),
                         self_id=self_id, since=None, parent=None, child=None, auto=True)
             return drive(lambda r: close(r, o, args.pr, args.role, now), results)
         if args.action == "end":
             return drive(lambda r: end(r, args.pr, self_id), results)
-        record = transcript.record(os.environ["CLAUDE_CODE_SESSION_ID"]).read_text(encoding="utf-8").splitlines()
+        record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
         return drive(lambda r: wait(r, record, args.pr, now), results)
-    except (ValueError, KeyError, Handoff) as e:
+    except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF

@@ -51,6 +51,12 @@ def is_roundtrip(name: str, pr: int) -> bool:
     return parsed is not None and parsed.pr == pr
 
 
+def is_own_checkin(trigger: dict, pr: int, self_id: str) -> bool:
+    """自分宛て・有効・この PR の往復のチェックイン（`roundtrip` が張り直す・消す対象。ポークは自分宛てではない）。"""
+    parsed = parse_name(trigger.get("name", ""))
+    return bool(trigger.get("enabled") and trigger.get("persistent_session_id") == self_id and parsed and parsed.pr == pr and parsed.kind == "checkin")
+
+
 def next_step(prev: str | None, *, replied: bool) -> int:
     """次のチェックインの段。前回の名前（無ければ初回）と、相手が返したかから決める。ラダーを使い切ったら ValueError。"""
     if prev is None or replied:

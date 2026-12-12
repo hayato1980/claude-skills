@@ -160,10 +160,11 @@ def _trigger_state(last_run_status: str | None, ended_reason: str | None = None)
 
 
 def _waiting(step: int, state: str | None, *, pokes: int = 1) -> list[dict[str, Any]]:
-    events = [*_sent("s1", 1), *_poked("k1", "trig_poke1")]
+    """`close` が出す順（ポーク → 1/4）、撃ち直しと次の段は `wait` が出す順（ポーク → 次の段）で組む。"""
+    events = [*_poked("k1", "trig_poke1"), *_sent("s1", 1)]
     for i in range(2, pokes + 1):
-        events += _poked(f"k{i}", f"trig_poke{i}")
-    for s in range(2, step + 1):
+        events += [*_poked(f"k{i}", f"trig_poke{i}"), *_sent(f"s{i}", min(i, step))]
+    for s in range(pokes + 1, step + 1):
         events += _sent(f"s{s}", s)
     events.append(START)
     if state is not None:
@@ -241,3 +242,26 @@ def test_end_deletes_only_my_checkins_of_this_pr(tmp_path: Path, monkeypatch: py
 def test_end_with_nothing_to_delete_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _transcript(tmp_path, monkeypatch, [START, *_triggers([])])
     assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ["nothing"])
+
+
+def test_wait_ignores_the_poke_of_an_earlier_round_when_this_round_had_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    events = [*_poked("k1", "trig_old"), *_sent("s1", 1), *_sent("s2", 2), *_sent("s3", 1), START]  # 2 回目の close は none（ポークなし）
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
+
+
+def test_head_overrides_the_issue_branch_while_the_issue_tag_still_finds_the_partner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    events = [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix")),
+              *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"])), *_triggers([])]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", "--head", "feature/owner-branch")
+    assert rc == 0 and _do(out[0])[1]["persistent_session_id"] == "session_fix"
+
+
+def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out) == (1, []) and "CLAUDE_CODE_SESSION_ID" in err and "未設定" in err
