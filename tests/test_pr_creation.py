@@ -277,6 +277,56 @@ class TestRender:
         assert "「修正側の手順」" in ctx and "runbook" in ctx
         assert "[修正]" not in ctx and "resolve しない" not in ctx  # 規則の写しを持たない
 
+    def test_before_the_pr_exists_it_says_when_to_run_not_that_it_ran(self) -> None:
+        ctx = render(7, "/p", self.RULES, pr_created=False)
+        assert ctx.startswith("claude/issue-7 の PR（draft）を作ったら、")
+        assert "自分で実行せよ" in ctx and "今すぐ" not in ctx and "作成した実装セッション" not in ctx
+
+    def test_after_the_pr_exists_it_says_run_now(self) -> None:
+        ctx = render(7, "/p", self.RULES)
+        assert ctx.startswith("あなたは claude/issue-7 の draft PR を作成した実装セッションである。")
+        assert "今すぐ実行せよ" in ctx
+
+    def test_the_procedure_is_the_same_before_and_after(self) -> None:
+        def tail(ctx: str) -> str:
+            return ctx.split("の「PR 作成後の自動レビュー払い出し」を", 1)[1].split("、ブランチ", 1)[1]
+
+        assert tail(render(7, "/p", self.RULES)) == tail(render(7, "/p", self.RULES, pr_created=False))
+
+
+class TestRenderMain:
+    """`render` サブコマンド（tdd-seam-policy が呼ぶ）。"""
+
+    @staticmethod
+    def run(capsys: pytest.CaptureFixture[str], plugin_root: Path = PLUGIN) -> tuple[int, str, str]:
+        from pr_creation.__main__ import main
+
+        code = main(["render", "--plugin-root", str(plugin_root), "--issue", "12"])
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    def test_prints_the_before_pr_rendering_with_the_runbook_rules(self, capsys: pytest.CaptureFixture[str]) -> None:
+        code, out, err = self.run(capsys)
+        assert (code, err) == (0, "")
+        assert out.startswith("claude/issue-12 の PR（draft）を作ったら、")
+        assert "counterpart --want reviewer --issue 12" in out and "[修正]" in out
+
+    def test_missing_runbook_section_warns_under_the_callers_name(self, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+        code, out, err = self.run(capsys, plugin_root=tmp_path)
+        assert code == 0 and "claude/issue-12" in out
+        assert err.startswith("tdd-seam-policy:") and "pr-review-dispatch" not in err
+
+    def test_an_exception_is_loud_under_the_callers_name(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        import pr_creation.__main__ as cli
+
+        def boom(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(cli, "render", boom)
+        code, out, err = self.run(capsys)
+        assert (code, out) == (1, "") and "boom" in err
+        assert err.startswith("tdd-seam-policy:") and "PR を作ったなら" not in err
+
 
 class TestHookMain:
     """`hook` サブコマンドの入口。stdin の JSON を読み、stdout に PostToolUse の出力を書く。"""
