@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `trigger-name` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
 `session_closeout.sh <list_sessions の結果ファイル（取得順）>... [--session <get_session の結果ファイル>]... [--issue N ...] [--repo owner/repo]`。
 
 終了コード: 0 = 判定を出した（`gate` は通る）/ 4 = `gate` が止まる / 1 = 入力・通信の失敗。
@@ -147,6 +147,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .self_archive import run as run_self_archive
 
         return run_self_archive(args_in[1:])
+    if args_in[:1] == ["trigger-name"]:
+        from .triggers import run as run_trigger_name
+
+        return run_trigger_name(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 
