@@ -5,5 +5,27 @@
       "Bash(scripts/ci/session_closeout.sh*)",
       "mcp__claude-code-remote__create_session"
     ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude-code-remote__list_sessions",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/probe-129/hook.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude-code-remote__get_session",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/probe-129/hook.py\""
+          }
+        ]
+      }
+    ]
   }
 }
