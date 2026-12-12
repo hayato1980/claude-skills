@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `trigger-name` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
 `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
 既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
@@ -149,6 +149,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .self_archive import run as run_self_archive
 
         return run_self_archive(args_in[1:])
+    if args_in[:1] == ["trigger-name"]:
+        from .triggers import run as run_trigger_name
+
+        return run_trigger_name(args_in[1:])
     if args_in[:1] == ["events"]:
         from .events import run as run_events
 

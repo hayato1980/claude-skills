@@ -4,21 +4,20 @@
 結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備（取得順。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
 呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
-残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `[往復] PR #<--pr>` で始まらない（番号は最後まで一致）。
-`[往復] PR #<番号> → …` の名前の形は review-dialogue の runbook が決めている。
+残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `--pr` の往復の予約ではない（名前の規則は triggers.py）。
 終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自分をアーカイブ対象にしない）。
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
 from . import results as results_mod
 from .bundles import LIST_TRIGGERS_LIMIT
 from .environment import default_self_id
+from .triggers import is_roundtrip
 from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
 
 
@@ -44,7 +43,7 @@ def solve(results: Results, pr: int, self_id: str) -> Verdict:
     kept: list[str] = []
     for page in read_trigger_pages(results):
         for trigger in page.data:
-            own_roundtrip = re.match(rf"\[往復\] PR #{pr}(?!\d)", trigger.get("name", "")) is not None
+            own_roundtrip = is_roundtrip(trigger.get("name", ""), pr)
             if trigger.get("enabled") and trigger.get("persistent_session_id") == self_id and not own_roundtrip:
                 kept.append(trigger["name"])
     return Verdict("keep-self", (", ".join(kept),)) if kept else Verdict("archive-self")  # 名前は `, ` でつなぐ

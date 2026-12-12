@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from conftest import PLUGIN, REPO_ROOT, SCRIPTS, TEMPLATES
+from conftest import PLUGIN, REPO_ROOT, SCRIPTS, TEMPLATES, settings_allow_rules
 
 SKILLS = ["issue-inventory", "review-dialogue", "create-ccw-session", "ready-merge", "session-closeout", "retro-closeout"]
 def frontmatter(path: Path) -> dict[str, object]:
@@ -117,8 +117,8 @@ def _runbook() -> str:
 def test_runbook_checkin_ladder_steps_and_reset_on_reply() -> None:
     """自己チェックインのラダー（5 → 10 → 20 → 40 分）と「相手が返したら 5 に戻す」が消えたり変わったりしない（#108）。"""
     body = _runbook()
-    assert "delay_minutes=<5 → 10 → 20 → 40>" in body
-    assert "相手が返してきたら 5 に戻す" in body
+    assert "delay_minutes=<trigger-name delay の出力>" in body  # 間隔の値は triggers.py の LADDER が持つ（#151）
+    assert "相手が返してきたら段 1 に戻す" in body
     assert "**5 → 10 → 20 → 40 分の 4 回（計 75 分）**" in body
 
 
@@ -134,5 +134,4 @@ def test_runbook_fixer_give_up_uses_the_same_ladder() -> None:
 
 def test_repo_allows_create_session_so_the_review_dispatch_is_not_blocked_in_auto_mode() -> None:
     # #125: auto モードでは許可ルールが無いと、PR 作成後の自動レビュー払い出し（create_session）が分類器に拒否される。
-    settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert "mcp__claude-code-remote__create_session" in settings["permissions"]["allow"]
+    assert "mcp__claude-code-remote__create_session" in settings_allow_rules()
