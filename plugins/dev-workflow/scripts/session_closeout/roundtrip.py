@@ -1,10 +1,10 @@
 """`roundtrip close|wait|end`: 往復（レビュー側と修正側のやり取り）の閉じ方と待ちの判定。規則の置き場（判断 0002）。
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
-`do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` を、この順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
-`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`ambiguous` は `handoff` で終了コード 1。
-`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
+`do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
+`none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
+`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
+`wait --open-threads <数>` は修正側用: 段を使い切って未対応スレッドが残れば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
 """
@@ -17,6 +17,7 @@ import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
 from typing import Any
 
 from . import results as results_mod
@@ -69,7 +70,11 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime) -> dict[str, 
             "prompt": f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
 
 
-def close(results: Results, o: Options, pr: int, role: str, now: datetime) -> Plan:
+def close(results: Results, o: Options | None, pr: int, role: str, now: datetime, self_id: str) -> Plan:
+    """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
+    if o is None:
+        old = _own_checkins(results, pr, self_id)
+        return Plan((*(_do("delete_trigger", {"trigger_id": t["id"]}) for t in old), *_checkin(pr, 1, now)))
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
         raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
@@ -96,10 +101,21 @@ def _last_checkin_step(sends: list[transcript.Call], pr: int) -> int:
     raise Handoff("記録に自分のチェックイン（send_later の名前の段）が無い。`close` から始める")
 
 
+def _order(record: list[str]) -> dict[Any, int]:
+    return {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
+
+
+def _round_start(record: list[str], pr: int) -> int:
+    """今ラウンドの起点: 記録の最後の段 1 の `send_later` の位置（無ければ -1）。`_round_pokes` と `_sent_confirmation` が共有する。"""
+    where = _order(record)
+    firsts = [where.get(c.uuid, -1) for c in transcript.calls(record, "send_later") if (n := _name(c)) and n.pr == pr and n.step == 1]
+    return firsts[-1] if firsts else -1
+
+
 def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
     """今ラウンドのポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
     1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`）。"""
-    where = {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
+    where = _order(record)
     calls = sorted((*transcript.calls(record, "send_later"), *transcript.calls(record, "create_trigger")), key=lambda c: where.get(c.uuid, -1))
     first = [i for i, c in enumerate(calls) if c.tool == "send_later" and (n := _name(c)) and n.pr == pr and n.step == 1]
     if not first:
@@ -114,11 +130,18 @@ def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
     return [*before, *(c for c in calls[start + 1:] if poke(c))]
 
 
-def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
+def _sent_confirmation(record: list[str], pr: int, partner: str) -> bool:
+    """今ラウンドに、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""
+    where = _order(record)
+    since = _round_start(record, pr)
+    return any(where.get(c.uuid, -1) > since and c.input.get("session_id") == partner for c in transcript.calls(record, "send_message"))
+
+
+def wait(results: Results, record: list[str], pr: int, now: datetime, open_threads: int = 0) -> Plan:
     step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(step, pr, now, [])
+        return _advance(step, pr, now, [], _exhausted(open_threads, None, False, pr))
     last = pokes[-1]
     found = _TRIGGER_ID.search(transcript.result_text(last.text))
     if not found:
@@ -134,12 +157,29 @@ def wait(results: Results, record: list[str], pr: int, now: datetime) -> Plan:
     if failed and len(pokes) >= 2:
         return Plan(("give-up delivery-failed",))
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
-    return _advance(step, pr, now, retry)
+    partner = str(last.input.get("persistent_session_id", "")) or None
+    confirmed = bool(partner) and _sent_confirmation(record, pr, partner or "")
+    return _advance(step, pr, now, retry, _exhausted(open_threads, partner, confirmed, pr))
 
 
-def _advance(step: int, pr: int, now: datetime, before: list[str]) -> Plan:
-    if step >= len(LADDER):
+def _ask_args(pr: int, partner: str, open_threads: int) -> dict[str, Any]:
+    return {"session_id": partner, "message": f"PR #{pr} に未対応のスレッドが {open_threads} 件残ったまま、チェックインを使い切った。まだ待つべきか返答がほしい。"}
+
+
+def _exhausted(open_threads: int, partner: str | None, confirmed: bool, pr: int) -> Callable[[int, datetime], Plan]:
+    """段を使い切ったときの判定: 確認する / 確認後も進まない（unanswered） / 従来どおり exhausted。"""
+    def decide(step: int, now: datetime) -> Plan:
+        if open_threads > 0 and partner and confirmed:
+            return Plan(("give-up unanswered",))
+        if open_threads > 0 and partner:
+            return Plan((_do("send_message", _ask_args(pr, partner, open_threads)), *_checkin(pr, step, now)))
         return Plan(("give-up exhausted",))
+    return decide
+
+
+def _advance(step: int, pr: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
+    if step >= len(LADDER):
+        return exhausted(step, now)
     return Plan((*before, *_checkin(pr, step + 1, now)))
 
 
@@ -152,6 +192,8 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--self-id", default=default_self_id())
     ap.add_argument("--repo")
+    ap.add_argument("--open-threads", type=int, default=0, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）")
+    ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
     ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` の値）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -159,17 +201,21 @@ def run(argv: list[str]) -> int:
         self_id = require_self_id(args.self_id)
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         results, _ = open_results([], [], None, args.cursor)
+        if args.open_threads and (args.action != "wait" or args.role != "fixer"):
+            raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
+        if args.action == "close" and args.no_poke:
+            return drive(lambda r: close(r, None, args.pr, args.role, now, self_id), results)
         if args.action == "close":
             if args.issue is None and not args.head:
                 raise ValueError("close には --issue か --head が要る")
             target = Target(args.issue, None if args.issue is not None else args.pr, args.head or issue_branch(args.issue))  # `counterpart` と同じ規則
             o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=target, repo=args.repo or default_repo(),
                         self_id=self_id, since=None, parent=None, child=None, auto=True)
-            return drive(lambda r: close(r, o, args.pr, args.role, now), results)
+            return drive(lambda r: close(r, o, args.pr, args.role, now, self_id), results)
         if args.action == "end":
             return drive(lambda r: end(r, args.pr, self_id), results)
         record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
-        return drive(lambda r: wait(r, record, args.pr, now), results)
+        return drive(lambda r: wait(r, record, args.pr, now, args.open_threads), results)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF

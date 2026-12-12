@@ -138,6 +138,23 @@ def test_close_asks_for_the_missing_result_instead_of_guessing(tmp_path: Path, m
     assert out[0] == f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}'
 
 
+def test_close_without_poke_only_resets_the_ladder_to_step_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 4/4", "session_me")]
+    _transcript(tmp_path, monkeypatch, [START, *_triggers(old)])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--no-poke")
+    assert rc == 0
+    assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4" and out[2:] == ["next-checkin 2026-12-12T10:05:00Z"]
+    assert not any("create_trigger" in line or line == "none" for line in out)
+
+
+def test_open_threads_is_refused_for_the_reviewer_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "reviewer", "--issue", "49", "--open-threads", "2")
+    assert (rc, out) == (1, []) and "--open-threads" in err and "fixer" in err
+
+
 # --- wait ---
 
 POKE_ARGS = {"name": "[往復] PR #95 → レビュー側", "persistent_session_id": "session_rev", "run_once_at": "2026-12-12T09:00:00Z",
@@ -191,6 +208,32 @@ def test_wait_delivered_poke_moves_to_the_next_step_of_the_ladder(tmp_path: Path
 def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out) == (0, ["give-up exhausted"])
+
+
+def test_wait_after_step_four_with_open_threads_asks_the_partner_instead_of_giving_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
+    assert rc == 0
+    tool, ask = _do(out[0])
+    assert (tool, ask["session_id"]) == ("send_message", "session_rev")
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4"
+
+
+def test_wait_after_asking_the_partner_with_threads_still_open_gives_up_as_unanswered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": "m"}, "ok"), *_sent("s5", 4)]
+    events = [*_waiting(4, None)[:-1], *asked, START, *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
+    assert (rc, out) == (0, ["give-up unanswered"])
+
+
+def test_wait_after_step_four_without_open_threads_still_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0")
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
