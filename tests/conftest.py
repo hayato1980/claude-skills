@@ -72,3 +72,9 @@ def repo(tmp_path: Path) -> Path:
     git(path, "add", "-A")
     git(path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "gate doc")
     return path
+
+
+def settings_allow_rules() -> list[str]:
+    """リポの `.claude/settings.json` の `permissions.allow`。"""
+    settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    return settings["permissions"]["allow"]
