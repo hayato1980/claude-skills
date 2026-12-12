@@ -67,9 +67,9 @@ fi
 if dispatch_msg="$(cd "$root/scripts" && python3 -m pr_creation render --plugin-root "$root" --issue "$issue")"; then
   msg+="${msg:+ }${dispatch_msg}"
 else
-  echo "tdd-seam-policy: 払い出しの文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
-  msg+="${msg:+ }claude/issue-${issue} の PR（draft）を作ったら、${dispatch} の「PR 作成後の自動レビュー払い出し」を自分で実行する（対象 issue: #${issue}）。"
+  echo "tdd-seam-policy: 払い出しの文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビュー払い出し」を読んで実行してください。" >&2
+  msg+="${msg:+ }払い出しの手順は ${dispatch} の「PR 作成後の自動レビュー払い出し」（対象 issue: #${issue}）。"
 fi
-msg+="PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが払い出されないまま止まる）。"
+msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが払い出されないまま止まる）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'

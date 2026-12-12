@@ -4,12 +4,14 @@ from __future__ import annotations
 
 def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool = True) -> str:
     """`rules` は runbook「hook が差し込む最低限」の節の本文。無ければ runbook を読む案内に替える。"""
-    if pr_created:
-        msg = f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、"
-    else:
-        msg = f"claude/issue-{issue} の PR（draft）を作ったら、subscribe してターンを終える前に、"
+    lead, verb = (
+        (f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、", "今すぐ")
+        if pr_created
+        else (f"claude/issue-{issue} の PR（draft）を作ったら、subscribe してターンを終える前に、", "自分で")
+    )
+    msg = lead
     msg += f"オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の {plugin_root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー払い出し」を"
-    msg += f"{"今すぐ" if pr_created else "自分で"}実行せよ（対象 issue: #{issue}、ブランチ claude/issue-{issue}）。"
+    msg += f"{verb}実行せよ（対象 issue: #{issue}、ブランチ claude/issue-{issue}）。"
     msg += f"scripts/ci/session_closeout.sh --plugin-root {plugin_root} counterpart --want reviewer --issue {issue} を実行し、出力の call 行を全部呼んで、最後の rerun 行の引数を付けて同じコマンドを再実行する"
     msg += "（結果と --since・払い出した子はスクリプトが記録と自分の get_session から読む。判定が出るまで繰り返す。"
     msg += "呼び方と終了コードの扱いは review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"

@@ -1,4 +1,5 @@
 """CLI: `python3 -m pr_creation hook --plugin-root <根>`（PostToolUse の JSON を標準入力から読み、差し込み文の JSON を標準出力へ）。
+`python3 -m pr_creation render --plugin-root <根> --issue <N>` は、PR を作る前（tdd-seam-policy が呼ぶ）の差し込み文を標準出力へ（`hook` と同じ `render()` と節を通す）。
 
 終了コード: 0 = 判定した（出力なしも含む。入力が読めない・作成でない・head が claude/issue-<N> でない）/ 1 = 例外（stderr に出す。黙って成功にしない）。
 """
@@ -17,6 +18,7 @@ from .detect import detect, issue_of
 from .render import render
 
 RULES_HEADING = "hook が差し込む最低限"
+PROG = {"hook": "pr-review-dispatch", "render": "tdd-seam-policy"}  # stderr の接頭辞は呼び出し側の hook 名に合わせる
 MANUAL = "create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。"
 
 
@@ -27,14 +29,14 @@ def _read_file(path: str) -> str | None:
         return None
 
 
-def _rules(plugin_root: Path) -> str | None:
+def _rules(plugin_root: Path, prog: str = PROG["hook"]) -> str | None:
     runbook = plugin_root / "skills" / "review-dialogue" / "runbook.md"
     try:
         section = read_section(runbook, RULES_HEADING).strip()
     except OSError:
         section = ""
     if not section:
-        print(f"pr-review-dispatch: runbook に「{RULES_HEADING}」の節が読めませんでした（{runbook}）。最低限の規則の代わりに、runbook を読む案内を差し込みます。", file=sys.stderr)
+        print(f"{prog}: runbook に「{RULES_HEADING}」の節が読めませんでした（{runbook}）。最低限の規則の代わりに、runbook を読む案内を差し込みます。", file=sys.stderr)
         return None
     return section
 
@@ -64,7 +66,7 @@ def hook(plugin_root: Path) -> int:
 
 def render_before_pr(plugin_root: Path, issue: int) -> int:
     """PR を作る前（tdd など）の差し込み文。`hook` と同じ `render()` と節を通す。"""
-    print(render(issue, str(plugin_root), _rules(plugin_root), pr_created=False))
+    print(render(issue, str(plugin_root), _rules(plugin_root, PROG["render"]), pr_created=False))
     return 0
 
 
@@ -82,7 +84,10 @@ def main(argv: list[str] | None = None) -> int:
             return render_before_pr(args.plugin_root, args.issue)
         return hook(args.plugin_root)
     except Exception as e:
-        print(f"pr-review-dispatch: 判定に失敗しました ({type(e).__name__}: {e})。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)
+        if args.command == "render":
+            print(f"{PROG['render']}: 払い出しの文面を作れませんでした ({type(e).__name__}: {e})。{MANUAL}", file=sys.stderr)
+        else:
+            print(f"{PROG['hook']}: 判定に失敗しました ({type(e).__name__}: {e})。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)
         return 1
 
 

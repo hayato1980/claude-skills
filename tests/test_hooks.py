@@ -19,6 +19,10 @@ import pytest
 
 from conftest import HOOKS, PLUGIN, SCRIPTS
 
+sys.path.insert(0, str(SCRIPTS))
+
+from runbook_section import read_section
+
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
 DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
 
@@ -311,20 +315,52 @@ class TestTddSeamPolicyReviewDispatchReminder:
         assert "払い出された tdd のシーム" in ctx and "PR 作成後の自動レビュー払い出し" in ctx
 
 
+RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
+
+
+def rendered_reminder(issue: int) -> str:
+    """tdd-seam-policy が差し込むはずの払い出し文。正本（pr_creation の render サブコマンド）に直接聞く。"""
+    proc = subprocess.run([sys.executable, "-m", "pr_creation", "render", "--plugin-root", str(PLUGIN), "--issue", str(issue)],
+                          cwd=SCRIPTS, capture_output=True, text=True, check=True)
+    return proc.stdout.strip()
+
+
 class TestTddSeamPolicyReusesTheDispatchRendering:
-    """#161: 払い出しの差し込み文は pr_creation.render（と runbook の最低限の節）が正本。tdd 側はそれを通して出す。"""
+    """#161: 払い出しの差し込み文は pr_creation の render が正本。tdd 側はそれをそのまま 1 回だけ差し込む。"""
 
-    def test_reminder_carries_the_counterpart_procedure_and_the_runbook_rules(self, tmp_path: Path) -> None:
-        sys.path.insert(0, str(SCRIPTS))
-        from runbook_section import read_section
-
+    def test_reminder_is_the_rendering_embedded_once_with_the_runbook_rules(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "counterpart --want reviewer --issue 74" in ctx
-        rules = read_section(HOOKS.parent / "skills" / "review-dialogue" / "runbook.md", "hook が差し込む最低限").strip()
-        assert rules and rules in ctx
+        expected = rendered_reminder(74)
+        rules = read_section(RUNBOOK, "hook が差し込む最低限").strip()
+        assert rules and rules in expected
+        assert expected in ctx
+        # 旧文面が shell 側に足し直されると、同じ句が 2 回出る
+        assert ctx.count("PR 作成後の自動レビュー払い出し") == expected.count("PR 作成後の自動レビュー払い出し")
+        assert ctx.count("対象 issue: #74") == expected.count("対象 issue: #74")
+
+    def test_gh_api_instruction_is_separated_from_the_rules(self, tmp_path: Path) -> None:
+        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "\n\nPR は bash の gh api" in ctx
+        assert "自分で `/code-review` は回さない。\n\nPR は bash" in ctx
 
     def test_reminder_does_not_claim_the_pr_already_exists(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "を作成した実装セッションである" not in ctx
+
+    def test_without_python3_it_is_loud_and_only_points_at_the_procedure(self, tmp_path: Path) -> None:
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        for tool in ("bash", "cat", "git", "jq", "dirname"):
+            found = shutil.which(tool)
+            assert found
+            (bindir / tool).symlink_to(found)
+        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"),
+                        env_extra={"PATH": str(bindir)})
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert proc.returncode == 0
+        assert "tdd-seam-policy" in proc.stderr
+        assert "child-review-dispatch.md" in ctx and "対象 issue: #74" in ctx
+        assert "counterpart" not in ctx  # 手順の文面は写さない
