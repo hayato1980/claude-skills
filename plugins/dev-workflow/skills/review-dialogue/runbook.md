@@ -257,7 +257,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 #### 7-2a. オーナーマージ対象 —— ready 化し、CI を見届けて止める
 
 ```bash
-scripts/ci/ready_wait_merge.sh --no-merge <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
+scripts/ci/ready_wait_merge.sh --plugin-root <根> --no-merge <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
 ```
 
 ready 化 → CI 完了待ち → green でも**マージせずに止める**（終了コード 0。最後の `result:` 行は `green-no-merge`）。マージはオーナーが行う。マージ＝オーナーの承認として残すための例外である。7-2b と同じスクリプトなので、手元ゲート・HEAD 一致の確認・前の周の check run を取り違えない仕組みも通る。**起動の形（単独・先頭に `bash` を付けない・バックグラウンド）と、`result:` の語ごとの分岐は 7-2b の表と同じ**。ただし次の 3 点が違う。
@@ -269,25 +269,29 @@ ready 化 → CI 完了待ち → green でも**マージせずに止める**（
 #### 7-2b. それ以外 —— `ready_wait_merge.sh` でマージまで
 
 ```bash
-scripts/ci/ready_wait_merge.sh <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
+scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
 ```
 
-ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)。止めるジョブ名は対象リポの `docs/agents/pr-merge-gate.md`）。**上の形のまま、1 回の Bash 呼び出しで単独に叩く。** 先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。`.claude/settings.json` の許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り、`[Merge Without Review]` として拒否されうる。`bash …*` の形の許可ルールは「ワイルドカード付きのインタプリタ」とみなされ、auto mode に入った時点で無効になる。ブランチの準備が要るなら、その前に別の呼び出しで済ませる。**CI 待ちは最大 40 分**で、Bash の前面実行の上限（10 分）を超えるので**必ずバックグラウンドで起動し、終了通知で起きる**。結果は **stdout の最後の `result: <語>` の行**で分岐する（日本語の文言は人向けで、分岐の契約ではない）。終了コードは成功が 0、失敗は常に 1。語彙: `merged` / `merged-post-merge-red` / `merged-post-merge-unverified` / `green-no-merge`（終了コード 0）、`ci-red` / `merge-conflict` / `head-moved` / `local-gate-failed` / `local-head-mismatch` / `local-dirty` / `no-ci-run` / `timeout` / `already-merged` / `pr-closed` / `pr-not-found` / `ready-failed` / `judge-error` / `skip-comment-failed` / `api-error` / `config-error` / `usage-error` / `internal-error`（終了コード 1）。時間は環境変数 `READY_MERGE_POLL_INTERVAL`（既定 30 秒）・`READY_MERGE_TIMEOUT`（既定 2400 秒）・`READY_MERGE_PRECHECK_DELAY`（既定 5 秒）で変えられる（テスト用）。
+ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)。止めるジョブ名は対象リポの `docs/agents/pr-merge-gate.md`）。**上の形のまま（`<根>` は[上](#1-相手を引く)のとおり）、1 回の Bash 呼び出しで単独に叩く。`--plugin-root` は先頭に置く。** 先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。`.claude/settings.json` の許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り、`[Merge Without Review]` として拒否されうる。`bash …*` の形の許可ルールは「ワイルドカード付きのインタプリタ」とみなされ、auto mode に入った時点で無効になる。ブランチの準備が要るなら、その前に別の呼び出しで済ませる。**CI 待ちは最大 40 分**で、Bash の前面実行の上限（10 分）を超えるので**必ずバックグラウンドで起動し、終了通知で起きる**。結果は **stdout の最後の `^result: ` で始まる行**で分岐する（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」。日本語の文言は人向けで、分岐の契約ではない）。`result:` の行が無ければ、下の「それ以外」（中断、または本体が旧版）。終了コードは成功が 0、失敗は常に 1。語彙: `merged` / `merged-post-merge-red` / `merged-post-merge-unverified` / `green-no-merge`（終了コード 0）、`ci-red` / `merge-conflict` / `head-moved` / `local-gate-failed` / `local-head-mismatch` / `local-dirty` / `no-ci-run` / `timeout` / `already-merged` / `pr-closed` / `pr-not-found` / `ready-failed` / `judge-error` / `skip-comment-failed` / `api-error` / `config-error` / `usage-error` / `internal-error`（終了コード 1）。時間は環境変数 `READY_MERGE_POLL_INTERVAL`（既定 30 秒）・`READY_MERGE_TIMEOUT`（既定 2400 秒）・`READY_MERGE_PRECHECK_DELAY`（既定 5 秒）で変えられる（テスト用）。
 
 | `result:` の語（と補足の文言） | 意味 | やること |
 |---|---|---|
 | `merged`（`PR #N をマージしました。`） | 完了 | 修正側を[ポーク](#2-相手を起こすポーク)で起こし（`prompt`: 「PR #<PR 番号> がマージされた。dev-workflow の retro-closeout スキルを実行せよ。」）、チェックインを消して終わる。アーカイブはしない（→ [`retro-closeout`](../retro-closeout/SKILL.md)） |
 | `merged-post-merge-red`（`マージ後の確認が失敗しました` が標準エラーに出ている。`PR #N をマージしました。` も出ており、終了コードは 0） | マージは完了しているが、マージ直後の main で高速テストが赤（別々に green だった PR の組み合わせ） | 上の `merged` の行と同じく修正側をポークして終わる。そのうえで、レビュー側が**落ちたコマンド・マージのコミット SHA・直前にマージされた PR（stderr の `直前のコミット:` の行。squash なら subject の `(#NN)`）を書いた issue を `gh api` で起票する**。PR はマージ済みなので往復には戻さない |
 | `merged-post-merge-unverified`（`マージ後の確認を実行できませんでした` または `マージ後の確認の設定を読めませんでした` が標準エラーに出ている。`PR #N をマージしました。` も出ており、終了コードは 0） | マージは完了しているが、確認は**流れていない**（タイムアウト・SHA が応答に無い・コミットを取得できない・設定の書き損じ）。赤ではなく「確認できなかった」 | 上の行と同じく修正側をポークして終わる。そのうえで、レビュー側が stderr の文言（理由）とマージのコミット SHA を書いた issue を `gh api` で起票する。**題に「確認できなかった」と書き、赤の issue と区別する**（この赤が「どこにも記録されない」のを防ぐ #73 の目的に照らし、流せなかった事実も残す） |
+| `green-no-merge`（`--no-merge` のときだけ。終了コード 0） | green で止めた | 保留中のチェックインを消す（[7-2a](#7-2a-オーナーマージ対象--ready-化しci-を見届けて止める)） |
 | `ci-red`（`CI red。マージしません。`） | ゲート失敗 | 下の「CI が赤だったとき」へ |
 | `timeout`（`タイムアウトしました`） | 判定不能 | まず `mergeable_state` を見る。`dirty` なら（待っている間に main が動いて衝突した）コンフリクトとして下の「CI が赤だったとき」へ。そうでなければ **1 回だけ**再実行する。2 回続いたら PR 本体に `[レビュー] CI 判定不能` と書き、`ready-for-human` を付けて人へ渡す |
 | `merge-conflict`（マージ時に `Pull Request is not mergeable`、HTTP `405`） | マージコンフリクト | 下の「CI が赤だったとき」と同じ手順で修正側へ返す（スレッドには「コンフリクト」と書く） |
 | `usage-error` のうち、標準エラーが `未知のオプションです: '--plugin-root'` | リポの `scripts/ci/ready_wait_merge.sh`（中継）が古い（`--plugin-root` を知らない版） | 自分で直さず、「中継が古い。`plugins/dev-workflow/templates/ready_wait_merge.sh` で置き換えてください」と人へ渡す |
 | 最終行が `result:` でない（中継自体が落ちた、中継が無い、権限判定で拒否された等） | 本体の結果語が出ていない。中継の古さ・欠落・起動の失敗のどれか | 標準エラーを PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す。マージ済みかは判断せず、先に PR を取り直して `merged` を確かめる |
 | `head-moved`（マージ時に HTTP `409`、`Head branch was modified`） | 合意した後に head が変わった（修正側の push など） | **PR を取り直し、head SHA を、スクリプトを起動した時点の head（＝全スレッドを resolve して ready 化したときの SHA。起動前に控えておく）と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
-| `local-head-mismatch` / `local-dirty` / `local-gate-failed`（標準エラーに `ready にしません` 等） | 手元ゲートで止まった（**ready 化していない**。PR は draft のまま） | 原因（ブランチの食い違い・未コミットの変更・落ちたコマンド）を PR 本体に `[レビュー]` で書き、修正側へ返す。ready 化の前なので、draft に戻す操作は要らない |
+| `local-head-mismatch` / `local-dirty`（標準エラーに `ready にしません`） | 手元が PR の head と食い違う・未コミットの変更がある（**ready 化していない**。PR は draft のまま） | 手元を PR の head に揃え（`git fetch` して head のコミットに checkout、変更は退避）、**1 回だけ**同じ形で再実行する。2 回続いたら下の「それ以外」と同じく人へ渡す |
+| `local-gate-failed`（標準エラーに `ready にしません`） | 手元ゲートのコマンドが落ちた（**ready 化していない**。PR は draft のまま） | draft のまま、下の「CI が赤だったとき」の 2・3 で修正側へ返す（落ちたコマンドを書く）。ready 化の前なので、1（draft に戻す操作）は要らない |
+| `no-ci-run`（check run が現れなかった） | ready 化したが CI が回っていない | 自分で draft に戻し（`ccr/convert_to_draft`）、本手順 7 をやり直す |
+| `already-merged` | 起動前にマージ済み | PR を取り直して `merged` を確かめ、確かなら上の `merged` の行と同じに扱う。マージされていなければ下の「それ以外」へ |
 | `api-error` のうち、マージ時の `（HTTP 000）`（接続失敗・API 1 回の上限超過） | **マージ済みの可能性がある**（GitHub 側で完了しても応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら上の `merged` の行と同じに扱う。未マージなら下の「それ以外」へ |
-| それ以外の語（`api-error` `ready-failed` `no-ci-run` `already-merged` `pr-closed` `pr-not-found` `judge-error` `skip-comment-failed` `config-error` `usage-error`（上の `--plugin-root` の行を除く）`internal-error`） | スクリプトが途中で止まった | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |
+| それ以外の語（`api-error` `ready-failed` `pr-closed` `pr-not-found` `judge-error` `skip-comment-failed` `config-error` `usage-error`（上の `--plugin-root` の行を除く）`internal-error`） | スクリプトが途中で止まった | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |
 | ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物） | 単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す |
 
 **CI が赤だったとき（コンフリクトも同じ）:**
