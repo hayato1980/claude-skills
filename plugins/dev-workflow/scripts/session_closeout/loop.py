@@ -57,6 +57,16 @@ class Stop:
         return "\n".join(self.lines)
 
 
+@dataclass(frozen=True)
+class Report:
+    """判定が文章（表・JSON）になる問い合わせ（既定の締め）の結果。そのまま出し、終了コード 0。"""
+
+    text: str
+
+    def line(self) -> str:
+        return self.text
+
+
 class Ask(Exception):
     """足りない結果。`solve` の中から投げ、`drive` が `call` 行にして終了コード 2 で返す。"""
 
@@ -76,7 +86,7 @@ class Results(Protocol):
         """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
 
 
-Solve = Callable[[Results], "Verdict | Stop"]  # 足りない結果は `Ask` を投げて頼む
+Solve = Callable[[Results], "Verdict | Stop | Report"]  # 足りない結果は `Ask` を投げて頼む
 
 
 def drive(solve: Solve, results: Results) -> int:

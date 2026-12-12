@@ -27,20 +27,19 @@ Use this skill when: 払い出した子セッションが溜まり、終わっ�
 
 ### 1〜2. 対象を引き、束ねて判定する（スクリプト）
 
-**ほかの `list_sessions` 呼び出し（`create-ccw-session`・runbook・`retro-closeout`）は #98 で `limit=20` に変えたが、この束ねは大きく取る（件数は `list-call --for closeout` が出す）。** 前者は直近の相手を 1 人引ければ足りるので小さく取れるが、この束ねは全ページを読んで束ねる。小さく取っても、文脈に溜まる総量は変わらず、呼び出しが増えるだけになる。打ち切りは件数で数えるので、`limit` の大小で判定は変わらない。
+**ほかの `list_sessions` 呼び出し（`create-ccw-session`・runbook・`retro-closeout`）は #98 で `limit=20` に変えたが、この束ねは大きく取る（件数はスクリプトが `call` 行に書く）。** 前者は直近の相手を 1 人引ければ足りるので小さく取れるが、この束ねは全ページを読んで束ねる。小さく取っても、文脈に溜まる総量は変わらず、呼び出しが増えるだけになる。打ち切りは件数で数えるので、`limit` の大小で判定は変わらない。
 
-**エージェントがやるのは `list_sessions` を呼ぶことだけ。** 束ね・判定はスクリプトが行う。`list_sessions` は MCP ツールでしか呼べないので、そこだけが手作業として残る。
-
-```
-scripts/ci/session_closeout.sh --plugin-root <根> list-call --for closeout   # 出た 1 行（`list_sessions(mine=true, limit=…)`）をそのまま MCP で呼ぶ。件数はここが正本。既定の締めはまだ呼び足しループに乗っていないので、結果は保存されたファイルのパスを渡す（呼び足しに乗せるのは #179）
-```
+**エージェントがやるのは、スクリプトが頼む MCP 呼び出しを呼んで再実行することだけ。** 束ね・判定・ページ送り・`get_session` の補完の要否はスクリプトが決め、結果は記録（jsonl）から読む。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> <保存されたファイル（取得順）>... [--session <get_session の保存ファイル>]... [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
+scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
-- **ファイルは取得した順に並べる。** 終了コード 2 はページ不足で、stderr に出た `after_id` で `list_sessions` を呼び足し、結果をファイルにして（取り出し方は [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）、保存されたファイルと同じく末尾に足して再実行する。全ページを取るのは、相手が直近のセッションに限らないため。ただし**アーカイブ済みの行が末尾から 200 件続いたら、そこで打ち切る**（一覧は新しい順で、実測では 201 件目以降が全件アーカイブ済み。数千件のアカウントで全ページを引かないため）。打ち切ったことは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定（変える引数は無い）。空の最終ページを手で作って渡さない。最終ページ（`has_more=false`）が末尾以外にあると順序の誤りとして止まる。ただし**途中のページの抜けは検出できない**（ページの JSON は自分がどの `after_id` で引かれたかを持たない）ので、呼び足したファイルを飛ばさない
-- **`list_sessions` の行には `session_context` が無い**（リポジトリと revision は `get_session` にだけ載る。#31）。archive されていない `issue-<番号>` / `pr-<番号>` タグつきの行が `session_context` を持たないとき、スクリプトは終了コード 1 でその id を stderr に出して止まる。エージェントはその id だけ `get_session` を呼び、保存された結果を `--session <ファイル>` で 1 つずつ足して再実行する（件数は少ない）。役割（レビュー側 / 修正側）は、補完した `revision` が `claude/issue-<番号>` そのものかで決める。フロー語のタグでは決めない
+- 終了コード 2 のとき、stdout の `call <tool> <json>` 行を**全部**、その引数のままそのツールで呼び（`list_sessions` の続きのページも、`session_context` の補完の `get_session` も同じ）、最後の `rerun --cursor <uuid>` の引数を付けて同じコマンドを再実行する。引数を書き換えない（書き換えると終了コード 1 で止まる）。初回は `--cursor` を付けない
+- 終了コード 0 で判定の表が出る。終了コード 1 は人へ渡す（stderr に理由）。古い結果を黙って使うことはない
+- 全ページを読むのは、相手が直近のセッションに限らないため。ただし**アーカイブ済みの行が末尾から 200 件続いたら、そこで打ち切る**（一覧は新しい順で、実測では 201 件目以降が全件アーカイブ済み。数千件のアカウントで全ページを引かないため）。打ち切ったことは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定（変える引数は無い）
+- **`list_sessions` の行には `session_context` が無い**（リポジトリと revision は `get_session` にだけ載る。#31）。archive されていない `issue-<番号>` / `pr-<番号>` タグつきの行が `session_context` を持たないとき、スクリプトがその id の `get_session` を `call` 行で頼む。役割（レビュー側 / 修正側）は、補完した `revision` が `claude/issue-<番号>` そのものかで決める。フロー語のタグでは決めない
+- 記録を読めないとき（サブエージェントの中など）の予備: `list_sessions` の結果を取得順に保存したファイルを位置引数に、`get_session` の結果を `--session` に渡す。その場合の呼び足しは `append-file` で返る（`rerun` の代わりに、結果を保存して引数の末尾に足して再実行する）
 - 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（`--pr` に変換する。`--issue` / `--pr` のどちらかを渡したら、渡していない側の種類は対象にしない）
 - 対象のリポは `git remote origin` から読む（`--repo owner/repo` で上書きできる）。読めなければ終了コード 1 で止まる
 - 出力は束ごとの 1 行（判定・理由・issue と PR の状態・セッションの役割と `status_bucket`）と、対象外にしたセッションの理由。この行を承認表（手順 5）の下書きにする
@@ -180,7 +179,7 @@ GitHub に書く本文の末尾には、ハーネスが定める attribution foo
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `list-call --for closeout` が出す `list_sessions(...)` の 1 行 → `scripts/ci/session_closeout.sh --plugin-root <根>` |
+| 対象を引く・判定する | `scripts/ci/session_closeout.sh --plugin-root <根>` が `call` 行で頼む `list_sessions` / `get_session` |
 | 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → 手順 4「重複の確認」 |
