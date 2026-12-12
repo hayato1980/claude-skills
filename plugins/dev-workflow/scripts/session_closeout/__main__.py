@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
-from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, bucket_short,
+from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
                       fill_session_context, group, is_truncated, issue_branch, load_pages, next_after_id, validate_buckets)
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
@@ -178,21 +178,26 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
     render = _render_json if args.format == "json" else _render_table
-    return drive(lambda r: Report(_solve(r, args, repo, self_id=args.self_id, fetch=fetch, fetch_pr=fetch_pr, render=render)), results)
+    return drive(lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render)), results)
 
 
-def _solve(results: Results, args: argparse.Namespace, repo: str, *, self_id: str | None, fetch: Fetch | None,
+def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetch | None,
            fetch_pr: FetchPr | None, render: Callable[..., str]) -> str:
-    """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。"""
+    """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
+
+    GitHub は、MCP の結果（ページと `get_session`）が揃った後にだけ読む（`loop.py` の「純粋関数」の例外）。"""
     pages = read_pages(results, None, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
     validate_buckets(pages)
     truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS)
     only_issues, only_prs = (set(args.issue) if args.issue else None), (set(args.pr) if args.pr else None)
     truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
-    grouping = group(pages, self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
+
+    def regroup(p: list[Page]) -> Grouping:
+        return group(p, args.self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
+
+    grouping = regroup(pages)
     if grouping.needs_context:
-        pages = fill_session_context(pages, read_details(results, grouping.needs_context))
-        grouping = group(pages, self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
+        grouping = regroup(fill_session_context(pages, read_details(results, grouping.needs_context)))
     states: dict[int, IssueState] = {}
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}

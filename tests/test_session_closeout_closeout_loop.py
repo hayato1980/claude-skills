@@ -17,12 +17,13 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
+from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT
 from session_closeout.judge import IssueState, PullRequest
 
 REPO = "acme/widgets"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
-LIST_ARGS = {"mine": True, "limit": 100}
-CALL_LIST = 'call list_sessions {"mine":true,"limit":100}'
+LIST_ARGS = {"mine": True, "limit": CLOSEOUT_LIST_SESSIONS_LIMIT}
+CALL_LIST = f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT}}}'
 
 
 def _row(sid: str, tags: list[str], *, context: bool = True, revision: str | None = None) -> dict[str, Any]:
@@ -74,7 +75,7 @@ def test_rerun_asks_for_the_next_page_with_after_id(
     result = _page([_row("impl", ["issue-7"])], has_more=True, last_id="session_X")
     _transcript(tmp_path, monkeypatch, [START, _call("list_sessions", "l1", LIST_ARGS), _result("l1", result)])
     rc, out, _ = _closeout(capsys, "--cursor", "start")
-    assert (rc, out) == (2, ['call list_sessions {"mine":true,"limit":100,"after_id":"session_X"}', "rerun --cursor start"])
+    assert (rc, out) == (2, [f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},"after_id":"session_X"}}', "rerun --cursor start"])
 
 
 def test_rows_without_session_context_ask_for_get_session_and_use_the_result(

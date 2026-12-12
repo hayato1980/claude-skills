@@ -39,7 +39,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN .
 - 終了コード 0 で判定の表が出る。終了コード 1 は人へ渡す（stderr に理由）。古い結果を黙って使うことはない
 - 全ページを読むのは、相手が直近のセッションに限らないため。ただし**アーカイブ済みの行が末尾から 200 件続いたら、そこで打ち切る**（一覧は新しい順で、実測では 201 件目以降が全件アーカイブ済み。数千件のアカウントで全ページを引かないため）。打ち切ったことは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定（変える引数は無い）
 - **`list_sessions` の行には `session_context` が無い**（リポジトリと revision は `get_session` にだけ載る。#31）。archive されていない `issue-<番号>` / `pr-<番号>` タグつきの行が `session_context` を持たないとき、スクリプトがその id の `get_session` を `call` 行で頼む。役割（レビュー側 / 修正側）は、補完した `revision` が `claude/issue-<番号>` そのものかで決める。フロー語のタグでは決めない
-- 記録を読めないとき（サブエージェントの中など）の予備: `list_sessions` の結果を取得順に保存したファイルを位置引数に、`get_session` の結果を `--session` に渡す。その場合の呼び足しは `append-file` で返る（`rerun` の代わりに、結果を保存して引数の末尾に足して再実行する）
+- 記録を読めないとき（サブエージェントの中など）の予備の入口は、[判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) §2 と `scripts/ci/session_closeout.sh --plugin-root <根> --help` が正本で、ここには写さない
 - 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（`--pr` に変換する。`--issue` / `--pr` のどちらかを渡したら、渡していない側の種類は対象にしない）
 - 対象のリポは `git remote origin` から読む（`--repo owner/repo` で上書きできる）。読めなければ終了コード 1 で止まる
 - 出力は束ごとの 1 行（判定・理由・issue と PR の状態・セッションの役割と `status_bucket`）と、対象外にしたセッションの理由。この行を承認表（手順 5）の下書きにする

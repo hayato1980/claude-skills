@@ -21,7 +21,6 @@ BUCKET_FAILED = _BUCKET_PREFIX + "FAILED"
 KNOWN_BUCKETS = frozenset({BUCKET_WORKING, BUCKET_BLOCKED, BUCKET_FAILED, _BUCKET_PREFIX + "REVIEW_READY", _BUCKET_PREFIX + "COMPLETED"})
 
 
-EXIT_INCOMPLETE = 2
 STOP_AFTER_ARCHIVED_SESSIONS = 200  # 末尾からアーカイブ済みの行がこの件数続いたら打ち切る。ページ数ではなく件数で数える（1 ページの件数を変えても判定が変わらない。#98）
 LIST_SESSIONS_LIMIT = 20  # `list_sessions` を呼ぶときの `limit`。散文（runbook 手順 1）と stderr の指示の値の正本はここ（#98）
 LIST_TRIGGERS_LIMIT = 100  # `list_triggers` を呼ぶときの `limit`。`self-archive` の呼び足しの値の正本はここ（#150）
@@ -223,7 +222,7 @@ def next_after_id(pages: list[Page]) -> str | None:
 
     ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
     検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `read_listing` と記録モードの `counterpart`）。
+    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `listing.read_pages`（`counterpart` / `gate` / 既定の締め））。
     """
     for i, page in enumerate(pages[:-1]):
         if not page.has_more:

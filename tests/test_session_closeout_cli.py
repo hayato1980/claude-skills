@@ -43,7 +43,7 @@ def _merged(issue: int) -> IssueState:
 def test_missing_pages_returns_incomplete_with_after_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
     assert rc == 2
-    assert capsys.readouterr().out.splitlines() == ['call list_sessions {"mine":true,"limit":100,"after_id":"session_X"}', "append-file"]
+    assert capsys.readouterr().out.splitlines() == [f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},"after_id":"session_X"}}', "append-file"]
 
 
 def test_after_id_follows_the_last_page_given(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -262,7 +262,7 @@ class TestPrBundle:
 
 
 def test_closeout_follow_up_call_uses_the_closeout_limit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # #123: 最初の 1 回（list-call --for closeout）と呼び足しの件数は揃える。
+    # #123: 件数は `call` 行にスクリプトが書く（最初の 1 回も呼び足しも、ファイル渡しの予備でも `CLOSEOUT_LIST_SESSIONS_LIMIT`）。
     rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
     assert rc == 2
     assert f'"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},' in capsys.readouterr().out
