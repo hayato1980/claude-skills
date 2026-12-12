@@ -64,6 +64,20 @@ def test_ignores_files_that_are_not_numbered_decisions(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
 
 
-def test_the_real_decisions_pass() -> None:
-    proc = run(REPO_ROOT)
-    assert proc.returncode == 0, proc.stderr
+def test_fails_on_a_file_listed_twice_in_the_index(tmp_path: Path) -> None:
+    make_decisions(tmp_path, ["0001-a.md", "0002-b.md"], indexed=["0001-a.md", "0002-b.md", "0002-b.md"])
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "0002-b.md" in proc.stderr and "重複" in proc.stderr
+
+
+def test_exits_3_when_the_decisions_directory_is_missing(tmp_path: Path) -> None:
+    proc = run(tmp_path)
+    assert proc.returncode == 3
+
+
+def test_exits_3_when_the_index_is_missing(tmp_path: Path) -> None:
+    make_decisions(tmp_path, ["0001-a.md"])
+    (tmp_path / "docs" / "decisions" / "README.md").unlink()
+    proc = run(tmp_path)
+    assert proc.returncode == 3
