@@ -164,7 +164,7 @@ def read_triggers(text: str) -> TriggersPage:
 
 @dataclass(frozen=True)
 class TriggerDetail:
-    """`get_trigger` の結果。読むのは `last_run`（`status`）と `ended_reason`。"""
+    """`get_trigger` の結果（#152 で実測。`{"trigger": {id, ended_reason, last_run: {status, …}, …}}`）。読むのは `last_run.status` と `ended_reason`。"""
 
     id: str | None
     last_run: dict[str, Any]
@@ -177,8 +177,10 @@ def read_trigger(text: str) -> TriggerDetail:
     inner = body.get("trigger")
     if isinstance(inner, dict):
         body = inner
-    last_run = body.get("last_run")
-    return TriggerDetail(id=body.get("id"), last_run=last_run if isinstance(last_run, dict) else {}, ended_reason=body.get("ended_reason"))
+    last_run = dict(body["last_run"]) if isinstance(body.get("last_run"), dict) else {}
+    if isinstance(last_run.get("status"), str):  # 実測: `ROUTINE_RUN_STATUS_SUCCEEDED`。接頭辞を外して `SUCCEEDED` / `FAILED` で比べる
+        last_run["status"] = last_run["status"].removeprefix("ROUTINE_RUN_STATUS_")
+    return TriggerDetail(id=body.get("id"), last_run=last_run, ended_reason=body.get("ended_reason") or None)
 
 
 Body = SessionsPage | SessionDetail | EventsPage | TriggersPage | TriggerDetail

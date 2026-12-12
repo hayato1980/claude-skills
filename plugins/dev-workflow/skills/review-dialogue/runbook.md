@@ -439,7 +439,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 | 相手を引く | `list_sessions`（`mine=true`）→ `scripts/ci/session_closeout.sh --plugin-root <根> counterpart`（手順 1） |
 | 相手を起こす | `create_trigger`（`persistent_session_id` ＋ `run_once_at`） |
 | 自己チェックイン | `send_later` ／ 消すのは `roundtrip end`（出力の `do delete_trigger`） |
-| ポークの結末を見る | `list_triggers(include_completed=true)` の `last_run` |
+| ポークの結末を見る | `roundtrip wait`（中で `get_trigger` の `last_run` / `ended_reason`） |
 
 ---
 

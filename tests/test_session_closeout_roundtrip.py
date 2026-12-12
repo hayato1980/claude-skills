@@ -155,8 +155,8 @@ def _poked(call_id: str, tid: str) -> list[dict[str, Any]]:
 def _trigger_state(last_run_status: str | None, ended_reason: str | None = None) -> str:
     body: dict[str, Any] = {"id": "trig_poke1", "ended_reason": ended_reason}
     if last_run_status:
-        body["last_run"] = {"status": last_run_status}
-    return _envelope(body)
+        body["last_run"] = {"status": f"ROUTINE_RUN_STATUS_{last_run_status}"}  # 実測の形（#152）
+    return _envelope({"trigger": body})
 
 
 def _waiting(step: int, state: str | None, *, pokes: int = 1) -> list[dict[str, Any]]:
