@@ -130,9 +130,9 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 チェックインで起きたら、**`roundtrip wait --pr <PR 番号> --role <…>`** で次を決める（`call get_trigger …` は自分が張った最後のポークの結末。呼んで `rerun`）。出力の語で動く:
 
-- `do …`（`create_trigger` と `send_later`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
+- `do …`（`create_trigger` / `send_later` / `send_message`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
 - `give-up partner-gone`（`ended_reason: auto_disabled_session_gone` ＝ 相手セッションが消えている）→ **即「打ち切り」**。残りのチェックインは確実に空振りするので 75 分待たない。
-- `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 回使い切った）/ `give-up unanswered`（未対応スレッドが残ったまま 4 回使い切り、確認にも答えが無い）→ **「打ち切り」**。修正側で未対応スレッドがある場合は `--open-threads <数>` を付ける（[6-1](#6-1-チェックインを使い切っても未対応の-thread-が残るならレビュー側に確かめる)）。
+- `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 回使い切った）/ `give-up unanswered`（未対応スレッドが残ったまま 4 回使い切り、確認にも答えが無い）→ **「打ち切り」**。修正側で未対応スレッドがある場合は `--role fixer --open-threads <数>` を付ける（レビュー側では付けない）（[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）。
 
 ## レビュー側の手順
 
@@ -166,6 +166,8 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 → [ラウンドの閉じ方](#ラウンドの閉じ方両側共通)
 
 ### 5. 修正側の返信に応える
+
+**修正側から「まだ待つべきか」の `send_message` が来たとき**（[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）は、ふだんのラウンドとは別に、`send_message` で「待て（いつまで）」か「打ち切ってよい」を返す。返したら、ラウンドの閉じ方（相手を引く → ポーク → 自己チェックイン）で閉じる。
 
 修正側の返信には必ず**「取り下げ」か「維持」を明示**する。どちらか伝わらないと修正側が次の行動を決められない。
 
@@ -406,13 +408,15 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 
 自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（払い出し忘れ、または払い出された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す（`roundtrip end`））。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
 
-### 6-1. チェックインを使い切っても未対応の thread が残るなら、レビュー側に確かめる
+### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
-**未対応の指摘スレッドが 1 件以上残ったまま**、チェックインのラダーを使い切ったときは、黙って止まらず、レビュー側（相手）にまだ待つべきかを `send_message` で確かめる。`roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` を使うと、`give-up exhausted` の代わりに `do send_message …`（確認）と `do send_later …`（最後の 4/4 の張り直し）が出る。出力の `do` 行を順に呼ぶ。
+修正側は `roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` で次を決める。規則はスクリプトが持つ。出力の語ごとの動き方:
 
-- 確認のあと、次のチェックインで起きても答えが無く、スレッドがまだ残っているなら `give-up unanswered` が出る。**人へ渡す**（6 と同じ形: PR 本体に `[修正] 打ち切り`、`ready-for-human`、購読解除、`roundtrip end`）。確認は 1 回だけで、2 回目は送らない。
-- 相手から返答が来たら、その内容に従う（待つなら `roundtrip close` で段 1 から張り直す）。
-- 相手が分からない（ポークの記録が無い）ときは確認の宛先が無いので、従来どおり `give-up exhausted` で人へ渡す。
+- `do send_message …` と `do send_later …`（4/4）→ そのまま呼ぶ。レビュー側に「まだ待つべきか」を確かめ、最後の段をもう一度張る。黙って止まらない。
+- `give-up unanswered`（確認のあとの 1 段でも進まない）→ 人へ渡す（6 と同じ形: PR 本体に `[修正] 打ち切り`、`ready-for-human`、購読解除、`roundtrip end`）。
+- `give-up exhausted`（スレッド 0 件、または確認の宛先が分からない）→ 従来どおり人へ渡す。
+
+レビュー側の返答（ピアメッセージ）が来たら、`wait` を呼ぶ前に返答に従う。「待つ」なら `roundtrip close --pr <PR 番号> --role fixer --no-poke` で段 1 から張り直す（ポークは「相手がラウンドを終えた」と告げる文面なので、返答への対応には使わない）。「打ち切ってよい」なら人へ渡す。
 
 ### 7. やらないこと
 

@@ -138,6 +138,23 @@ def test_close_asks_for_the_missing_result_instead_of_guessing(tmp_path: Path, m
     assert out[0] == f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}'
 
 
+def test_close_without_poke_only_resets_the_ladder_to_step_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 4/4", "session_me")]
+    _transcript(tmp_path, monkeypatch, [START, *_triggers(old)])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--no-poke")
+    assert rc == 0
+    assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4" and out[2:] == ["next-checkin 2026-12-12T10:05:00Z"]
+    assert not any("create_trigger" in line or line == "none" for line in out)
+
+
+def test_open_threads_is_refused_for_the_reviewer_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "reviewer", "--issue", "49", "--open-threads", "2")
+    assert (rc, out) == (1, []) and "--open-threads" in err and "fixer" in err
+
+
 # --- wait ---
 
 POKE_ARGS = {"name": "[往復] PR #95 → レビュー側", "persistent_session_id": "session_rev", "run_once_at": "2026-12-12T09:00:00Z",
