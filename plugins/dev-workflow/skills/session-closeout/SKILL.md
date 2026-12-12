@@ -103,11 +103,11 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 | 拾ったもの | 着地先 |
 |---|---|
-| 後続タスク（まだ issue が無い） | 下の「起票の基準」を両方満たすときだけ **新規 issue**。満たさなければコメント（関係する issue・PR）か、PR 本文への記録にとどめる。起票案は必ず下の「重複の確認」を通す |
-| 起票の基準を満たさない改善案・知見 | 下の「観察の記録」で **観察 issue**（ラベル `observation`）に記録して回数を数える。コメントで足りるものは従来どおりコメント |
+| 後続タスク（まだ issue が無い） | 下の「起票の基準」を両方満たすときだけ **新規 issue**。満たさなければ、関係する open issue・PR があればそこへコメント、無ければ下の「観察の記録」で観察 issue に記録する。起票案は必ず下の「重複の確認」を通す |
 | 後続タスク（既存の open issue・open PR がある） | その issue・PR へのコメント。issue なら払い出しの候補にする |
 | 知見（元の issue の文脈で読むもの） | 元の issue（closed でも可）へのコメント |
 | 知見（SKILL.md・判断記録・runbook・台帳を書き換えるべきもの） | 「起票の基準」を満たせば **新規 issue** にして、それを払い出しの候補にする。満たさなければ関係する issue・PR へのコメント。ファイルの書き換えをこのセッションで始めない |
+| 起票の基準を満たさない改善案・知見（関係する open issue・PR が無く、その文脈だけでは閉じないもの） | 下の「観察の記録」で **観察 issue**（ラベル `observation`）に記録して回数を数える。関係する open issue・PR があるものは、そこへのコメントで閉じる |
 
 #### 起票の基準（既定は起票しない）
 
@@ -116,17 +116,17 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 1. **直さないと実害が出る。** 本番・実験・CI のどれかで、何が壊れるか・何を誤るかを 1 行で言える。その 1 行を承認表の理由列に書く
 2. **コメントでは足りない。** 既存の open issue・open PR へのコメントで済むなら、そちらにする
 
-どちらかを言えないもの（文書への一言、念のための測定、好みの整理、思いついた改善）は起票しない。関係する issue・PR へのコメントか、PR 本文への記録にとどめる。迷ったら起票しない側に倒す。
+どちらかを言えないもの（文書への一言、念のための測定、好みの整理、思いついた改善）は起票しない。関係する open issue・PR があればそこへコメント、無ければ「観察の記録」で記録する。迷ったら起票しない側に倒す。
 
 #### 観察の記録（起票の基準を満たさない改善案を捨てない）
 
 「1 回では弱いが、繰り返すなら実害」という案は、捨てずに観察 issue に記録して回数を数える。台帳ファイルは作らない。判断は issue 自身にラベルとコメントで残す。
 
 - **観察 issue**: ラベル `observation`。タイトルは `観察: <何が起きたか>` の短い定型。本文の先頭に初回の記録（日付・セッション・PR・根拠の要約）を書く。再発ごとにコメントを 1 件付ける（日付・セッション・PR・根拠の要約）
-- **手順**: 「重複の確認」を `label:observation`（open）に対しても行う（`search/issues` なら `label:observation is:open` を足す）。同じ観察 issue があれば再発コメントを付ける。無ければ観察 issue を作る。ラベル `observation` が無ければ、承認後に作ってから付ける（`gh api repos/{owner}/{repo}/labels -f name=observation`）
-- **二重カウントしない**: 数えるのは別個のセッション（PR）の数。修正側の `retro-closeout` と親の `session-closeout` が同じセッションを読むことがあるので、観察 issue の本文・コメントに同じ PR が既にあれば再発コメントを付けない
-- **ここでは昇格を判断しない。** 記録するだけ。閾値（別個の PR で 3 回以上、直近 60 日以内）に達したものの格上げと、60 日間再発が無いものの close は [`issue-inventory`](../issue-inventory/SKILL.md) が案を出す
-- **置き場所**: プラグイン宛ての観察は `hayato1980/claude-skills` に記録する。利用側リポ固有のものは利用側リポに記録する。公開リポの観察には、対象リポの名前・パス・業務ドメインの語を書かない
+- **手順**: 「重複の確認」を `label:observation`（open）に対しても行う（`search/issues` なら `label:observation is:open` を足す）。同じ観察 issue があれば再発コメントを付ける。無ければ観察 issue を作る。ラベル `observation` が無ければ、手順 6 の起票の直前に作る（`gh api repos/{owner}/{repo}/labels -f name=observation`）
+- **二重カウントしない**: 数えるのは別個のセッション（PR）の数。修正側の `retro-closeout` と親の `session-closeout` が同じセッションを読むことがあるので、観察 issue の本文・コメントに同じ PR が既にあれば再発コメントを付けない。PR を作らずに終わったセッションの記録は、セッション ID で照合する
+- **ここでは格上げを判断しない。** 記録するだけ。格上げと減衰 close の閾値と案の出し方は [`issue-inventory`](../issue-inventory/SKILL.md) 手順 6b が持つ
+- **置き場所**: プラグイン宛ての観察は `hayato1980/claude-skills` に記録する。利用側リポ固有のものは利用側リポに記録する。公開リポの観察には、対象リポの名前・パス・ホスト名・業務ドメインの語を書かない。`hayato1980/claude-skills` への書き込みの権限（`add_repo`）と、拒否されたときの「文面を渡す」は [`retro-closeout`](../retro-closeout/SKILL.md) 手順 4 のとおり。記録の行も対象にする
 
 #### 重複の確認（黙って飛ばさない）
 
@@ -174,7 +174,7 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 ### 6. OK が出た行だけを、この順で実行する
 
 1. **コメント**（`gh api repos/{owner}/{repo}/issues/<番号>/comments -f body=...`）。**記録**の再発コメントもここで付ける
-2. **起票**（**記録**の新規観察 issue もここ。ラベル `observation` を付ける）（`gh api repos/{owner}/{repo}/issues -f title=... -f body=...`）。採番された番号を、その issue を指す払い出し行に入れる
+2. **起票**（**記録**の新規観察 issue もここ。ラベル `observation` が無ければ、この直前に作ってから付ける）（`gh api repos/{owner}/{repo}/issues -f title=... -f body=...`）。採番された番号を、その issue を指す払い出し行に入れる
 3. **払い出し**（`mcp__claude-code-remote__create_session`）。引数（`title` / `tags` / `prompt` / `model` / `source_url` / `outcome_branch`）は`create-ccw-session` の「`create_session` の引数」に従う。ここで書き写さない
 4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
