@@ -162,7 +162,28 @@ def read_triggers(text: str) -> TriggersPage:
     return TriggersPage(data=body["data"], has_more=bool(body.get("has_more")), next_cursor=body.get("next_cursor"))
 
 
-Body = SessionsPage | SessionDetail | EventsPage | TriggersPage
+@dataclass(frozen=True)
+class TriggerDetail:
+    """`get_trigger` の結果（#152 で実測。`{"trigger": {id, ended_reason, last_run: {status, …}, …}}`）。読むのは `last_run.status` と `ended_reason`。"""
+
+    id: str | None
+    last_run: dict[str, Any]
+    ended_reason: str | None
+
+
+def read_trigger(text: str) -> TriggerDetail:
+    """`get_trigger` の結果（封筒つきでも素の JSON でも。`{"trigger": {…}}` の入れ子も読む）。"""
+    body = _body(text, "get_trigger")
+    inner = body.get("trigger")
+    if isinstance(inner, dict):
+        body = inner
+    last_run = dict(body["last_run"]) if isinstance(body.get("last_run"), dict) else {}
+    if isinstance(last_run.get("status"), str):  # 実測: `ROUTINE_RUN_STATUS_SUCCEEDED`。接頭辞を外して `SUCCEEDED` / `FAILED` で比べる
+        last_run["status"] = last_run["status"].removeprefix("ROUTINE_RUN_STATUS_")
+    return TriggerDetail(id=body.get("id"), last_run=last_run, ended_reason=body.get("ended_reason") or None)
+
+
+Body = SessionsPage | SessionDetail | EventsPage | TriggersPage | TriggerDetail
 
 
 def read(tool: str, text: str, args: dict[str, Any]) -> Body:
@@ -175,4 +196,6 @@ def read(tool: str, text: str, args: dict[str, Any]) -> Body:
         return read_events(text)
     if tool == "list_triggers":
         return read_triggers(text)
+    if tool == "get_trigger":
+        return read_trigger(text)
     raise ValueError(f"未対応のツール: {tool}")
