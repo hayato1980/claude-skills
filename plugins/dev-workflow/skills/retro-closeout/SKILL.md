@@ -26,7 +26,7 @@ Use this skill when: このセッションが作った PR がマージされ、�
 ### 1. 後始末を先に済ませる
 
 - `unsubscribe_pr_activity`（対象 PR）
-- `list_triggers(enabled=true)` で、このセッションに向いた自己チェックインを、名前ごとに `scripts/ci/session_closeout.sh --plugin-root <根> trigger-name match --pr <番号> <名前>` で調べ（`roundtrip` のものが対象）、`delete_trigger` で消す
+- `scripts/ci/session_closeout.sh --plugin-root <根> roundtrip end --pr <番号> --role fixer` を実行し、出力の `do delete_trigger …` で自己チェックインを消す（`call` 行は呼んで再実行）
 
 ### 2. retro を回す
 

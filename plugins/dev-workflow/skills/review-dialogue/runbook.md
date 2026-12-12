@@ -90,36 +90,25 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 
 ### 2. 相手を起こす（ポーク）
 
-**予約の名前は `scripts/ci/session_closeout.sh --plugin-root <根> trigger-name poke --pr <PR 番号> --partner <相手の役割>` の出力をそのまま `name` に使う。** 名前の規則は `triggers.py` の 1 か所にあり、`self-archive` も同じ規則で「自分の往復の予約」を判定する。
+**手順 1〜3 は `roundtrip close` が 1 回で出す。** 出力の `do` 行（書く・実行して終わり）を**その順に、引数のまま**呼ぶ。`call` 行（読む・結果を見て再実行）と `rerun` 行は手順 1 と同じ扱い。
 
-```
-mcp__claude-code-remote__create_trigger(
-  name="<trigger-name poke の出力>",
-  persistent_session_id="<手順 1 で引いた session_id>",
-  run_once_at="<現在の UTC + 1 分、RFC3339>",
-  initiation="own_followup",
-  prompt="PR #<PR 番号> のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。",
-)
+```bash
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> (--issue <番号> | --head <PR の head ブランチ>) [--cursor <直前の rerun 行の値>]
 ```
 
-- **`run_once_at` は +1 分。** スケジューラは最大 60 秒遅れて発火するので、実効の遅延は 1〜2 分になる。
-- **本文に指摘の要約を載せない。** 一次情報は PR にあり、相手は自分で読める。要約を載せると「ポーク本文」と「PR の実体」で情報源が 2 つになり、食い違ったときどちらが正か決まらない。載せるのは PR 番号だけ。
-- 発火した Routine は `ended_reason: run_once_fired` で自動的に無効化される。**後始末は要らない。**
-- **`fire_trigger` は使わない。** 実測で相手に届かない（→ [環境の前提](#環境の前提実測状況)）。
+- `do delete_trigger …` は自分の古いチェックイン、`do create_trigger …` はポーク（名前・`run_once_at` は +2 分・`prompt` はスクリプトが決める）。`none` の行はポークが無いしるし（手順 1 の `none`）。`ambiguous` は終了コード 1 の `handoff` で、ポークも張り直しも出さない。人へ渡す。
+- **本文に指摘の要約を載せない。** 一次情報は PR にあり、載せるのは PR 番号だけ（情報源が 2 つになると、食い違ったときどちらが正か決まらない）。
+- **`fire_trigger` は使わない。** 実測で相手に届かない（→ [環境の前提](#環境の前提実測状況)）。発火した Routine は自動で無効になるので後始末は要らない。
+- `run_once_at` が拒否されたら、`close` を再実行する。名前の規則は `triggers.py` の 1 か所（`trigger-name` が出す）。
 
 ### 3. 自己チェックインを張り直す
 
-```
-mcp__claude-code-remote__delete_trigger(trigger_id="<前回張ったチェックイン>")
-mcp__claude-code-remote__send_later(delay_minutes=<trigger-name delay の出力>, message="...", name="<trigger-name checkin の出力>")
-```
+`close` の最後の `do send_later …` が張り直しで、**常に 1/4（5 分）で張る**。相手が返したら 5 分に戻る規則が構造で保証される（段を上げるのは `wait` だけ）。`delete_trigger` が先なので、待っているチェックインは常に 1 本（消さないと起床が増え、残り回数も数えられない）。
 
-- **名前と間隔は `trigger-name` の出力をそのまま使う。** 前回のチェックインの名前（消す前に `list_triggers` で読む）から `trigger-name checkin --pr <PR 番号> --prev <前回の名前> [--replied]` で次の名前を決め（初回は `--first`。相手が返していれば `--replied`）、その名前の段 k を `trigger-name delay --step <k>` に渡して `delay_minutes` を得る。ラダーを使い切っていればコマンドが終了コード 1 で止まるので、[相手が来ないとき](#相手が来ないとき)へ。名前の照合は `trigger-name match --pr <PR 番号> <名前>` が持つ（retro-closeout の後始末も同じ）。
-- **消してから張る。** 「待っているチェックインは常に 1 本」を保つ。消さないと古いものが残って起床が増え、**残り回数も数えられなくなる**。
-- **ラダーは相手の沈黙が続いている間だけ進む。相手が返してきたら段 1 に戻す（`--replied`）。** これが無いと、往復が順調に 5 ラウンド続いただけで「4 回使い切った」に達してしまう —— 打ち切りは[相手が来ないとき](#相手が来ないとき)の判定であって、ラウンド数の上限ではない。
-- 間隔は **5 → 10 → 20 → 40 分の 4 回（計 75 分）**。相手が黙っている理由は時間とともに変わる —— 最初の数分は「まだ差分を読んでいる」で待てば解決するが、30 分黙っているなら「テストが長い」か「セッションが消えた」で、5 分刻みで突いても解決しない。
-- **張ったら、そのターンの最後の要約（`post_turn_summary` の `status_detail` に出る文）に、次に起きる UTC 時刻と、待っている相手（ポーク済みかどうか）を書く。** 待つ側は `IDLE`（`status_bucket` は `review_ready` / `working`）でターンを終えるので、外から見ると「正常に待っている」と「止まっている」が区別できない。時刻が書いてあれば、親やオーナーは「その時刻が過ぎるまでは待っているだけ」と読める。例: 「R2 の指摘待ち。ポーク済み。次のチェックイン 13:23 UTC」
-- チェックインは**保証**であってポークの予備ではない。ポークは速さと空振りの少なさを買うだけで、**往復が人手なしで進むことを担保しているのはこちら**（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)）。
+- 間隔は **5 → 10 → 20 → 40 分の 4 回（計 75 分）**。ラダーは相手の沈黙が続いている間だけ進む。**相手が返してきたら段 1 に戻す** —— 打ち切りは[相手が来ないとき](#相手が来ないとき)の判定で、ラウンド数の上限ではない。相手が黙っている理由は時間とともに変わる（最初の数分は「まだ読んでいる」、30 分なら「テストが長い」か「消えた」）ので、一定間隔で突かない。
+- 最後の行 `next-checkin <UTC 時刻>` を、そのターンの最後の要約（`post_turn_summary` の `status_detail`）に、待っている相手（ポーク済みかどうか）と書く。待つ側は `IDLE` でターンを終えるので、時刻が無いと「正常に待っている」と「止まっている」が外から区別できない。例: 「R2 の指摘待ち。ポーク済み。次のチェックイン 13:23 UTC」
+- チェックインは**保証**であってポークの予備ではない。往復が人手なしで進むことを担保しているのはこちら（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)）。
+- 待つ側が見る残りのチェックインを消すのは `roundtrip end --pr <PR 番号> --role <…>`（出力の `do delete_trigger` を呼ぶ。`nothing` なら消すものが無い）。retro-closeout もこれを使う。
 
 ### 4. 購読してターンを終える
 
@@ -139,22 +128,11 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 ## 相手が来ないとき
 
-チェックインで起きたら、**自分が張ったポークの結末も見る**（どのみち起きているので追加コストはゼロ）。
+チェックインで起きたら、**`roundtrip wait --pr <PR 番号> --role <…> (--issue <番号> | --head <ブランチ>)`** で次を決める（`call get_trigger …` は自分が張った最後のポークの結末。呼んで `rerun`）。出力の語で動く:
 
-```
-mcp__claude-code-remote__list_triggers(include_completed=true)
-```
-
-| 見えたもの | 意味 | やること |
-|---|---|---|
-| `last_run.status: SUCCEEDED` | **配送された**（相手が動いたことまでは意味しない） | チェックインを張り直して待つ |
-| `ended_reason: auto_disabled_session_gone` | **相手セッションが消えている**（消滅を名指ししている） | **即「打ち切り」** |
-| `last_run.status: FAILED` で `ended_reason` が消滅を示さない | **配送に失敗した。理由は不明** —— 一時的でありうる | **もう 1 回ポークを撃ち、チェックインを張り直す。2 回続いたら打ち切り** |
-| チェックインを 4 回使い切った | 相手は居るが応答しない | **「打ち切り」** |
-
-相手が消えていると確定したら残りのチェックインは**確実に空振りする回数**でしかないので、75 分待たずに人へ渡す。
-
----
+- `do …`（`create_trigger` と `send_later`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
+- `give-up partner-gone`（`ended_reason: auto_disabled_session_gone` ＝ 相手セッションが消えている）→ **即「打ち切り」**。残りのチェックインは確実に空振りするので 75 分待たない。
+- `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 回使い切った）→ **「打ち切り」**。
 
 ## レビュー側の手順
 
