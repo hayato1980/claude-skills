@@ -1,6 +1,6 @@
 """check_relays.py: 利用側リポの scripts/ci/ の中継の写しが、プラグインのテンプレートと一致しているか。
 
-最初のリリースは ::warning を出すだけで、終了コードは 0（周知の後に失敗へ切り替える）。
+古い・実行権限無しの写しは ::error を出して終了コード 1。一致・無い・ignore は 0。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ class Result:
 
     @property
     def annotations(self) -> list[str]:
-        return [line for line in self.stdout.splitlines() if line.startswith("::warning")]
+        return [line for line in self.stdout.splitlines() if line.startswith("::error")]
 
 
 def run(plugin: Path, root: Path, ignore: str = "") -> Result:
@@ -57,7 +57,7 @@ def test_matching_executable_copies_pass_silently(tmp_path: Path) -> None:
     assert not proc.annotations
 
 
-def test_stale_copy_warns_with_diff_and_fix_command(tmp_path: Path) -> None:
+def test_stale_copy_fails_with_diff_and_fix_command(tmp_path: Path) -> None:
     plugin, root = setup(tmp_path)
     for name in NAMES:
         copy(plugin, root, name)
@@ -65,7 +65,7 @@ def test_stale_copy_warns_with_diff_and_fix_command(tmp_path: Path) -> None:
     stale.write_text("#!/bin/bash\necho session_closeout.sh v1\n")
     stale.chmod(0o755)
     proc = run(plugin, root)
-    assert proc.returncode == 0
+    assert proc.returncode == 1
     # GitHub の注釈は 1 行だけ載る。diff と直し方も、改行を %0A にした同じ注釈の中に入れる。
     assert len(proc.annotations) == 1
     note = proc.annotations[0]
@@ -83,6 +83,7 @@ def test_annotation_escapes_percent(tmp_path: Path) -> None:
     (plugin / "templates" / "ready_wait_merge.sh").write_bytes(b"echo 100%\n")
     copy(plugin, root, "ready_wait_merge.sh").write_bytes(b"echo 0\n")
     proc = run(plugin, root)
+    assert proc.returncode == 1
     assert len(proc.annotations) == 1
     assert "+echo 100%25" in proc.annotations[0]
 
@@ -95,11 +96,11 @@ def test_missing_copy_is_not_a_problem(tmp_path: Path) -> None:
     assert not proc.annotations
 
 
-def test_copy_without_exec_bit_warns(tmp_path: Path) -> None:
+def test_copy_without_exec_bit_fails(tmp_path: Path) -> None:
     plugin, root = setup(tmp_path)
     copy(plugin, root, "ready_wait_merge.sh", executable=False)
     proc = run(plugin, root)
-    assert proc.returncode == 0
+    assert proc.returncode == 1
     assert len(proc.annotations) == 1
     assert "実行権限" in proc.annotations[0]
     assert "chmod +x scripts/ci/ready_wait_merge.sh" in proc.out

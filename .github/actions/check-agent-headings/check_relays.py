@@ -4,8 +4,8 @@
 写しは README の手順で手で `cp` したもので、テンプレートが変わっても気づけない。バイト比較する（ネットワーク不要）。
 写しが**ある**ときだけ、一致と実行権限を求める。無いことでは落とさない。
 
-最初のリリースは `::warning` を出すだけで、終了コードは 0（全利用側が同時に赤になるのを避ける。
-周知の後の PR で失敗に切り替える）。
+古い・実行権限無しの写しは `::error` を出して終了コード 1 で落とす（判断 0011）。
+意図して古い版を置くリポは入力 `relay-ignore` で外す。
 """
 
 from __future__ import annotations
@@ -61,9 +61,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--ignore-list", default="", help="空白区切りの除外（scripts/ci/xxx.sh の形）")
     args = parser.parse_args(argv)
-    for problem in check(args.plugin_root, args.root, set(args.ignore_list.split())):
-        print(f"::warning::{escape(problem)}")
-    return 0
+    problems = check(args.plugin_root, args.root, set(args.ignore_list.split()))
+    for problem in problems:
+        print(f"::error::{escape(problem)}")
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
