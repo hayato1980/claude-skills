@@ -10,7 +10,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 
 対象: $ARGUMENTS
 
-`scripts/ci/ready_wait_merge.sh` を実行する。PR 番号・`--skip-local-gate "<理由>"` が指定されていれば、そのまま引数として渡す（順不同。`--no-merge` も同様）。省略されたら引数なしで呼ぶ
+`scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` は、このスキルが読み込まれたときに示される base directory の `../..`＝プラグインの根の絶対パス。中継はその版の本体を呼ぶ）。PR 番号・`--skip-local-gate "<理由>"` が指定されていれば、そのまま引数として渡す（`--plugin-root <根>` は常に先頭、それに続く引数（`--no-merge` を含む）は順不同）。PR 番号を省略したら `--plugin-root <根>` だけで呼ぶ
 （スクリプトが現在の git ブランチから対応する open PR を自動解決する）。
 
 **先頭に `bash` を付けず、ほかのコマンドと `&&` でつながず、単独で呼ぶ。** 許可ルール
@@ -19,7 +19,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 みなされ、auto mode に入った時点で無効になる）。CI 待ちは最大 40 分で、Bash の前面実行の上限（10 分）を超える。
 **必ずバックグラウンドで起動し、終了通知で起きる。**
 
-スクリプトの標準出力・標準エラーをそのままユーザーに見せる。非ゼロ終了なら「マージしていない」ことと、
+スクリプトの標準出力・標準エラーをそのままユーザーに見せる。結果は stdout の最後の `^result: ` で始まる行の語で読む（無ければ中断、または本体が旧版。runbook 7-2b の表の「`result:` で始まる行が stdout に無い」の行に従う）。非ゼロ終了なら「マージしていない」ことと、
 出力に含まれる失敗ジョブ・ログ URL（あるいはエラー内容）をそのまま伝える。
 
 ## このスキルが前提にするもの
