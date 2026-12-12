@@ -62,13 +62,24 @@ def hook(plugin_root: Path) -> int:
     return 0
 
 
+def render_before_pr(plugin_root: Path, issue: int) -> int:
+    """PR を作る前（tdd など）の差し込み文。`hook` と同じ `render()` と節を通す。"""
+    print(render(issue, str(plugin_root), _rules(plugin_root), pr_created=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pr_creation", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("hook", help="PostToolUse の JSON を読んで差し込み文を出す")
     p.add_argument("--plugin-root", required=True, type=Path)
+    r = sub.add_parser("render", help="PR 作成前に差し込む払い出しの文を出す")
+    r.add_argument("--plugin-root", required=True, type=Path)
+    r.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(argv)
     try:
+        if args.command == "render":
+            return render_before_pr(args.plugin_root, args.issue)
         return hook(args.plugin_root)
     except Exception as e:
         print(f"pr-review-dispatch: 判定に失敗しました ({type(e).__name__}: {e})。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)

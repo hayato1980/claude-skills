@@ -11,12 +11,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from conftest import HOOKS, PLUGIN
+from conftest import HOOKS, PLUGIN, SCRIPTS
 
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
 DENY_HOOK = HOOKS / "impl" / "deny-mattpocock-implement.sh"
@@ -308,3 +309,22 @@ class TestTddSeamPolicyReviewDispatchReminder:
         proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "払い出された tdd のシーム" in ctx and "PR 作成後の自動レビュー払い出し" in ctx
+
+
+class TestTddSeamPolicyReusesTheDispatchRendering:
+    """#161: 払い出しの差し込み文は pr_creation.render（と runbook の最低限の節）が正本。tdd 側はそれを通して出す。"""
+
+    def test_reminder_carries_the_counterpart_procedure_and_the_runbook_rules(self, tmp_path: Path) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        from runbook_section import read_section
+
+        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "counterpart --want reviewer --issue 74" in ctx
+        rules = read_section(HOOKS.parent / "skills" / "review-dialogue" / "runbook.md", "hook が差し込む最低限").strip()
+        assert rules and rules in ctx
+
+    def test_reminder_does_not_claim_the_pr_already_exists(self, tmp_path: Path) -> None:
+        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "を作成した実装セッションである" not in ctx
