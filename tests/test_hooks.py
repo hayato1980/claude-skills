@@ -190,6 +190,7 @@ class TestHooksJson:
         assert post == {
             "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
+            "mcp__claude-code-remote__list_sessions": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh",
             "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
         }
 

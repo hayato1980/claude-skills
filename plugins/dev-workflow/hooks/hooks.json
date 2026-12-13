@@ -41,6 +41,15 @@
         ]
       },
       {
+        "matcher": "mcp__claude-code-remote__list_sessions",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh"
+          }
+        ]
+      },
+      {
         "matcher": "Skill",
         "hooks": [
           {
