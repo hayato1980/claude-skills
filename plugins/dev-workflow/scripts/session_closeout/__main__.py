@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `roundtrip` / `trigger-name` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py / trim_hook.py）:
 `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
 既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
@@ -22,7 +22,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from . import results as results_mod
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
 from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
                       fill_session_context, group, is_truncated, issue_branch, load_pages, next_after_id, validate_buckets)
@@ -142,13 +141,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .counterpart import run as run_counterpart
 
         return run_counterpart(args_in[1:])
-    if args_in[:1] == ["trim-sessions"]:
-        sys.stdout.write(results_mod.trim_sessions(sys.stdin.read()))
-        return 0
     if args_in[:1] == ["trim-hook"]:
-        from .trim_hook import main as run_trim_hook
+        from .trim_hook import run as run_trim_hook
 
-        return run_trim_hook()
+        return run_trim_hook(args_in[1:])
     if args_in[:1] == ["list-call"]:
         from .list_call import run as run_list_call
 

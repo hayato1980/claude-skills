@@ -35,10 +35,14 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
+def _is_ccr_line(line: str) -> bool:
+    return line.lstrip().startswith('{"ccr"')
+
+
 def ccr_line(text: str) -> str | None:
     """`{"ccr"` で始まる最初の行（字下げは外す）。JSON として読めなければ ValueError。無ければ None。"""
     for line in text.splitlines():
-        if line.lstrip().startswith('{"ccr"'):
+        if _is_ccr_line(line):
             json.loads(line)
             return line.strip()
     return None
@@ -116,7 +120,7 @@ def trim_sessions(text: str) -> str:
     out: list[str] = []
     trimmed = False
     for line in text.splitlines(keepends=True):
-        if not trimmed and line.lstrip().startswith('{"ccr"'):
+        if not trimmed and _is_ccr_line(line):
             try:
                 found = json.loads(line)
             except json.JSONDecodeError:

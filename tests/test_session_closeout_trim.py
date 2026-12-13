@@ -1,4 +1,4 @@
-"""`session_closeout.sh trim-sessions`: `list_sessions` の結果を、スクリプトが読む項目だけに絞る（#130）。
+"""`results.trim_sessions` と hook（`session_closeout.sh trim-hook`）: `list_sessions` の結果を、スクリプトが読む項目だけに絞る（#130）。
 
 残す項目の一覧は `results.py` の 1 か所（判断 0008 / 0016）。hook はこれを呼ぶだけ。
 """
@@ -7,18 +7,20 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS
+from conftest import HOOKS, SCRIPTS
 
 sys.path.insert(0, str(SCRIPTS))
 
-import io
 import json
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from session_closeout import results
 from session_closeout.__main__ import main
+from session_closeout.judge import IssueState
 
 ROW = {
     "id": "session_a", "title": "t", "session_status": "idle", "status_bucket": "working", "tags": ["issue-130"],
@@ -59,19 +61,7 @@ def test_trim_returns_unreadable_or_dataless_results_unchanged(text: str) -> Non
     assert results.trim_sessions(text) == text
 
 
-def test_trim_sessions_subcommand_reads_stdin_and_writes_stdout(monkeypatch: pytest.MonkeyPatch,
-                                                                capsys: pytest.CaptureFixture[str]) -> None:
-    text = _envelope({"data": [ROW], "has_more": False})
-    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
-    assert main(["trim-sessions"]) == 0
-    assert capsys.readouterr().out == results.trim_sessions(text)
-
-
 # ---- hook（stdin の PostToolUse 入力 → stdout の updatedMCPToolOutput）----
-
-import subprocess
-
-from conftest import HOOKS
 
 TRIM_HOOK = HOOKS / "impl" / "trim-list-sessions.sh"
 
@@ -106,10 +96,6 @@ def test_hook_never_breaks_on_input_it_does_not_understand(stdin: str) -> None:
 
 
 # ---- 絞った結果でも、`counterpart` / `gate` / 既定の締めは絞らない結果と同じ判定になる ----
-
-from pathlib import Path
-
-from session_closeout.judge import IssueState
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"

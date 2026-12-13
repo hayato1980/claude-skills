@@ -27,7 +27,7 @@ def _trim_blocks(response: Any) -> list[dict[str, Any]] | None:
     return blocks if changed else None
 
 
-def run(stdin: str) -> str:
+def render(stdin: str) -> str:
     try:
         payload = json.loads(stdin)
     except json.JSONDecodeError:
@@ -38,6 +38,6 @@ def run(stdin: str) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedMCPToolOutput": blocks}}, ensure_ascii=False)
 
 
-def main() -> int:
-    sys.stdout.write(run(sys.stdin.read()))
+def run(argv: list[str]) -> int:
+    sys.stdout.write(render(sys.stdin.read()))
     return 0
