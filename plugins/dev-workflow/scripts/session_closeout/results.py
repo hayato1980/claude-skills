@@ -103,6 +103,36 @@ def payload(text: str) -> dict[str, Any]:
     return body
 
 
+# `list_sessions` の行に残す項目の正本（#130）。hook はこれを呼ぶだけで、一覧を自分では持たない（判断 0008 / 0016）。
+# `title` は `--format json` の承認表が出すので残す。`session_context` は行に載らない（`get_session` にだけ載る）ので入れない。
+SESSION_ROW_KEYS = ("id", "title", "session_status", "status_bucket", "tags", "created_at", "parent_session_id")
+
+
+def trim_sessions(text: str) -> str:
+    """`list_sessions` の結果を、`SESSION_ROW_KEYS` の項目だけにした同じ形の文字列にする。封筒と外側の `has_more` / `last_id` は残す。
+
+    絞れない結果（読めない・`data` の無い・`ccr` の行が無い）は、情報を落とさないよう変えずに返す。
+    """
+    out: list[str] = []
+    trimmed = False
+    for line in text.splitlines(keepends=True):
+        if not trimmed and line.lstrip().startswith('{"ccr"'):
+            try:
+                found = json.loads(line)
+            except json.JSONDecodeError:
+                return text
+            body = found.get("ccr") if isinstance(found, dict) else None
+            if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                return text
+            rows = [{k: r[k] for k in SESSION_ROW_KEYS if k in r} if isinstance(r, dict) else r for r in body["data"]]
+            indent = line[: len(line) - len(line.lstrip())]
+            ending = line[len(line.rstrip("\r\n")):]
+            line = indent + json.dumps({"ccr": {**body, "data": rows}}, ensure_ascii=False) + ending
+            trimmed = True
+        out.append(line)
+    return "".join(out) if trimmed else text
+
+
 @dataclass(frozen=True)
 class SessionsPage:
     rows: list[dict[str, Any]]
