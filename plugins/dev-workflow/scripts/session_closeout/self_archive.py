@@ -28,9 +28,10 @@ def first_trigger_need() -> Need:
 def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
     """`list_triggers` のページを、続きが無くなるまで先頭から順に読む。足りなければ `Ask`。"""
     pages: list[results_mod.TriggersPage] = []
-    args: dict[str, object] = dict(first_trigger_need().args)
+    first = first_trigger_need()
+    args: dict[str, object] = dict(first.args)
     while True:
-        need = Need("list_triggers", dict(args))
+        need = Need(first.tool, dict(args))
         body = results.get(need)
         if body is None:
             raise Ask([need])
