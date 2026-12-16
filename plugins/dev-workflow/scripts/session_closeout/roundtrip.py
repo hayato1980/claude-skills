@@ -24,10 +24,10 @@ from . import results as results_mod
 from . import transcript
 from .bundles import issue_branch
 from .counterpart import Options, Target
-from .counterpart import solve as solve_counterpart
+from .counterpart import first_needs, solve as solve_counterpart
 from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, current_session_id, drive, open_results, require_self_id
-from .self_archive import read_trigger_pages
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, current_session_id, drive, gather, open_results, require_self_id
+from .self_archive import first_trigger_need, read_trigger_pages
 from .triggers import LADDER, Name, checkin_name, is_own_checkin, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -75,6 +75,7 @@ def close(results: Results, o: Options | None, pr: int, role: str, now: datetime
     if o is None:
         old = _own_checkins(results, pr, self_id)
         return Plan((*(_do("delete_trigger", {"trigger_id": t["id"]}) for t in old), *_checkin(pr, 1, now)))
+    gather(results, [*first_needs(results, o), first_trigger_need()])  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
         raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")

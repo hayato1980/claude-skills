@@ -49,7 +49,7 @@ def test_first_run_asks_for_get_session_and_names_the_cursor_to_rerun_with(
     _transcript(tmp_path, monkeypatch, [START, _call("list_events", "t0"), _result("t0", "ok")])
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
     assert rc == 2
-    assert out == ["call get_session {}", "rerun --cursor r-t0"]
+    assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-t0"]
 
 
 def _row(sid: str, tags: list[str], *, created_at: str = "2026-12-06T06:00:00Z") -> dict[str, Any]:
@@ -146,7 +146,7 @@ def test_results_before_the_cursor_are_not_counted(
     old = _exchange("old", "get_session", {}, _self_detail())
     _transcript(tmp_path, monkeypatch, [*old, START])
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
-    assert (rc, out) == (2, ["call get_session {}", "rerun --cursor start"])
+    assert (rc, out) == (2, ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"])
 
 
 def test_a_call_with_different_arguments_is_handed_to_a_human_showing_the_actual_input(
@@ -182,7 +182,7 @@ def test_asking_for_the_same_call_three_times_without_a_matching_result_is_hande
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     rerun = "session_closeout.sh counterpart --want reviewer --issue 49 --cursor start"
-    reruns = [e for i in range(3) for e in (_bash(f"b{i}", rerun), _result(f"b{i}", "call get_session {}\nrerun --cursor start"))]
+    reruns = [e for i in range(3) for e in (_bash(f"b{i}", rerun), _result(f"b{i}", "call get_session {}\n" + f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}' + "\nrerun --cursor start"))]
     _transcript(tmp_path, monkeypatch, [START, *reruns])
     rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
     assert (rc, out) == (1, [])

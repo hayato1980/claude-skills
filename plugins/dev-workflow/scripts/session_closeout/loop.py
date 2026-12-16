@@ -90,6 +90,13 @@ class Results(Protocol):
 Solve = Callable[[Results], "Verdict | Stop | Report"]  # 足りない結果は `Ask` を投げて頼む
 
 
+def gather(results: Results, needs: list[Need]) -> None:
+    """互いに独立な呼び足しを、足りないものだけまとめて `Ask` する（1 回の出力に `call` 行を並べる。往復を減らす）。揃っていれば何もしない。"""
+    missing = [n for n in needs if results.get(n) is None]
+    if missing:
+        raise Ask(missing)
+
+
 def drive(solve: Solve, results: Results) -> int:
     try:
         try:

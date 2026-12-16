@@ -21,10 +21,14 @@ from .triggers import is_roundtrip
 from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
 
 
+def first_trigger_need() -> Need:
+    return Need("list_triggers", {"enabled": True, "limit": LIST_TRIGGERS_LIMIT})
+
+
 def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
     """`list_triggers` のページを、続きが無くなるまで先頭から順に読む。足りなければ `Ask`。"""
     pages: list[results_mod.TriggersPage] = []
-    args: dict[str, object] = {"enabled": True, "limit": LIST_TRIGGERS_LIMIT}
+    args: dict[str, object] = dict(first_trigger_need().args)
     while True:
         need = Need("list_triggers", dict(args))
         body = results.get(need)

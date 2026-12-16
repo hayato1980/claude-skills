@@ -308,3 +308,31 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert (rc, out) == (1, []) and "CLAUDE_CODE_SESSION_ID" in err and "未設定" in err
+
+
+def test_close_asks_for_the_independent_lookups_in_one_output_for_a_reviewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    """レビュー側が最初に頼むのは、自分の `get_session` と `list_triggers`。互いに独立なので 1 回の出力にまとめる（#204）。"""
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 2
+    assert out[:-1] == ["call get_session {}", f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']
+    assert out[-1] == "rerun --cursor start"
+
+
+def test_close_asks_for_the_independent_lookups_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    """修正側はさらに、払い出した子の一覧（`children`）も同じ出力に載る。"""
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 2
+    assert out[:-1] == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}',
+                        f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']
+
+
+def test_close_asks_only_for_what_is_still_missing_and_adds_the_lookup_that_depends_on_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix"))])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 2
+    assert out[:-1] == ['call get_session {"session_id":"session_fix"}', f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']

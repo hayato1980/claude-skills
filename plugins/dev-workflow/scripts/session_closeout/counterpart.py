@@ -20,7 +20,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session
                       issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .environment import default_repo, default_self_id
 from .listing import read_details, read_pages
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, gather, open_results, require_self_id
 
 
 @dataclass(frozen=True)
@@ -80,10 +80,26 @@ def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] 
                 and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch)))
 
 
+def _needs_self(o: Options) -> bool:
+    return o.auto and ((o.want == "reviewer" and o.since is None) or (o.want == "fixer" and o.parent is None))
+
+
+def first_needs(results: Results, o: Options) -> list[Need]:
+    """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・払い出した子の一覧、自分の結果が見えていれば親の `get_session`）。
+    `roundtrip close` など、ほかの問い合わせの呼び足しともまとめて頼めるよう、規則はここ（判断 0008）に置く。"""
+    needs = [Need("get_session", {})] if _needs_self(o) else []
+    if o.auto and o.want == "reviewer" and not o.child:
+        needs.append(Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}))
+    if o.auto and o.want == "fixer" and not o.parent:
+        mine = results.get(Need("get_session", {}))
+        if isinstance(mine, results_mod.SessionDetail) and mine.body.get("parent_session_id"):
+            needs.append(Need("get_session", {"session_id": normalize_session_id(mine.body["parent_session_id"])}))
+    return needs
+
+
 def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
     """自分の `get_session {}` から、`--since`（レビュー側）と `--parent`（修正側）の既定を引く。引数で渡されたものが先。"""
-    need = (o.want == "reviewer" and o.since is None) or (o.want == "fixer" and o.parent is None)
-    if not o.auto or not need:
+    if not _needs_self(o):
         return o.since, o.parent
     need = Need("get_session", {})
     body = results.get(need)
@@ -101,6 +117,7 @@ def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
 def solve(results: Results, o: Options) -> Verdict:
     issues = {o.target.issue} if o.target.issue is not None else None
     prs = {o.target.pr} if o.target.pr is not None else None
+    gather(results, first_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
     # 払い出した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent:
