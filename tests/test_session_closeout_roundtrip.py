@@ -286,6 +286,22 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
     assert (rc, out) == (1, []) and "CLAUDE_CODE_SESSION_ID" in err and "未設定" in err
 
 
+def test_close_asks_for_my_session_and_the_children_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    """修正側が最初に頼むのは、自分の `get_session` と払い出した子の一覧。互いに独立なので 1 回の出力にまとめる（#204）。"""
+    _transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 2
+    assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"]
+
+
+def test_close_asks_for_the_parent_as_soon_as_my_own_session_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix"))])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert (rc, out) == (2, ['call get_session {"session_id":"session_fix"}', "rerun --cursor start"])
+
+
 # --- 自分のチェックインの id は記録の send_later の結果から引く（#196）---
 
 def test_end_deletes_the_checkin_found_in_the_record_without_listing_triggers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

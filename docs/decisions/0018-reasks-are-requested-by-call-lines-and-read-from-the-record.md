@@ -11,6 +11,7 @@
 3. **安全側は終了コード 1（人へ渡す）。** 呼び足しの結果が `is_error`、同じ呼び足しを 3 回頼んでも合う結果が無い、起点が記録に無い、引数が書き換えられた（実際の input を表示）。古い結果を黙って使わない。
 4. **`--parent` / `--child` / `--children` / reviewer 時の `--since` はスクリプトが自分で引く。** 自分の `get_session {}` から `parent_session_id` と `created_at` を読み、子は判断 0016 のとおり `list_sessions(children=true)` から引く。引数は上書き用に残す。
 5. **内部構成:** `loop.py` に `Need(tool, args)`、`Results` の Protocol（adapter は `TranscriptResults` と `FileResults`）、`drive(solve, results) -> int`。`counterpart` は `solve(results, opts)` の純粋関数にする。
+6. **互いに独立な呼び足しは 1 回の出力にまとめる（#204）。** `roundtrip close` と `counterpart` は、自分の `get_session {}`・払い出した子の一覧（`children`）・（自分の結果が見えていれば）親の `get_session` を、足りない分だけ 1 度の `call` 行の列にして頼む。何が独立かの規則は `counterpart.independent_needs` の 1 か所（判断 0008）。結果に依存する呼び足し（ページの続き・候補の詳細）は、従来どおり結果が見えてから頼む。
 
 ## なぜか
 
