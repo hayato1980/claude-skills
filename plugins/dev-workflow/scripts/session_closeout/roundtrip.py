@@ -5,6 +5,7 @@
 `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
 `close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 `wait --open-threads <数>` は修正側用: 段を使い切って未対応スレッドが残れば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
+`close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
 """
@@ -27,8 +28,7 @@ from .counterpart import Options, Target
 from .counterpart import solve as solve_counterpart
 from .environment import default_repo, default_self_id
 from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, current_session_id, drive, open_results, require_self_id
-from .self_archive import read_trigger_pages
-from .triggers import LADDER, Name, checkin_name, is_own_checkin, parse_name, poke_name
+from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
@@ -53,8 +53,17 @@ def _utc(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _own_checkins(results: Results, pr: int, self_id: str) -> list[dict[str, Any]]:
-    return [t for page in read_trigger_pages(results) for t in page.data if is_own_checkin(t, pr, self_id)]
+def _own_checkin_ids(record: list[str], pr: int) -> list[str]:
+    """自分がこのセッションで張ったこの PR のチェックインの予約 id（記録の `send_later` の結果から。まだ消していないもの）。
+    `list_triggers` はアカウント全体の予約を会話に積むので引かない（#196）。"""
+    deleted = {str(c.input.get("trigger_id")) for c in transcript.calls(record, "delete_trigger") if not c.is_error}
+    ids: list[str] = []
+    for call in transcript.calls(record, "send_later"):
+        parsed = _name(call)
+        found = _TRIGGER_ID.search(transcript.result_text(call.text)) if parsed and parsed.pr == pr and parsed.kind == "checkin" and not call.is_error else None
+        if found and found.group(0) not in deleted and found.group(0) not in ids:
+            ids.append(found.group(0))
+    return ids
 
 
 def _checkin(pr: int, step: int, now: datetime) -> list[str]:
@@ -70,23 +79,20 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime) -> dict[str, 
             "prompt": f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
 
 
-def close(results: Results, o: Options | None, pr: int, role: str, now: datetime, self_id: str) -> Plan:
+def close(results: Results, record: list[str], o: Options | None, pr: int, role: str, now: datetime) -> Plan:
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     if o is None:
-        old = _own_checkins(results, pr, self_id)
-        return Plan((*(_do("delete_trigger", {"trigger_id": t["id"]}) for t in old), *_checkin(pr, 1, now)))
+        return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, 1, now)))
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
         raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
-    old = _own_checkins(results, pr, o.self_id)
-    lines = [_do("delete_trigger", {"trigger_id": t["id"]}) for t in old]
+    lines = [_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)]
     lines.append("none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now)))
     return Plan((*lines, *_checkin(pr, 1, now)))
 
 
-def end(results: Results, pr: int, self_id: str) -> Plan:
-    old = _own_checkins(results, pr, self_id)
-    return Plan(tuple(_do("delete_trigger", {"trigger_id": t["id"]}) for t in old) or ("nothing",))
+def end(record: list[str], pr: int) -> Plan:
+    return Plan(tuple(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)) or ("nothing",))
 
 
 def _name(call: transcript.Call) -> Name | None:
@@ -203,18 +209,18 @@ def run(argv: list[str]) -> int:
         results, _ = open_results([], [], None, args.cursor)
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
+        record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
         if args.action == "close" and args.no_poke:
-            return drive(lambda r: close(r, None, args.pr, args.role, now, self_id), results)
+            return drive(lambda r: close(r, record, None, args.pr, args.role, now), results)
         if args.action == "close":
             if args.issue is None and not args.head:
                 raise ValueError("close には --issue か --head が要る")
             target = Target(args.issue, None if args.issue is not None else args.pr, args.head or issue_branch(args.issue))  # `counterpart` と同じ規則
             o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=target, repo=args.repo or default_repo(),
                         self_id=self_id, since=None, parent=None, child=None, auto=True)
-            return drive(lambda r: close(r, o, args.pr, args.role, now, self_id), results)
+            return drive(lambda r: close(r, record, o, args.pr, args.role, now), results)
         if args.action == "end":
-            return drive(lambda r: end(r, args.pr, self_id), results)
-        record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
+            return drive(lambda r: end(record, args.pr), results)
         return drive(lambda r: wait(r, record, args.pr, now, args.open_threads), results)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)

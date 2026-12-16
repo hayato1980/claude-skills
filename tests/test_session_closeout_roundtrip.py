@@ -105,8 +105,8 @@ def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path:
 
 def test_close_deletes_my_old_checkin_first_even_when_it_was_at_a_later_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
-    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 3/4", "session_me"), _trigger("trig_other", "[往復] PR #9 チェックイン 1/4", "session_me")]
-    _transcript(tmp_path, monkeypatch, _fixer_found(old))
+    old = [*_sent_checkin("s1", 3, "trig_old"), *_sent_checkin("s2", 1, "trig_other", pr=9)]
+    _transcript(tmp_path, monkeypatch, [*old, *_fixer_found([])])
     _, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert _do(out[1])[0] == "create_trigger" and _do(out[2])[1]["name"].endswith("チェックイン 1/4") and len(out) == 4
@@ -130,18 +130,9 @@ def test_close_with_two_candidates_hands_off_without_poking(tmp_path: Path, monk
     assert "ambiguous" in err and "session_a,session_b" in err
 
 
-def test_close_asks_for_the_missing_result_instead_of_guessing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, _fixer_found([])[:5])  # list_triggers の結果が無い
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert rc == 2
-    assert out[0] == f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}'
-
-
 def test_close_without_poke_only_resets_the_ladder_to_step_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                 capsys: pytest.CaptureFixture[str]) -> None:
-    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 4/4", "session_me")]
-    _transcript(tmp_path, monkeypatch, [START, *_triggers(old)])
+    _transcript(tmp_path, monkeypatch, [START, *_sent_checkin("s1", 4, "trig_old")])
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--no-poke")
     assert rc == 0
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
@@ -274,16 +265,8 @@ def test_wait_without_any_checkin_in_the_record_hands_off(tmp_path: Path, monkey
 
 # --- end ---
 
-def test_end_deletes_only_my_checkins_of_this_pr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    rows = [_trigger("trig_a", "[往復] PR #95 チェックイン 2/4", "session_me"), _trigger("trig_b", "[往復] PR #95 → 修正側", "session_me"),
-            _trigger("trig_c", "[往復] PR #9 チェックイン 1/4", "session_me"), _trigger("trig_d", "[往復] PR #95 チェックイン 1/4", "session_other")]
-    _transcript(tmp_path, monkeypatch, [START, *_triggers(rows)])
-    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
-    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
-
-
 def test_end_with_nothing_to_delete_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, [START, *_triggers([])])
+    _transcript(tmp_path, monkeypatch, [START])
     assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ["nothing"])
 
 
@@ -308,3 +291,32 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert (rc, out) == (1, []) and "CLAUDE_CODE_SESSION_ID" in err and "未設定" in err
+
+
+# --- 自分のチェックインの id は記録の send_later の結果から引く（#196）---
+
+def _sent_checkin(call_id: str, step: int, tid: str, pr: int = 95) -> list[dict[str, Any]]:
+    return _x(call_id, "send_later", {"name": f"[往復] PR #{pr} チェックイン {step}/4", "delay_minutes": 5, "message": "m"}, _envelope({"trigger_id": tid}))
+
+
+def test_end_deletes_the_checkin_found_in_the_record_without_listing_triggers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_sent_checkin("s1", 2, "trig_a"), *_sent_checkin("s2", 1, "trig_other", pr=9)])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+def test_end_does_not_delete_a_checkin_the_record_already_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    events = [START, *_sent_checkin("s1", 1, "trig_a"), *_x("d1", "delete_trigger", {"trigger_id": "trig_a"}, _envelope({})), *_sent_checkin("s2", 1, "trig_b")]
+    _transcript(tmp_path, monkeypatch, events)
+    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ['do delete_trigger {"trigger_id":"trig_b"}'])
+
+
+def test_close_deletes_the_checkin_found_in_the_record_without_listing_triggers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                               capsys: pytest.CaptureFixture[str]) -> None:
+    events = [START, *_sent_checkin("s1", 3, "trig_old"), *_x("g", "get_session", {}, _self_detail(parent="session_fix")),
+              *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"]))]
+    _transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_old"}' and not any(line.startswith("call ") for line in out)
