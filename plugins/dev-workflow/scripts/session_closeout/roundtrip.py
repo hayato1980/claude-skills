@@ -53,17 +53,23 @@ def _utc(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _trigger_id(call: transcript.Call) -> str | None:
+    found = _TRIGGER_ID.search(transcript.result_text(call.text))
+    return found.group(0) if found else None
+
+
 def _own_checkin_ids(record: list[str], pr: int) -> list[str]:
-    """自分がこのセッションで張ったこの PR のチェックインの予約 id（記録の `send_later` の結果から。まだ消していないもの）。
-    `list_triggers` はアカウント全体の予約を会話に積むので引かない（#196）。"""
+    """消す自分のチェックインの予約 id。記録のこの PR の最後の `send_later`（チェックイン）だけ（`list_triggers` は引かない。#196）。
+    未起動でありうるのは最後の 1 本だけ: `close` は張り直す前に消し、`wait` は前の段が起動してから次を張る。
+    結果から id を読めないときは、消し漏らして後で起動しえるので人へ渡す。"""
+    sends = [c for c in transcript.calls(record, "send_later") if not c.is_error and (n := _name(c)) and n.pr == pr and n.kind == "checkin"]
+    if not sends:
+        return []
+    tid = _trigger_id(sends[-1])
+    if tid is None:
+        raise Handoff("最後のチェックイン（send_later）の結果から予約の id を読めない。消し漏らして後で起動しえるので、人へ渡す")
     deleted = {str(c.input.get("trigger_id")) for c in transcript.calls(record, "delete_trigger") if not c.is_error}
-    ids: list[str] = []
-    for call in transcript.calls(record, "send_later"):
-        parsed = _name(call)
-        found = _TRIGGER_ID.search(transcript.result_text(call.text)) if parsed and parsed.pr == pr and parsed.kind == "checkin" and not call.is_error else None
-        if found and found.group(0) not in deleted and found.group(0) not in ids:
-            ids.append(found.group(0))
-    return ids
+    return [] if tid in deleted else [tid]
 
 
 def _checkin(pr: int, step: int, now: datetime) -> list[str]:
@@ -149,10 +155,10 @@ def wait(results: Results, record: list[str], pr: int, now: datetime, open_threa
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
         return _advance(step, pr, now, [], _exhausted(open_threads, None, False, pr))
     last = pokes[-1]
-    found = _TRIGGER_ID.search(transcript.result_text(last.text))
-    if not found:
+    trigger_id = _trigger_id(last)
+    if not trigger_id:
         raise Handoff("最後のポークの結果から予約の id を読めない")
-    need = Need("get_trigger", {"trigger_id": found.group(0)})
+    need = Need("get_trigger", {"trigger_id": trigger_id})
     body = results.get(need)
     if body is None:
         raise Ask([need])
