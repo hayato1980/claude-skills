@@ -19,14 +19,13 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
-from session_closeout.bundles import LIST_SESSIONS_LIMIT, LIST_TRIGGERS_LIMIT
+from session_closeout.bundles import LIST_SESSIONS_LIMIT
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
 BRANCH = "claude/issue-49"
 NOW = "2026-12-12T10:00:00Z"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
-TRIGGERS_ARGS = {"enabled": True, "limit": LIST_TRIGGERS_LIMIT}
 
 
 @pytest.fixture(autouse=True)
@@ -55,28 +54,20 @@ def _row(sid: str, tags: list[str]) -> dict[str, Any]:
             "title": sid, "created_at": "2026-12-06T06:00:00Z"}
 
 
-def _trigger(tid: str, name: str, session: str | None, *, enabled: bool = True) -> dict[str, Any]:
-    return {"id": tid, "name": name, "enabled": enabled, "persistent_session_id": session}
-
-
-def _triggers(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return _x("lt", "list_triggers", TRIGGERS_ARGS, _envelope({"data": rows, "has_more": False}))
-
-
-def _fixer_found(triggers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _fixer_found() -> list[dict[str, Any]]:
     """自分（レビュー側）の親の修正側が確かめられる記録。"""
     return [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix")),
-            *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"])), *_triggers(triggers)]
+            *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"]))]
 
 
-def _no_counterpart(listing: list[dict[str, Any]], details: dict[str, str], triggers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _no_counterpart(listing: list[dict[str, Any]], details: dict[str, str]) -> list[dict[str, Any]]:
     """修正側から見て、子が無く、ページの行を詳細で確かめて決まる記録。"""
     events = [START, *_x("g", "get_session", {}, _self_detail()),
               *_x("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, _envelope({"has_more": False})),
               *_x("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _envelope({"data": listing, "has_more": False, "last_id": "z"}))]
     for sid, revision in details.items():
         events += _x(f"d-{sid}", "get_session", {"session_id": sid}, _detail(sid, revision, ["issue-49"]))
-    return [*events, *_triggers(triggers)]
+    return [*events]
 
 
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str) -> tuple[int, list[str], str]:
@@ -93,7 +84,7 @@ def _do(line: str) -> tuple[str, dict[str, Any]]:
 
 def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, _fixer_found([]))
+    _transcript(tmp_path, monkeypatch, _fixer_found())
     rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert rc == 0
     tool, poke = _do(out[0])
@@ -105,16 +96,17 @@ def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path:
 
 def test_close_deletes_my_old_checkin_first_even_when_it_was_at_a_later_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
-    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 3/4", "session_me"), _trigger("trig_other", "[往復] PR #9 チェックイン 1/4", "session_me")]
-    _transcript(tmp_path, monkeypatch, _fixer_found(old))
+    old = [*_sent("s1", 3, "trig_old"), *_sent("s2", 1, "trig_other", pr=9)]
+    _transcript(tmp_path, monkeypatch, [*old, *_fixer_found()])
     _, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert not any(line.startswith("call ") for line in out)  # list_triggers を頼まない（#196）
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert _do(out[1])[0] == "create_trigger" and _do(out[2])[1]["name"].endswith("チェックイン 1/4") and len(out) == 4
 
 
 def test_close_without_a_counterpart_does_not_poke_but_still_checks_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                          capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, _no_counterpart([], {}, []))
+    _transcript(tmp_path, monkeypatch, _no_counterpart([], {}))
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 0
     assert out[0] == "none" and _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4"
@@ -124,24 +116,15 @@ def test_close_without_a_counterpart_does_not_poke_but_still_checks_in(tmp_path:
 def test_close_with_two_candidates_hands_off_without_poking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                               capsys: pytest.CaptureFixture[str]) -> None:
     listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
-    _transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}, []))
+    _transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}))
     rc, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert (rc, out) == (1, [])
     assert "ambiguous" in err and "session_a,session_b" in err
 
 
-def test_close_asks_for_the_missing_result_instead_of_guessing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, _fixer_found([])[:5])  # list_triggers の結果が無い
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert rc == 2
-    assert out[0] == f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}'
-
-
 def test_close_without_poke_only_resets_the_ladder_to_step_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                 capsys: pytest.CaptureFixture[str]) -> None:
-    old = [_trigger("trig_old", "[往復] PR #95 チェックイン 4/4", "session_me")]
-    _transcript(tmp_path, monkeypatch, [START, *_triggers(old)])
+    _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 4, "trig_old")])
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--no-poke")
     assert rc == 0
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
@@ -161,8 +144,9 @@ POKE_ARGS = {"name": "[往復] PR #95 → レビュー側", "persistent_session_
              "initiation": "own_followup", "prompt": "p"}
 
 
-def _sent(call_id: str, step: int) -> list[dict[str, Any]]:
-    return _x(call_id, "send_later", {"delay_minutes": 5, "message": "m", "name": f"[往復] PR #95 チェックイン {step}/4"}, "ok")
+def _sent(call_id: str, step: int, tid: str | None = None, pr: int = 95) -> list[dict[str, Any]]:
+    """`tid` があれば結果に予約 id を持つ（実測の形）。無ければ `ok` だけ（`wait` の判定はこの id を読まない）。"""
+    return _x(call_id, "send_later", {"delay_minutes": 5, "message": "m", "name": f"[往復] PR #{pr} チェックイン {step}/4"}, _envelope({"trigger_id": tid}) if tid else "ok")
 
 
 def _poked(call_id: str, tid: str) -> list[dict[str, Any]]:
@@ -274,16 +258,8 @@ def test_wait_without_any_checkin_in_the_record_hands_off(tmp_path: Path, monkey
 
 # --- end ---
 
-def test_end_deletes_only_my_checkins_of_this_pr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    rows = [_trigger("trig_a", "[往復] PR #95 チェックイン 2/4", "session_me"), _trigger("trig_b", "[往復] PR #95 → 修正側", "session_me"),
-            _trigger("trig_c", "[往復] PR #9 チェックイン 1/4", "session_me"), _trigger("trig_d", "[往復] PR #95 チェックイン 1/4", "session_other")]
-    _transcript(tmp_path, monkeypatch, [START, *_triggers(rows)])
-    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
-    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
-
-
 def test_end_with_nothing_to_delete_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, [START, *_triggers([])])
+    _transcript(tmp_path, monkeypatch, [START])
     assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ["nothing"])
 
 
@@ -298,7 +274,7 @@ def test_wait_ignores_the_poke_of_an_earlier_round_when_this_round_had_none(tmp_
 def test_head_overrides_the_issue_branch_while_the_issue_tag_still_finds_the_partner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
     events = [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix")),
-              *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"])), *_triggers([])]
+              *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"]))]
     _transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", "--head", "feature/owner-branch")
     assert rc == 0 and _do(out[0])[1]["persistent_session_id"] == "session_fix"
@@ -310,29 +286,46 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
     assert (rc, out) == (1, []) and "CLAUDE_CODE_SESSION_ID" in err and "未設定" in err
 
 
-def test_close_asks_for_the_independent_lookups_in_one_output_for_a_reviewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                             capsys: pytest.CaptureFixture[str]) -> None:
-    """レビュー側が最初に頼むのは、自分の `get_session` と `list_triggers`。互いに独立なので 1 回の出力にまとめる（#204）。"""
-    _transcript(tmp_path, monkeypatch, [START])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert rc == 2
-    assert out[:-1] == ["call get_session {}", f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']
-    assert out[-1] == "rerun --cursor start"
-
-
-def test_close_asks_for_the_independent_lookups_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                           capsys: pytest.CaptureFixture[str]) -> None:
-    """修正側はさらに、払い出した子の一覧（`children`）も同じ出力に載る。"""
+def test_close_asks_for_my_session_and_the_children_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    """修正側が最初に頼むのは、自分の `get_session` と払い出した子の一覧。互いに独立なので 1 回の出力にまとめる（#204）。"""
     _transcript(tmp_path, monkeypatch, [START])
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 2
-    assert out[:-1] == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}',
-                        f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']
+    assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"]
 
 
-def test_close_asks_only_for_what_is_still_missing_and_adds_the_lookup_that_depends_on_the_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                    capsys: pytest.CaptureFixture[str]) -> None:
+def test_close_asks_for_the_parent_as_soon_as_my_own_session_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
     _transcript(tmp_path, monkeypatch, [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix"))])
     rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert rc == 2
-    assert out[:-1] == ['call get_session {"session_id":"session_fix"}', f'call list_triggers {{"enabled":true,"limit":{LIST_TRIGGERS_LIMIT}}}']
+    assert (rc, out) == (2, ['call get_session {"session_id":"session_fix"}', "rerun --cursor start"])
+
+
+# --- 自分のチェックインの id は記録の send_later の結果から引く（#196）---
+
+def test_end_deletes_the_checkin_found_in_the_record_without_listing_triggers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 2, "trig_a"), *_sent("s2", 1, "trig_other", pr=9)])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+def test_end_deletes_only_the_last_checkin_when_earlier_steps_have_already_fired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_1"), *_sent("s2", 2, "trig_2"), *_sent("s3", 3, "trig_3")])
+    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ['do delete_trigger {"trigger_id":"trig_3"}'])
+
+
+def test_end_does_not_delete_a_checkin_the_record_already_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    events = [START, *_sent("s1", 1, "trig_a"), *_x("d1", "delete_trigger", {"trigger_id": "trig_a"}, _envelope({}))]
+    _transcript(tmp_path, monkeypatch, events)
+    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ["nothing"])
+
+
+def test_end_hands_off_when_the_last_checkin_result_has_no_trigger_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1)])
+    rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
+    assert (rc, out) == (1, []) and "予約の id を読めない" in err
