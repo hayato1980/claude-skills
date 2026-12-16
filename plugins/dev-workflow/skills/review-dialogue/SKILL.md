@@ -65,7 +65,7 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 - `axis`: `Standards` か `Spec`
 - `file`: 該当ファイルパス
 - `line`: 行に紐づく指摘のみ持たせる（紐づかなければ省略し、手順 5 で `subject_type=file` として扱う）
-- `body`: 投稿本文。先頭に役割マーカー `[レビュー]` を含める（→ [役割マーカー](./runbook.md#3-本文の先頭に役割マーカーを置く)）
+- `body`: 投稿本文。先頭に役割マーカー `[レビュー]` を含める（→ [役割マーカー](./runbook.md#3-本文の先頭に役割マーカーを置く)。`<根>/scripts/runbook_section.py <base>/runbook.md "3. 本文の先頭に役割マーカーを置く"` で引く）
 
 **このファイルの書き出しを、投稿より先の完了条件にする。** 書き出しを終えるまで手順 5 へ進まない —— 投稿が途中で失敗しても、同じセッションがこのファイルを読み直して続きから投稿し直せるようにするため。投稿という副作用の前に完了条件を 1 つ置く効果もある。`.scratch/` は `.gitignore` に入れておく（レビュー側は push しないのでこのファイル自体が commit されることはないが、念のため）。
 
@@ -78,15 +78,22 @@ gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # 行�
 gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subject_type=file -f commit_id=... -f body=...   # ファイル単位の指摘: 1 件ずつ
 ```
 
-具体の作法（`subject_type` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。
+具体の作法（`subject_type` の使い分け・`event` は `COMMENT` のみである理由・PR 本体コメントを指摘に使わない理由）は [`runbook.md`](./runbook.md)「レビュー側の手順」2〜3 が正準。runbook は通して読まず、該当節だけを引く:
+
+```bash
+<根>/scripts/runbook_section.py <base>/runbook.md "2. 指摘を 1 件 1 スレッドで投稿する"
+<根>/scripts/runbook_section.py <base>/runbook.md "3. 本文の先頭に役割マーカーを置く"
+```
+
+（`<base>` はこのスキルの base directory、`<根>` はその `../..`。以下の手順でも同じ。）
 
 ### 6. ポークと自己チェックインを張る（購読はしない）
 
-投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)の 1〜3（相手を引く → ポーク → 自己チェックインを張り直す）を実行してターンを終える。手順 4（購読）は修正側だけが行う（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
+投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)（`<根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"` で引く）の 1〜3（相手を引く → ポーク → 自己チェックインを張り直す）を実行してターンを終える。手順 4（購読）は修正側だけが行う（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。以降の往復（修正側の返信への応答・resolve・ready 化・決裂 / 打ち切り）もすべて同じ runbook の「レビュー側の手順」に従う。
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
-全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を実行する。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
+全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を `<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b もこの節に含まれる）。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
 
 - **マージ前に毎回、差分を見てオーナーマージ対象かを判定する。** 触ったファイルではなく、マージで本番の振る舞いや決定が変わるかで判定し、`docs/agents/review-dialogue.md` の基準表の行と差分の該当箇所を**名指しできるときだけ** `needs-owner-merge` を付ける（「迷ったら付ける」はしない。前例もたどらない）。外すことはしない（外せるのはオーナーだけ）。
 - **当たった行が判断の新設・変更なら**、承認依頼スレッドを立ててから 7-2a へ進む（runbook 7-1a）。
