@@ -28,7 +28,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**ただし `## effort 表に足す行` は任意で、止めない。** ファイルにその見出しが無ければ `effort` を渡さずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
 
 ## 発動トリガー
 
@@ -93,20 +93,20 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ## 承認
 
-`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](#モデル割り当て)で引く。
+`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](#モデル割り当て)で、`effort` は `## effort 表に足す行` から引く（行が無ければ `—`）。
 
 フロー語が明示されたときは理由列を付けない。親が案を出したときだけ理由列を足す:
 
 ```
-| issue | タイトル | フロー | model | 理由 |
-|---|---|---|---|---|
-| #683 | feat(skill): issue を CCW セッションへ払い出すスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-5 | 仕様が本文で確定済み |
-| #684 | feat(x): 方針が未確定の機能 | 払い出さない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | 範囲が未確定 |
+| issue | タイトル | フロー | model | effort | 理由 |
+|---|---|---|---|---|---|
+| #683 | feat(skill): issue を CCW セッションへ払い出すスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-5 | high | 仕様が本文で確定済み |
+| #684 | feat(x): 方針が未確定の機能 | 払い出さない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | — | 範囲が未確定 |
 ```
 
 - 「払い出さない」行は、OK でも `create_session` を呼ばない。
 - オーナーが `grilling` 等を明示したら通し、表の下に「子のセッションに入って問いに答える必要がある」と添える。
-- 行を書き換えて返されたら、その語に gate とモデルの引き直しを行い、**書き換えがあったときだけ**表を出し直す。
+- 行を書き換えて返されたら、その語に gate・モデル・effort の引き直しを行い、**書き換えがあったときだけ**表を出し直す。
 - シームは合意しない。列も足さない（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。
 
 ## `create_session` の引数
@@ -147,6 +147,7 @@ create_session(
   tags:           ["tdd", "issue-683", "skill"],
   prompt:         "issue #683 に取り組む。Skill ツールで `mattpocock-skills:tdd` を引数 `#683` で発動する。",
   model:          "claude-sonnet-5-5",
+  effort:         "high",  # effort 表に tdd の行があるリポのとき。無ければ渡さない
   source_url:     "<ccw-dispatch.md の source_url>",
   outcome_branch: "claude/issue-683",
 )
