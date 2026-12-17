@@ -340,7 +340,7 @@ def _other_send_later(call_id: str, tid: str, name: str | None) -> list[dict[str
     return _x(call_id, "send_later", args, _envelope({"trigger_id": tid}))
 
 
-@pytest.mark.parametrize("name", [None, "学習の完了待ち", "[往復] PR #95 → レビュー側"])
+@pytest.mark.parametrize("name", [None, "学習の完了待ち", POKE_ARGS["name"]])
 def test_end_ignores_a_later_send_later_that_is_not_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                               capsys: pytest.CaptureFixture[str], name: str | None) -> None:
     _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *_other_send_later("o1", "trig_wait", name)])
