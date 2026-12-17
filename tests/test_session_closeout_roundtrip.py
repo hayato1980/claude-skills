@@ -329,3 +329,25 @@ def test_end_hands_off_when_the_last_checkin_result_has_no_trigger_id(tmp_path: 
     _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1)])
     rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
     assert (rc, out) == (1, []) and "予約の id を読めない" in err
+
+
+# --- 往復用でない同じセッションの予約は消す対象に出さない（#224）---
+
+def _other_send_later(call_id: str, tid: str, name: str | None) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"delay_minutes": 30, "message": "長い学習の完了を確かめる"}
+    if name is not None:
+        args["name"] = name
+    return _x(call_id, "send_later", args, _envelope({"trigger_id": tid}))
+
+
+@pytest.mark.parametrize("name", [None, "学習の完了待ち", POKE_ARGS["name"]])
+def test_end_ignores_a_later_send_later_that_is_not_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              capsys: pytest.CaptureFixture[str], name: str | None) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *_other_send_later("o1", "trig_wait", name)])
+    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+def test_end_says_nothing_when_the_only_send_later_is_not_a_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                   capsys: pytest.CaptureFixture[str]) -> None:
+    _transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
+    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ["nothing"])
