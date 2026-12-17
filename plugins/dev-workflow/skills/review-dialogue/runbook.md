@@ -140,6 +140,8 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 基準点は**毎回 merge-base**（→ [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)）。「前回レビュー以降」は追わない。
 
+Spec 軸では、PR 本文の「突き合わせ」表の各行を issue 本文の項目と差分に当てて確かめる（表は修正側が `child-tdd-seam.md` の手順で載せる）。
+
 ### 2. 指摘を 1 件 1 スレッドで投稿する
 
 ```
