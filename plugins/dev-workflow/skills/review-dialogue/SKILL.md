@@ -45,7 +45,7 @@ git merge-base HEAD origin/main
 ### 3. 上流 `mattpocock-skills:code-review` を呼ぶ
 
 ```
-Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>。Standards の基準文書として <standards.md の絶対パス> も読むこと。Spec の基準は issue #<番号> の本文（「追記（オーナー承認済み）」を含む）。実装が本文の方針と違うのに、PR 本文と issue #<番号> の「シーム」見出しのコメントのどちらにも理由が無ければ Spec の指摘にすること")
+Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>。Standards の基準文書として <standards.md の絶対パス> も読むこと。Spec の基準は issue #<番号> の本文（「追記（オーナー承認済み）」を含む）。実装が本文の方針と違うのに、PR 本文と issue #<番号> の「シーム」見出しのコメントのどちらにも理由が無ければ Spec の指摘にすること。PR 本文に「突き合わせ」表があれば、各行を issue の項目と差分に当てて確かめること")
 ```
 
 **`<standards.md の絶対パス>` は、このスキルを読み込んだときに示される base directory に `standards.md` を足して組み立てる。** このスキルはプラグインのキャッシュから読み込まれ、利用側のリポには `standards.md` が無い。上流が「リポを探す」手順では見つからず、SKILL.md からの相対パス（`./standards.md`）も利用側の作業ディレクトリからは解決できないので、**絶対パスで渡す**。渡し口は args の 1 つだけ。パスだけを args に足すと上流は spec の候補と取り違えるため、**「Standards の基準文書として」と役割を文に書く**。中身は上流にも SKILL.md にも写さない。
