@@ -108,3 +108,16 @@ def test_sourcing_does_not_change_the_callers_shell_options_and_a_failure_does_n
     first, *rest = proc.stdout.splitlines()
     assert first.startswith("rc=1 ") and "e" not in first.split("opts=")[1] and "u" not in first.split("opts=")[1]
     assert all(line.split()[1] == "off" for line in rest)
+
+
+EFFORT = "effort 表に足す行"  # 任意（無ければ effort を渡さない）
+
+
+def test_effort_rows_are_read_one_per_line(tmp_path: Path) -> None:
+    proc = read(tmp_path, f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high`\n\n## 次\n", EFFORT)
+    assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high\n")
+
+
+def test_missing_effort_heading_passes_no_effort(tmp_path: Path) -> None:
+    proc = read(tmp_path, f"## {JOBS}\n- `test`\n", EFFORT)
+    assert (proc.returncode, proc.stdout) == (0, "")

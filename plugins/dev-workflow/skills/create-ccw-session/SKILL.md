@@ -24,6 +24,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | `docs/agents/ccw-dispatch.md` | `## 払い出しを止めるラベル` | 払い出さない・止めて聞くラベル（[門](#払い出す前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
+| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`scripts/agent_doc.sh` で読む。見出しが無ければ `effort` を渡さない） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
@@ -118,10 +119,13 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 | `tags` | `["<フロー語>", "issue-<番号>", "<領域または種別>"]`。第 3 要素は `## タグの決め方` で取る。取れなければ 2 要素 |
 | `prompt` | ``issue #<番号> に取り組む。Skill ツールで `<プラグイン名>:<フロー語>` を引数 `#<番号>` で発動する。``——この 1 文だけ。`/` や `<system-reminder>` で始めない（`create_session` が拒む）。リポ固有スキルは接頭辞なし |
 | `model` | [モデル割り当て](#モデル割り当て)の値。必ず渡す（省くと親の model を継承する） |
+| `effort` | `## effort 表に足す行` にそのフロー語の行があるときだけ、その値。行が無い・見出しが無いフローは渡さない（既定のまま）。リポ設定が指定したときだけ渡す |
 | `source_url` | `## source_url` の値。必ず渡す |
 | `outcome_branch` | `"claude/issue-<番号>"`。必ず渡す |
 | `source_revision` | **`review-dialogue` のときだけ** `"claude/issue-<番号>"`。ほかは渡さない |
 | `environment_id` | 渡さない（親を継承） |
+
+`effort` の行は `<フロー語> <値>`（例: ``- `tdd high` ``）。行に条件の注記があれば（例: 差分が小さいときだけ）、満たすときだけ渡す。満たすか決まらないときは渡さない。
 
 ### モデル割り当て
 

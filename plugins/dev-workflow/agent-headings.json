@@ -25,6 +25,9 @@
         "タグの決め方",
         "モデル表に足す行",
         "source_url"
+      ],
+      "optional_headings": [
+        "effort 表に足す行"
       ]
     },
     {
