@@ -24,7 +24,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | `docs/agents/ccw-dispatch.md` | `## 払い出しを止めるラベル` | 払い出さない・止めて聞くラベル（[門](#払い出す前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
-| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`scripts/agent_doc.sh` で読む。見出しが無ければ `effort` を渡さない） |
+| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。利用側のリポには無いので、base directory の `../..` から組み立てる。見出しが無ければ `effort` を渡さない） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
@@ -125,7 +125,11 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 | `source_revision` | **`review-dialogue` のときだけ** `"claude/issue-<番号>"`。ほかは渡さない |
 | `environment_id` | 渡さない（親を継承） |
 
-`effort` の行は `<フロー語> <値>`（例: ``- `tdd high` ``）。行に条件の注記があれば（例: 差分が小さいときだけ）、満たすときだけ渡す。満たすか決まらないときは渡さない。
+`effort` の行は `<フロー語> <値> [small-diff]`（例: ``- `tdd high` ``、``- `review-dialogue high small-diff` ``）。`agent_doc.sh` はバッククォートの中だけを出すので、条件は必ず中に書く。
+
+- 値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。違う値・形が違う行は渡さず、承認表の下に 1 行添える。
+- `small-diff` は、PR の差分が小さいときだけ渡す印。`gh api repos/{owner}/{repo}/pulls/<PR 番号>` の `additions + deletions` が 200 以下、または変更ファイルがすべて `docs/` か `*.md` のとき満たす。PR がまだ無い・測れないときは渡さない。
+- `create_session` が `effort` を理由に拒否したとき（事前承認済みの場では拒否される）は、`effort` を外して 1 回だけ呼び直す。
 
 ### モデル割り当て
 

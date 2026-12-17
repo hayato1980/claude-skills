@@ -18,14 +18,15 @@ SCRIPT = SCRIPTS / "agent_doc.sh"
 JOBS = "CI で止めるジョブ"  # 必須
 LOCAL = "ready 前に実行するコマンド"  # 任意
 POST = "マージ後に main で流すコマンド"  # 任意
+EFFORT = "effort 表に足す行"  # 任意（無ければ effort を渡さない）
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False)
 
 
-def read(tmp_path: Path, body: str | None, heading: str) -> subprocess.CompletedProcess[str]:
-    doc = tmp_path / "pr-merge-gate.md"
+def read(tmp_path: Path, body: str | None, heading: str, name: str = "pr-merge-gate.md") -> subprocess.CompletedProcess[str]:
+    doc = tmp_path / name
     if body is not None:
         doc.write_text(body, encoding="utf-8")
     return run(str(doc), heading)
@@ -83,7 +84,7 @@ def test_missing_required_heading_fails_closed(tmp_path: Path) -> None:
     assert JOBS in proc.stderr
 
 
-@pytest.mark.parametrize("heading", [LOCAL, POST])
+@pytest.mark.parametrize("heading", [LOCAL, POST, EFFORT])
 def test_missing_optional_heading_does_nothing_and_succeeds(tmp_path: Path, heading: str) -> None:
     proc = read(tmp_path, f"## {JOBS}\n- `test`\n", heading)
     assert (proc.returncode, proc.stdout) == (0, "")
@@ -110,14 +111,8 @@ def test_sourcing_does_not_change_the_callers_shell_options_and_a_failure_does_n
     assert all(line.split()[1] == "off" for line in rest)
 
 
-EFFORT = "effort 表に足す行"  # 任意（無ければ effort を渡さない）
-
 
 def test_effort_rows_are_read_one_per_line(tmp_path: Path) -> None:
-    proc = read(tmp_path, f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high`\n\n## 次\n", EFFORT)
-    assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high\n")
-
-
-def test_missing_effort_heading_passes_no_effort(tmp_path: Path) -> None:
-    proc = read(tmp_path, f"## {JOBS}\n- `test`\n", EFFORT)
-    assert (proc.returncode, proc.stdout) == (0, "")
+    body = f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high small-diff`（注記は外）\n\n## 次\n"
+    proc = read(tmp_path, body, EFFORT, "ccw-dispatch.md")
+    assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high small-diff\n")
