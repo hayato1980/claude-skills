@@ -39,11 +39,14 @@ FetchPr = Callable[[int], PullRequest]
 
 def _gh_request(path: str, token: str, data: dict[str, Any] | None = None) -> Any:
     """GitHub REST の呼び出し 1 本（`data` があれば POST）。読みも書きもここを通す。"""
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"  # 無いと urllib が form-urlencoded を補い、GitHub が 415 を返す
     req = urllib.request.Request(
         _GH_API + path,
         data=json.dumps(data).encode() if data is not None else None,
         method="POST" if data is not None else "GET",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        headers=headers,
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)
