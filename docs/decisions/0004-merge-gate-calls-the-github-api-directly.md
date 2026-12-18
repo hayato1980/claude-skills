@@ -24,7 +24,7 @@ CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.
 
 6. **読み取りだけに限り、`session-closeout` の対象判定（`scripts/session_closeout/`）も同じ方式を使う。**
    issue と PR の状態（`GET /issues/{n}`、`GET /pulls?head=...`）を `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で
-   REST から直接読む。書き込みはしない。`gh` が無い点は同じで、`scripts/ci/` に置く中継を残す理由も 5 と同じ
+   REST から直接読む。書き込みはしない（例外は判断 0019: `dispatch-record` が issue コメントを 1 件書く）。`gh` が無い点は同じで、`scripts/ci/` に置く中継を残す理由も 5 と同じ
    （許可ルールが固定のパスを指す必要がある）。
 
 ## 結果

@@ -44,7 +44,8 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 4. **[gate を流す](#フロー語の実在確認)。**
 5. **[承認](#承認)を取る。** 承認後、範囲・方針を足すなら [本文に追記](#範囲方針は本文に追記する)してから次へ。
 6. **`create_session` を issue 1 件につき 1 回**呼ぶ（[引数](#create_session-の引数)）。
-7. `session_id` をユーザーに伝えて終わる。**進捗は監視しない**（必要になったら [`after-dispatch.md`](./after-dispatch.md)）。
+7. **払い出しを記録する。** `create_session` が成功したら `scripts/ci/session_closeout.sh --plugin-root <根> dispatch-record --issue <番号> --session <返ってきた id> --flow <フロー語>` を叩く（issue にコメントが 1 件残り、次の `gate` が一覧の代わりに読む。→ [判断 0019](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md)）。失敗したら理由を伝え、記録だけ後で足す。
+8. `session_id` をユーザーに伝えて終わる。**進捗は監視しない**（必要になったら [`after-dispatch.md`](./after-dispatch.md)）。
 
 **明示したフロー語は、その呼び出しの全件に同一適用する。** 混ぜたいときは 2 回打つ。親の案は issue ごとに違ってよい。
 

@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .bundles import Session, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, validate_buckets
+from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, validate_buckets
 from .environment import default_repo, default_self_id
-from .listing import read_details, read_pages
-from .judge import IssueState
+from .listing import read_details, read_pages, read_statuses
+from .judge import DispatchRecord, IssueState
 from .loop import EXIT_HANDOFF, Handoff, Results, Stop, Verdict, drive, open_results, require_self_id
 
 # 実装の PR が出たあとに払い出すので、マージ済み PR があっても spec とはみなさない。
@@ -60,10 +60,17 @@ class Options:
     self_id: str
     since: datetime | None
     allow_duplicate: bool
-    state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは取らない）
+    state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは使わない）
+    records: tuple[DispatchRecord, ...] = ()  # issue に残された払い出しの記録。あれば一覧の代わりに読む
 
 
 def solve(results: Results, o: Options) -> Verdict | Stop:
+    if o.allow_duplicate:
+        # 重複は通すと決まっているので、セッションを確かめる呼び足しも頼まない。
+        return _verdict(_stops(o, []))
+    if o.records:
+        # 払い出しの記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
+        return _verdict(_stops(o, _recorded_duplicates(results, o)))
     pages = read_pages(results, o.since)
     validate_buckets(pages)
     grouping = group(pages, o.self_id, {o.issue}, o.repo)
@@ -71,11 +78,38 @@ def solve(results: Results, o: Options) -> Verdict | Stop:
         details = read_details(results, grouping.needs_context)
         pages = fill_session_context(pages, details)
         grouping = group(pages, o.self_id, {o.issue}, o.repo)
-    stops = _stops(grouping.bundles.get(o.issue, []), o)
+    return _verdict(_stops(o, _listed_duplicates(grouping.bundles.get(o.issue, []), o)))
+
+
+def _verdict(stops: list[str]) -> Verdict | Stop:
     return Stop(tuple(stops)) if stops else Verdict("pass")
 
 
-def _stops(sessions: list[Session], o: Options) -> list[str]:
+def _blocks(o: Options, same_flow: bool, other_pusher: bool) -> bool:
+    """同じフロー語なら重複。修正側（push する側）は、フロー語が違っても同じ `claude/issue-<番号>` に push するので、他の修正側も重複。
+    レビュー側は push しないので、レビューの払い出しは同じフローの重複だけを見る。"""
+    return same_flow if o.flow == REVIEW_FLOW else same_flow or other_pusher
+
+
+def _duplicate_line(o: Options, sid: str, state: str) -> str:
+    what = "同じ issue・同じフローのセッション" if o.flow == REVIEW_FLOW else "同じ issue の修正側（push する側）または同じフローのセッション"
+    return (f"stop duplicate-session {what} {sid}（{state}）が残っている"
+            "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
+
+
+def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
+    return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions
+            if _blocks(o, o.flow in s.tags, not s.reviews(issue_branch(o.issue)))]
+
+
+def _recorded_duplicates(results: Results, o: Options) -> list[str]:
+    recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
+    statuses = read_statuses(results, [r.session_id for r in recorded])
+    return [_duplicate_line(o, r.session_id, "記録あり")  for r in recorded
+            if statuses[r.session_id] != ARCHIVED and _blocks(o, r.flow == o.flow, r.flow != REVIEW_FLOW)]
+
+
+def _stops(o: Options, duplicates: list[str]) -> list[str]:
     stops: list[str] = []
     skills = find_skills(o.flow)
     if not skills:
@@ -83,18 +117,7 @@ def _stops(sessions: list[Session], o: Options) -> list[str]:
     elif any(invocation_disabled(p) for p in skills):
         stops.append(f"stop flow-not-invocable フロー語 `{o.flow}` は disable-model-invocation: true で、子が Skill ツールから呼べない"
                      "（近い語に読み替えず、オーナーに聞き返す）")
-    if not o.allow_duplicate:
-        for s in sessions:
-            if o.flow == REVIEW_FLOW:
-                duplicate = o.flow in s.tags
-                what = "同じ issue・同じフローのセッション"
-            else:
-                # 修正側（push する側）は、フロー語が違っても同じ `claude/issue-<番号>` に push する。
-                duplicate = o.flow in s.tags or not s.reviews(issue_branch(o.issue))
-                what = "同じ issue の修正側（push する側）または同じフローのセッション"
-            if duplicate:
-                stops.append(f"stop duplicate-session {what} {s.id}（{bucket_short(s.bucket)}）が残っている"
-                             "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
+    stops += duplicates
     if o.state and o.state.state == "open" and any(p.merged for p in o.state.prs):
         merged = ", ".join(f"#{p.number}" for p in o.state.prs if p.merged)
         stops.append(f"stop spec-issue open な issue にマージ済み PR（{merged}）がある。spec とみなして払い出さない。"
@@ -124,19 +147,18 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
         repo = args.repo or default_repo()
         self_id = require_self_id(args.self_id)
         since = parse_timestamp(args.since) if args.since else None
-        state: IssueState | None = None
-        if since is None or (not args.allow_spec and args.flow != REVIEW_FLOW):
-            try:
-                state = make_fetch(repo)(args.issue)
-            except (OSError, KeyError, json.JSONDecodeError) as e:
-                raise ValueError(f"#{args.issue} の issue / PR を取れない: {type(e).__name__}: {e}") from e
-            if since is None and state.created_at:
-                since = parse_timestamp(state.created_at)
+        # issue の払い出しの記録（コメント）も同じ取得で読むので、`--since` があっても取る。
+        try:
+            state = make_fetch(repo)(args.issue)
+        except (OSError, KeyError, json.JSONDecodeError) as e:
+            raise ValueError(f"#{args.issue} の issue / PR を取れない: {type(e).__name__}: {e}") from e
+        if since is None and state.created_at:
+            since = parse_timestamp(state.created_at)
         results, _ = open_results(args.pages, args.session, None, args.cursor)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
     # spec の判定は払い出すフローだけ（レビューは、実装の PR が出たあとに払い出すのでマージ済み PR があっても spec ではない）。
     spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state)
+    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
     return drive(lambda r: solve(r, o), results)

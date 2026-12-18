@@ -24,12 +24,22 @@ class PullRequest:
 
 
 @dataclass(frozen=True)
+class DispatchRecord:
+    """issue のコメントに残した払い出しの記録（`create_session` が成功したときに `dispatch-record` が書く。#211）。"""
+
+    session_id: str
+    flow: str
+    at: str
+
+
+@dataclass(frozen=True)
 class IssueState:
     """束の issue と PR の状態。取得は CLI 側（ここはネットワークに触らない）。"""
 
     state: str  # "open" | "closed"
     prs: list[PullRequest]
     created_at: str | None = None  # issue（PR 番号でも同じ REST）の作成時刻。`gate` の `--since` の既定
+    records: tuple[DispatchRecord, ...] = ()  # issue のコメントの払い出しの記録。`gate` が一覧の代わりに読む
 
 
 @dataclass(frozen=True)

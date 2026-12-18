@@ -1,0 +1,60 @@
+"""`dispatch-record`: 払い出し（`create_session` の成功）を issue のコメントに残す。`gate` はこの記録を一覧の代わりに読む（判断 0019）。
+
+コメントは人が読む行と、機械が読む隠しタグ 1 つ（`<!-- dispatch-record {json} -->`）でできている。書く形と読む形はここの 1 か所に置く。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Callable
+from datetime import datetime, timezone
+
+from .judge import DispatchRecord
+
+Post = Callable[[int, str], None]
+
+_TAG = re.compile(r"<!-- dispatch-record (\{.*?\}) -->")
+
+
+def render(record: DispatchRecord) -> str:
+    tag = json.dumps({"session": record.session_id, "flow": record.flow, "at": record.at}, ensure_ascii=False, separators=(",", ":"))
+    return (f"## 払い出しの記録\n\n- セッション: `{record.session_id}`\n- フロー: `{record.flow}`\n- 時刻: {record.at}\n\n"
+            f"<!-- dispatch-record {tag} -->")
+
+
+def parse(comment_body: str) -> list[DispatchRecord]:
+    """コメント本文の記録。タグの無いコメント・読めないタグは、記録とみなさず飛ばす。"""
+    found: list[DispatchRecord] = []
+    for m in _TAG.finditer(comment_body):
+        try:
+            data = json.loads(m.group(1))
+            found.append(DispatchRecord(str(data["session"]), str(data["flow"]), str(data["at"])))
+        except (json.JSONDecodeError, KeyError, TypeError):
+            continue
+    return found
+
+
+def run(argv: list[str], make_post: Callable[[str], Post]) -> int:
+    ap = argparse.ArgumentParser(prog="session_closeout.sh dispatch-record", description=__doc__)
+    ap.add_argument("--issue", type=int, required=True, help="払い出した issue 番号")
+    ap.add_argument("--session", required=True, help="`create_session` が返した session id")
+    ap.add_argument("--flow", required=True, help="払い出したフロー語（プラグイン名の接頭辞なし）")
+    ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
+    ap.add_argument("--at", help="払い出した時刻（ISO 8601）。無ければ今")
+    args = ap.parse_args(argv)
+    try:
+        if not args.session.strip():
+            raise ValueError("--session が空。`create_session` の結果の id を渡す")
+        from .environment import default_repo
+
+        repo = args.repo or default_repo()
+        at = args.at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        make_post(repo)(args.issue, render(DispatchRecord(args.session.strip(), args.flow, at)))
+    except (OSError, ValueError) as e:
+        print(f"払い出しの記録を残せない: {e}", file=sys.stderr)
+        return 1
+    print(f"recorded {args.session} on #{args.issue}")
+    return 0
