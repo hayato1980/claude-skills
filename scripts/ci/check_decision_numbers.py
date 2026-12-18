@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""docs/decisions/ の判断の番号が重複していないか、README.md の索引と過不足がないかを確かめる。
+"""docs/decisions/ の判断の番号が重複していないか、README.md の索引と過不足がないか、
+（--pr 付きなら）この PR が足した番号を開いている別の PR も足していないかを確かめる。
 
 並行する PR が同じ番号を取ると、ファイル名が違うので git は衝突を報せない。それをここで落とす。
 このリポ自身の CI 用。
@@ -43,23 +44,34 @@ def paged(base: str, token: str, path: str) -> list[dict]:
     return items
 
 
-def open_pr_additions(own_pr: int) -> dict[str, list[tuple[int, str]]]:
-    """開いている別の PR が足した判断ファイルを {番号: [(PR 番号, ファイル名)]} で返す。読めなければ OSError・ValueError。"""
+def added_decisions(base: str, token: str, repo: str, pr: int) -> list[tuple[str, str]]:
+    """PR が足した判断ファイルを [(番号, ファイル名)] で返す。"""
+    files = paged(base, token, f"/repos/{repo}/pulls/{pr}/files")
+    return [(m.group(1), f["filename"].rsplit("/", 1)[1]) for f in files if f["status"] == "added" and (m := ADDED_DECISION.match(f["filename"]))]
+
+
+def open_pr_collisions(own_pr: int) -> list[str]:
+    """この PR が足した番号を、開いている別の PR も足していれば、その説明を返す。読めなければ OSError・ValueError・KeyError。
+
+    比べる側は「この PR が足した判断」だけ。main にある番号と他の PR がぶつかっても、判断を足していないこの PR は落とさない。
+    """
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
     if not repo or not token:
         raise OSError("GITHUB_REPOSITORY か GITHUB_TOKEN がありません")
     base = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
-    found: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    mine = dict(added_decisions(base, token, repo, own_pr))
+    if not mine:
+        return []
+    problems = []
     for pr in paged(base, token, f"/repos/{repo}/pulls"):
         number = pr["number"]
         if number == own_pr:
             continue
-        for f in paged(base, token, f"/repos/{repo}/pulls/{number}/files"):
-            m = ADDED_DECISION.match(f["filename"])
-            if f["status"] == "added" and m:
-                found[m.group(1)].append((number, f["filename"].rsplit("/", 1)[1]))
-    return found
+        for num, fname in added_decisions(base, token, repo, number):
+            if num in mine:
+                problems.append(f"判断の番号 {num} を開いている PR #{number} も足しています: {fname}（この PR: {mine[num]}）")
+    return problems
 
 
 def main() -> int:
@@ -95,14 +107,9 @@ def main() -> int:
 
     if args.pr is not None:
         try:
-            others = open_pr_additions(args.pr)
+            problems.extend(open_pr_collisions(args.pr))
         except (OSError, ValueError, KeyError) as e:
             print(f"開いている PR を読めないので、main だけで判定します: {e}")
-        else:
-            for number, added in sorted(others.items()):
-                for pr, fname in added:
-                    if number in by_number and fname not in by_number[number]:
-                        problems.append(f"判断の番号 {number} を開いている PR #{pr} も足しています: {fname}（この PR: {', '.join(by_number[number])}）")
 
     for p in problems:
         print(p, file=sys.stderr)
