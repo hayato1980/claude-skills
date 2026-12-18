@@ -316,6 +316,46 @@ class TestTddSeamPolicyReviewDispatchReminder:
         assert "払い出された tdd のシーム" in ctx and "PR 作成後の自動レビュー払い出し" in ctx
 
 
+class TestTddSeamPolicyRepoSpecificFlows:
+    """#235: 対象リポの docs/agents/ccw-dispatch.md「PR を開くフローに足す行」のスキルも PR を開くフローとして扱う。"""
+
+    PUSH_LINE = "docs/agents/review-dialogue.md"
+
+    @staticmethod
+    def _repo_with_flows(path: Path, lines: str | None) -> Path:
+        repo = make_repo(path, "claude/issue-235")
+        if lines is not None:
+            doc = repo / "docs" / "agents" / "ccw-dispatch.md"
+            doc.parent.mkdir(parents=True)
+            doc.write_text("# x\n\n## PR を開くフローに足す行\n\n" + lines + "\n\n## source_url\n\n- `x`\n")
+        return repo
+
+    def test_listed_repo_flow_gets_the_reminder_without_the_seam_steps(self, tmp_path: Path) -> None:
+        repo = self._repo_with_flows(tmp_path / "r", "- `dl-ab-cycle`\n- `other-flow`")
+        proc = run_seam("dl-ab-cycle", cwd=repo)
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "PR 作成後の自動レビュー払い出し" in ctx
+        assert "払い出された tdd のシーム" not in ctx
+        assert "push 前に流すコマンド" in ctx and self.PUSH_LINE in ctx
+
+    @pytest.mark.parametrize("skill", ["unlisted-flow", "dev-workflow:review-dialogue", "mattpocock-skills:code-review"])
+    def test_unlisted_flows_and_reviewer_flows_get_nothing(self, tmp_path: Path, skill: str) -> None:
+        repo = self._repo_with_flows(tmp_path / "r", "- `dl-ab-cycle`")
+        proc = run_seam(skill, cwd=repo)
+        assert proc.returncode == 0 and proc.stdout == ""
+
+    def test_without_the_heading_only_the_builtin_flows_count(self, tmp_path: Path) -> None:
+        repo = self._repo_with_flows(tmp_path / "r", None)
+        assert run_seam("dl-ab-cycle", cwd=repo).stdout == ""
+        assert "払い出し" in run_seam("mattpocock-skills:prototype", cwd=repo).stdout
+
+    @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs"])
+    def test_builtin_flows_also_get_the_push_command_line(self, tmp_path: Path, skill: str) -> None:
+        proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-235"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "最初の push の前に" in ctx and "push 前に流すコマンド" in ctx and self.PUSH_LINE in ctx
+
+
 RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
 
 
