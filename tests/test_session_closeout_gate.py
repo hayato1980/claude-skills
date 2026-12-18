@@ -391,7 +391,7 @@ def test_github_fetcher_reads_created_at_from_the_issue_response(monkeypatch: py
 
     def fake_urlopen(req: Any, timeout: int = 0) -> Any:
         url = req.full_url
-        body: Any = ({"state": "open", "created_at": "2026-12-04T09:00:00Z"} if "/issues/72" in url else [])
+        body: Any = ({"state": "open", "created_at": "2026-12-04T09:00:00Z"} if url.endswith("/issues/72") else [])
         return io.StringIO(json.dumps(body))
 
     monkeypatch.setattr(cli.urllib.request, "urlopen", fake_urlopen)

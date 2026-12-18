@@ -22,3 +22,4 @@
 | [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む |
 | [0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) | 中継は生成物。マージゲートにも `--plugin-root` |
 | [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む |
+| [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | 払い出しの重複確認（`gate`）は、issue に残した払い出しの記録を読み、`list_sessions` の一覧を読まない |

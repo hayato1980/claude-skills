@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py / trim_hook.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py / trim_hook.py）:
 `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
 既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
@@ -25,7 +25,8 @@ from typing import Any
 from .environment import default_repo as _default_repo, default_self_id as _default_self_id
 from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
                       fill_session_context, group, is_truncated, issue_branch, load_pages, next_after_id, validate_buckets)
-from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
+from .dispatch_record import Post, parse as parse_records
+from .judge import DispatchRecord, IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
 from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
 
@@ -54,9 +55,33 @@ def github_fetcher(repo: str, token: str) -> Fetch:
             PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
             for p in _gh_get(f"/repos/{repo}/pulls?{query}", token)
         ]
-        return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"))
+        return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"), records=_records(repo, issue, token))
 
     return fetch
+
+
+def _records(repo: str, issue: int, token: str) -> list[DispatchRecord]:
+    """issue のコメントにある払い出しの記録（古い順）。コメントは 100 件ずつ、尽きるまで読む。"""
+    found: list[DispatchRecord] = []
+    page = 1
+    while True:
+        comments = _gh_get(f"/repos/{repo}/issues/{issue}/comments?per_page=100&page={page}", token)
+        for c in comments:
+            found += parse_records(c.get("body") or "")
+        if len(comments) < 100:
+            return found
+        page += 1
+
+
+def github_poster(repo: str, token: str) -> Post:
+    def post(issue: int, body: str) -> None:
+        req = urllib.request.Request(
+            f"{_GH_API}/repos/{repo}/issues/{issue}/comments", data=json.dumps({"body": body}).encode(), method="POST",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=30):
+            pass
+
+    return post
 
 
 def github_pr_fetcher(repo: str, token: str) -> FetchPr:
@@ -135,7 +160,7 @@ def _github_pr_from_env(repo: str) -> FetchPr:
     return github_pr_fetcher(repo, _github_token())
 
 
-def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: FetchPr | None = None) -> int:
+def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: FetchPr | None = None, post: Post | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
     if args_in[:1] == ["counterpart"]:
         from .counterpart import run as run_counterpart
@@ -165,6 +190,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .events import run as run_events
 
         return run_events(args_in[1:])
+    if args_in[:1] == ["dispatch-record"]:
+        from .dispatch_record import run as run_dispatch_record
+
+        return run_dispatch_record(args_in[1:], (lambda _repo: post) if post else (lambda repo: github_poster(repo, _github_token())))
     if args_in[:1] == ["gate"]:
         from .gate import run as run_gate
 

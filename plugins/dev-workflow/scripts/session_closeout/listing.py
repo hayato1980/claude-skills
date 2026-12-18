@@ -46,3 +46,20 @@ def read_details(results: Results, sessions: list[Session]) -> dict[str, SourceR
     if missing:
         raise Ask(missing)
     return details
+
+
+def read_statuses(results: Results, ids: list[str]) -> dict[str, str]:
+    """記録された id ごとに `get_session` の `session_status` を引く。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
+    statuses: dict[str, str] = {}
+    missing: list[Need] = []
+    for sid in ids:
+        need = Need("get_session", {"session_id": sid})
+        body = results.get(need)
+        if body is None:
+            missing.append(need)
+            continue
+        assert isinstance(body, results_mod.SessionDetail)
+        statuses[sid] = body.body.get("session_status", "")
+    if missing:
+        raise Ask(missing)
+    return statuses
