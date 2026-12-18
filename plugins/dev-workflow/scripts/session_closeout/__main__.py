@@ -1,11 +1,11 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / self_archive.py / trim_hook.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / dispatch_record.py / self_archive.py / trim_hook.py）:
 `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
 既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
 （→ loop.py。ページの続きも `session_context` の補完も同じ）。結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、
 記録を読めないとき（サブエージェントの中など）の予備で、呼び足しは `call` 行と `append-file` になる。
 終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
-GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
+GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。書くのは `dispatch-record` の issue コメント 1 件だけ（判断 0019）。
 対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
 """
 
@@ -31,18 +31,26 @@ from .listing import read_details, read_pages
 from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
 
 _GH_API = "https://api.github.com"
+COMMENTS_PER_PAGE = 100
 
 Fetch = Callable[[int], IssueState]
 FetchPr = Callable[[int], PullRequest]
 
 
-def _gh_get(path: str, token: str) -> Any:
+def _gh_request(path: str, token: str, data: dict[str, Any] | None = None) -> Any:
+    """GitHub REST の呼び出し 1 本（`data` があれば POST）。読みも書きもここを通す。"""
     req = urllib.request.Request(
         _GH_API + path,
+        data=json.dumps(data).encode() if data is not None else None,
+        method="POST" if data is not None else "GET",
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)
+
+
+def _gh_get(path: str, token: str) -> Any:
+    return _gh_request(path, token)
 
 
 def github_fetcher(repo: str, token: str) -> Fetch:
@@ -55,7 +63,7 @@ def github_fetcher(repo: str, token: str) -> Fetch:
             PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
             for p in _gh_get(f"/repos/{repo}/pulls?{query}", token)
         ]
-        return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"), records=_records(repo, issue, token))
+        return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"), records=tuple(_records(repo, issue, token)))
 
     return fetch
 
@@ -65,21 +73,17 @@ def _records(repo: str, issue: int, token: str) -> list[DispatchRecord]:
     found: list[DispatchRecord] = []
     page = 1
     while True:
-        comments = _gh_get(f"/repos/{repo}/issues/{issue}/comments?per_page=100&page={page}", token)
+        comments = _gh_get(f"/repos/{repo}/issues/{issue}/comments?per_page={COMMENTS_PER_PAGE}&page={page}", token)
         for c in comments:
             found += parse_records(c.get("body") or "")
-        if len(comments) < 100:
+        if len(comments) < COMMENTS_PER_PAGE:
             return found
         page += 1
 
 
 def github_poster(repo: str, token: str) -> Post:
     def post(issue: int, body: str) -> None:
-        req = urllib.request.Request(
-            f"{_GH_API}/repos/{repo}/issues/{issue}/comments", data=json.dumps({"body": body}).encode(), method="POST",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=30):
-            pass
+        _gh_request(f"/repos/{repo}/issues/{issue}/comments", token, {"body": body})
 
     return post
 

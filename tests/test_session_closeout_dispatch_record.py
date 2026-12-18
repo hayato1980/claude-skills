@@ -45,7 +45,7 @@ def _detail(tmp_path: Path, sid: str, *, archived: bool = False) -> Path:
 
 
 def _recorded(*records: DispatchRecord) -> Any:
-    return lambda issue: IssueState(state="open", prs=[], records=list(records))
+    return lambda issue: IssueState(state="open", prs=[], records=records)
 
 
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, fetch: Any, *details: Path) -> tuple[int, list[str]]:
@@ -111,7 +111,7 @@ def test_which_recorded_flow_blocks_which_dispatch(tmp_path: Path, capsys: pytes
 def test_allow_duplicate_still_lets_a_recorded_duplicate_through(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fetch = _recorded(DispatchRecord("session_A", "tdd", "t"))
     rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--allow-duplicate",
-               "--session", str(_detail(tmp_path, "session_A"))], fetch=fetch)
+               "--session", str(_detail(tmp_path, "session_unrelated"))], fetch=fetch)  # 記録の id を確かめる呼び足しも頼まない
     assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
 
@@ -139,7 +139,7 @@ def test_dispatch_record_posts_one_comment_that_the_github_fetcher_reads_back(
 
     monkeypatch.setattr(cli.urllib.request, "urlopen", fake_urlopen)
     state = cli.github_fetcher(REPO, "token")(72)
-    assert state.records == [DispatchRecord("session_A", "tdd", "2026-12-18T03:00:00Z")]
+    assert state.records == (DispatchRecord("session_A", "tdd", "2026-12-18T03:00:00Z"),)
 
 
 def test_dispatch_record_without_a_session_id_is_an_input_failure(capsys: pytest.CaptureFixture[str]) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .bundles import BUCKET_BLOCKED, BUCKET_FAILED, BUCKET_WORKING, Session, bucket_short
 
@@ -39,7 +39,7 @@ class IssueState:
     state: str  # "open" | "closed"
     prs: list[PullRequest]
     created_at: str | None = None  # issue（PR 番号でも同じ REST）の作成時刻。`gate` の `--since` の既定
-    records: list[DispatchRecord] = field(default_factory=list)  # issue のコメントの払い出しの記録。`gate` が一覧の代わりに読む
+    records: tuple[DispatchRecord, ...] = ()  # issue のコメントの払い出しの記録。`gate` が一覧の代わりに読む
 
 
 @dataclass(frozen=True)

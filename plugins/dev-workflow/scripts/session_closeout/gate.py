@@ -65,6 +65,9 @@ class Options:
 
 
 def solve(results: Results, o: Options) -> Verdict | Stop:
+    if o.allow_duplicate:
+        # 重複は通すと決まっているので、セッションを確かめる呼び足しも頼まない。
+        return _verdict(_stops(o, []))
     if o.records:
         # 払い出しの記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
         return _verdict(_stops(o, _recorded_duplicates(results, o)))
@@ -82,10 +85,10 @@ def _verdict(stops: list[str]) -> Verdict | Stop:
     return Stop(tuple(stops)) if stops else Verdict("pass")
 
 
-def _blocks(o: Options, flow_tags: bool, other_pusher: bool) -> bool:
+def _blocks(o: Options, same_flow: bool, other_pusher: bool) -> bool:
     """同じフロー語なら重複。修正側（push する側）は、フロー語が違っても同じ `claude/issue-<番号>` に push するので、他の修正側も重複。
     レビュー側は push しないので、レビューの払い出しは同じフローの重複だけを見る。"""
-    return flow_tags if o.flow == REVIEW_FLOW else flow_tags or other_pusher
+    return same_flow if o.flow == REVIEW_FLOW else same_flow or other_pusher
 
 
 def _duplicate_line(o: Options, sid: str, state: str) -> str:
@@ -96,14 +99,14 @@ def _duplicate_line(o: Options, sid: str, state: str) -> str:
 
 def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
     return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions
-            if not o.allow_duplicate and _blocks(o, o.flow in s.tags, not s.reviews(issue_branch(o.issue)))]
+            if _blocks(o, o.flow in s.tags, not s.reviews(issue_branch(o.issue)))]
 
 
 def _recorded_duplicates(results: Results, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
     statuses = read_statuses(results, [r.session_id for r in recorded])
     return [_duplicate_line(o, r.session_id, "記録あり")  for r in recorded
-            if not o.allow_duplicate and statuses[r.session_id] != ARCHIVED and _blocks(o, r.flow == o.flow, r.flow != REVIEW_FLOW)]
+            if statuses[r.session_id] != ARCHIVED and _blocks(o, r.flow == o.flow, r.flow != REVIEW_FLOW)]
 
 
 def _stops(o: Options, duplicates: list[str]) -> list[str]:
@@ -157,5 +160,5 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
         return EXIT_HANDOFF
     # spec の判定は払い出すフローだけ（レビューは、実装の PR が出たあとに払い出すのでマージ済み PR があっても spec ではない）。
     spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, tuple(state.records))
+    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
     return drive(lambda r: solve(r, o), results)
