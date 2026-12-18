@@ -351,7 +351,8 @@ class TestTddSeamPolicyRepoSpecificFlows:
 
     @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs"])
     def test_builtin_flows_also_get_the_push_command_line(self, tmp_path: Path, skill: str) -> None:
-        ctx = json.loads(run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-235")).stdout)["hookSpecificOutput"]["additionalContext"]
+        proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-235"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "最初の push の前に" in ctx and "push 前に流すコマンド" in ctx and self.PUSH_LINE in ctx
 
 

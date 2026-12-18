@@ -25,7 +25,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
 | 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。利用側のリポには無いので、base directory の `../..` から組み立てる。見出しが無ければ `effort` を渡さない） |
-| 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。払い出された子（`claude/issue-<N>`）がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー払い出しと push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ固定の 6 語だけ） |
+| 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。払い出された子（`claude/issue-<N>`）がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー払い出しと push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧（`FLOWS_THAT_OPEN_A_PR`）だけ） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
