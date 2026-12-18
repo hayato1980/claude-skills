@@ -24,10 +24,11 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | `docs/agents/ccw-dispatch.md` | `## 払い出しを止めるラベル` | 払い出さない・止めて聞くラベル（[門](#払い出す前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
+| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。利用側のリポには無いので、base directory の `../..` から組み立てる。見出しが無ければ `effort` を渡さない） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**ただし `## effort 表に足す行` は任意で、止めない。** ファイルにその見出しが無ければ `effort` を渡さずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
 
 ## 発動トリガー
 
@@ -92,20 +93,20 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ## 承認
 
-`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](#モデル割り当て)で引く。
+`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](#モデル割り当て)で、`effort` は `## effort 表に足す行` から引く（行が無ければ `—`）。
 
 フロー語が明示されたときは理由列を付けない。親が案を出したときだけ理由列を足す:
 
 ```
-| issue | タイトル | フロー | model | 理由 |
-|---|---|---|---|---|
-| #683 | feat(skill): issue を CCW セッションへ払い出すスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-5 | 仕様が本文で確定済み |
-| #684 | feat(x): 方針が未確定の機能 | 払い出さない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | 範囲が未確定 |
+| issue | タイトル | フロー | model | effort | 理由 |
+|---|---|---|---|---|---|
+| #683 | feat(skill): issue を CCW セッションへ払い出すスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-5 | high | 仕様が本文で確定済み |
+| #684 | feat(x): 方針が未確定の機能 | 払い出さない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | — | 範囲が未確定 |
 ```
 
 - 「払い出さない」行は、OK でも `create_session` を呼ばない。
 - オーナーが `grilling` 等を明示したら通し、表の下に「子のセッションに入って問いに答える必要がある」と添える。
-- 行を書き換えて返されたら、その語に gate とモデルの引き直しを行い、**書き換えがあったときだけ**表を出し直す。
+- 行を書き換えて返されたら、その語に gate・モデル・effort の引き直しを行い、**書き換えがあったときだけ**表を出し直す。
 - シームは合意しない。列も足さない（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。
 
 ## `create_session` の引数
@@ -118,10 +119,17 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 | `tags` | `["<フロー語>", "issue-<番号>", "<領域または種別>"]`。第 3 要素は `## タグの決め方` で取る。取れなければ 2 要素 |
 | `prompt` | ``issue #<番号> に取り組む。Skill ツールで `<プラグイン名>:<フロー語>` を引数 `#<番号>` で発動する。``——この 1 文だけ。`/` や `<system-reminder>` で始めない（`create_session` が拒む）。リポ固有スキルは接頭辞なし |
 | `model` | [モデル割り当て](#モデル割り当て)の値。必ず渡す（省くと親の model を継承する） |
+| `effort` | `## effort 表に足す行` にそのフロー語の行があるときだけ、その値。行が無い・見出しが無いフローは渡さない（既定のまま）。リポ設定が指定したときだけ渡す |
 | `source_url` | `## source_url` の値。必ず渡す |
 | `outcome_branch` | `"claude/issue-<番号>"`。必ず渡す |
 | `source_revision` | **`review-dialogue` のときだけ** `"claude/issue-<番号>"`。ほかは渡さない |
 | `environment_id` | 渡さない（親を継承） |
+
+`effort` の行は `<フロー語> <値> [small-diff]`（例: ``- `tdd high` ``、``- `review-dialogue high small-diff` ``）。`agent_doc.sh` はバッククォートの中だけを出すので、条件は必ず中に書く。
+
+- 値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。違う値・形が違う行は渡さず、承認表の下に 1 行添える。
+- `small-diff` は、PR の差分が小さいときだけ渡す印。`gh api repos/{owner}/{repo}/pulls/<PR 番号>` の `additions + deletions` が 200 以下、または変更ファイルがすべて `docs/` か `*.md` のとき満たす。PR がまだ無い・測れないときは渡さない。
+- `create_session` が `effort` を理由に拒否したとき（事前承認済みの場では拒否される）は、`effort` を外して 1 回だけ呼び直す。
 
 ### モデル割り当て
 
@@ -143,6 +151,7 @@ create_session(
   tags:           ["tdd", "issue-683", "skill"],
   prompt:         "issue #683 に取り組む。Skill ツールで `mattpocock-skills:tdd` を引数 `#683` で発動する。",
   model:          "claude-sonnet-5-5",
+  effort:         "high",  # effort 表に tdd の行があるリポのとき。無ければ渡さない
   source_url:     "<ccw-dispatch.md の source_url>",
   outcome_branch: "claude/issue-683",
 )
