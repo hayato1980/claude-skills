@@ -94,11 +94,12 @@ def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path:
     assert out[2:] == ["next-checkin 2026-12-12T10:05:00Z"]
 
 
+@pytest.mark.parametrize("role", ["fixer", "reviewer"])
 def test_close_checkin_message_tells_the_wait_command_with_my_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                   capsys: pytest.CaptureFixture[str]) -> None:
-    _transcript(tmp_path, monkeypatch, _fixer_found())
-    _, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert "`roundtrip wait --pr 95 --role reviewer`" in _do(out[1])[1]["message"]
+                                                                   capsys: pytest.CaptureFixture[str], role: str) -> None:
+    _transcript(tmp_path, monkeypatch, _fixer_found() if role == "reviewer" else _no_counterpart([], {}))
+    _, out, _ = _roundtrip(capsys, "close", "--role", role, "--issue", "49")
+    assert f"`roundtrip wait --pr 95 --role {role}`" in _do(out[-2])[1]["message"]
 
 
 def test_close_deletes_my_old_checkin_first_even_when_it_was_at_a_later_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -180,18 +181,20 @@ def _waiting(step: int, state: str | None, *, pokes: int = 1) -> list[dict[str, 
     return events
 
 
+@pytest.mark.parametrize("role", ["fixer", "reviewer"])
 def test_close_without_poke_checkin_message_tells_the_wait_command_with_my_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                                capsys: pytest.CaptureFixture[str]) -> None:
+                                                                                capsys: pytest.CaptureFixture[str], role: str) -> None:
     _transcript(tmp_path, monkeypatch, [START])
-    _, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--no-poke")
-    assert "`roundtrip wait --pr 95 --role fixer`" in _do(out[0])[1]["message"]
+    _, out, _ = _roundtrip(capsys, "close", "--role", role, "--no-poke")
+    assert f"`roundtrip wait --pr 95 --role {role}`" in _do(out[0])[1]["message"]
 
 
+@pytest.mark.parametrize("role", ["fixer", "reviewer"])
 def test_wait_checkin_message_tells_the_wait_command_with_my_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                  capsys: pytest.CaptureFixture[str]) -> None:
+                                                                  capsys: pytest.CaptureFixture[str], role: str) -> None:
     _transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
-    _, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
-    assert "`roundtrip wait --pr 95 --role fixer`" in _do(out[0])[1]["message"]
+    _, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49")
+    assert f"`roundtrip wait --pr 95 --role {role}`" in _do(out[0])[1]["message"]
 
 
 def test_wait_asks_for_the_last_poke_before_deciding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

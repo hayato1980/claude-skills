@@ -154,7 +154,7 @@ def wait(results: Results, record: list[str], pr: int, role: str, now: datetime,
     step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(step, pr, role, now, [], _exhausted(open_threads, None, False, pr, role))
+        return _advance(pr, role, step, now, [], _exhausted(open_threads, None, False, pr, role))
     last = pokes[-1]
     trigger_id = _trigger_id(last)
     if not trigger_id:
@@ -172,7 +172,7 @@ def wait(results: Results, record: list[str], pr: int, role: str, now: datetime,
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
     partner = str(last.input.get("persistent_session_id", "")) or None
     confirmed = bool(partner) and _sent_confirmation(record, pr, partner or "")
-    return _advance(step, pr, role, now, retry, _exhausted(open_threads, partner, confirmed, pr, role))
+    return _advance(pr, role, step, now, retry, _exhausted(open_threads, partner, confirmed, pr, role))
 
 
 def _ask_args(pr: int, partner: str, open_threads: int) -> dict[str, Any]:
@@ -190,7 +190,7 @@ def _exhausted(open_threads: int, partner: str | None, confirmed: bool, pr: int,
     return decide
 
 
-def _advance(step: int, pr: int, role: str, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
+def _advance(pr: int, role: str, step: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
     if step >= len(LADDER):
         return exhausted(step, now)
     return Plan((*before, *_checkin(pr, role, step + 1, now)))
