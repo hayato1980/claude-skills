@@ -29,6 +29,7 @@ exit 0
 def run(
     tmp_path: Path, *, with_claude: bool = True, fail_on: str = "", config: str | None = None,
     foreground: bool = True, path: str | None = None, stub: str = STUB_CLAUDE, extra_env: dict[str, str] | None = None,
+    hook_input: str = "{}", script: Path = HOOK,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
@@ -51,7 +52,7 @@ def run(
         "DEV_WORKFLOW_PLUGIN_UPDATE_LOG": str(tmp_path / "update.log"),
         **(extra_env or {}),
     }
-    proc = subprocess.run(["bash", str(HOOK), *(["--run"] if foreground else [])], input="{}", env=env, capture_output=True, text=True, check=False)
+    proc = subprocess.run(["bash", str(script), *(["--run"] if foreground else [])], input=hook_input, env=env, capture_output=True, text=True, check=False)
     calls = log.read_text().splitlines() if log.exists() else []
     return proc, calls
 
@@ -139,7 +140,7 @@ def test_second_run_is_skipped_while_lock_is_held(tmp_path: Path) -> None:
         while not lock.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         time.sleep(0.2)
-        proc, calls = run(tmp_path)
+        proc, calls = run(tmp_path, extra_env={"DEV_WORKFLOW_PLUGIN_UPDATE_WAIT": "1"})
     finally:
         holder.kill()
         holder.wait()
@@ -172,9 +173,9 @@ def test_without_setsid_nothing_is_started_and_exit_is_zero(tmp_path: Path) -> N
 
 def test_hooks_json_registers_session_start() -> None:
     hooks = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
-    assert [e["matcher"] for e in hooks["SessionStart"]] == ["startup"]
+    assert [e["matcher"] for e in hooks["SessionStart"]] == ["startup", "compact"]
     commands = [h["command"] for entry in hooks["SessionStart"] for h in entry["hooks"]]
-    assert commands == ["${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"]
+    assert commands == ["${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"] * 2
     assert os.access(HOOK, os.X_OK)
 
 
@@ -185,8 +186,8 @@ def test_hooks_json_registers_session_start() -> None:
 # hook は更新を待ってから、読み込んだ版と installed_plugins.json の installPath を比べ、違えば
 # SessionStart の additionalContext で新しい版の置き場所を渡す。
 
-OLD_ROOT_NAME = "77ab8867137d"
-NEW_ROOT_NAME = "50debb7c82c6"
+OLD_ROOT_NAME = "old-version"
+NEW_ROOT_NAME = "new-version"
 
 # `plugin update dev-workflow@hayato` で installPath を新しい版へ書き換える stub（実物の update と同じ効果）。
 UPDATING_STUB = """\
@@ -204,6 +205,7 @@ exit 0
 
 def run_session_start(
     tmp_path: Path, *, update_to: str | None, wait: str = "10", sleep: str = "",
+    hook_input: str = "{}", script: Path = HOOK, extra_env: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
     cfg = tmp_path / "cfg"
     cache = cfg / "plugins" / "cache" / "hayato" / "dev-workflow"
@@ -221,7 +223,9 @@ def run_session_start(
             "STUB_NEW_ROOT": str(new_root) if update_to else "",
             "STUB_SLEEP": sleep,
             "DEV_WORKFLOW_PLUGIN_UPDATE_WAIT": wait,
+            **(extra_env or {}),
         },
+        hook_input=hook_input, script=script,
     )
     return proc, old_root, new_root
 
@@ -255,3 +259,100 @@ def test_update_that_outlasts_the_wait_adds_no_context_and_does_not_block(tmp_pa
     assert proc.returncode == 0
     assert time.monotonic() - started < 2.5
     assert additional_context(proc) is None
+
+
+def test_while_another_update_holds_the_lock_it_waits_for_it_and_then_notifies(tmp_path: Path) -> None:
+    # 並行セッションの更新がロックを握っている。相手が installPath を新しい版にしてロックを放したら、
+    # 自分では更新せずに比べて知らせる（ロックが取れないまま「終わった」と取り違えない）。
+    cfg = tmp_path / "cfg"
+    new_root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / NEW_ROOT_NAME
+    lock = tmp_path / "update.lock"
+    other = (
+        f'sleep 1; mkdir -p "{new_root}/skills"; '
+        f"printf '%s' '{json.dumps({'version': 2, 'plugins': {'dev-workflow@hayato': [{'scope': 'user', 'installPath': str(new_root)}]}})}' "
+        f'> "{cfg}/plugins/installed_plugins.json"'
+    )
+    (cfg / "plugins").mkdir(parents=True)
+    holder = subprocess.Popen(["flock", str(lock), "bash", "-c", other])
+    try:
+        deadline = time.monotonic() + 5
+        while not lock.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        proc, _, _ = run_session_start(tmp_path, update_to=None, wait="10")
+    finally:
+        holder.wait(timeout=10)
+    calls = (tmp_path / "calls.log").read_text().splitlines() if (tmp_path / "calls.log").exists() else []
+    assert proc.returncode == 0
+    assert calls == []
+    context = additional_context(proc)
+    assert context is not None
+    assert f"{new_root}/skills/" in context
+
+
+def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
+    lock = tmp_path / "update.lock"
+    holder = subprocess.Popen(["flock", str(lock), "sleep", "5"])
+    try:
+        deadline = time.monotonic() + 5
+        while not lock.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.2)
+        proc, _, _ = run_session_start(tmp_path, update_to=NEW_ROOT_NAME, wait="1")
+    finally:
+        holder.kill()
+        holder.wait()
+    assert proc.returncode == 0
+    assert additional_context(proc) is None
+
+
+def test_compact_renotifies_without_updating(tmp_path: Path) -> None:
+    # 起動時の通知は compact で文脈から消えうるので、compact では比べて知らせ直す。更新はしない。
+    cfg = tmp_path / "cfg"
+    new_root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / NEW_ROOT_NAME
+    (new_root / "skills").mkdir(parents=True)
+    (cfg / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(new_root)}]}}),
+    )
+    old_root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / OLD_ROOT_NAME
+    proc, calls = run(
+        tmp_path, foreground=False, hook_input='{"source": "compact"}',
+        extra_env={"CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PLUGIN_ROOT": str(old_root)},
+    )
+    assert proc.returncode == 0
+    assert calls == []
+    context = additional_context(proc)
+    assert context is not None
+    assert f"{new_root}/skills/" in context
+
+
+def test_notice_names_the_same_root_the_relay_resolved(tmp_path: Path) -> None:
+    # installPath の引き方は、中継（生成物）と本体の notify_if_stale に 1 つずつある。
+    # このプロジェクト向けの記録と user スコープの記録が食い違う installed_plugins.json を、中継を通して解かせる。
+    # 中継が選んだ版の本体が走り、その本体の通知が自分の置き場所（中継が選んだ版）を名指すことを確かめる。
+    cfg = tmp_path / "cfg"
+    cache = cfg / "plugins" / "cache" / "hayato" / "dev-workflow"
+    project = tmp_path / "project"
+    roots = {name: cache / name for name in ("project-version", "user-version", OLD_ROOT_NAME)}
+    for root in roots.values():
+        (root / "hooks" / "impl").mkdir(parents=True)
+        (root / "skills").mkdir()
+        body = root / "hooks" / "impl" / "update-plugins.sh"
+        # どの版の本体が走ったかを記録してから、本物の本体へ渡す。
+        body.write_text(f'#!/bin/bash\necho "body:{root.name}" >> "${{STUB_LOG}}"\nexec bash "{HOOK}" "$@"\n')
+        body.chmod(0o755)
+    relay = HOOKS / "update-plugins.sh"
+    (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [
+        {"scope": "user", "installPath": str(roots["user-version"])},
+        {"scope": "project", "projectPath": str(project), "installPath": str(roots["project-version"])},
+    ]}}))
+    proc, calls = run(
+        tmp_path, foreground=False, hook_input='{"source": "compact"}', script=relay,
+        extra_env={"CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PLUGIN_ROOT": str(roots[OLD_ROOT_NAME])},
+    )
+    assert proc.returncode == 0
+    assert calls == ["body:project-version"]
+    context = additional_context(proc)
+    assert context is not None
+    assert f"{roots['project-version']}/skills/" in context
+    assert str(roots["user-version"]) not in context
