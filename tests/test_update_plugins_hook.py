@@ -176,3 +176,82 @@ def test_hooks_json_registers_session_start() -> None:
     commands = [h["command"] for entry in hooks["SessionStart"] for h in entry["hooks"]]
     assert commands == ["${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"]
     assert os.access(HOOK, os.X_OK)
+
+
+# --- #234: 起動時の版が更新で古くなったら、新しい版を読むよう文脈で知らせる -------------------------
+#
+# クラウドの Setup script の結果はキャッシュされるので、セッションは古い版で起動しうる。プラグインの
+# 読み込みはこの hook より前に終わるため、更新しても今のプロセスは古い版（CLAUDE_PLUGIN_ROOT）を読み続ける。
+# hook は更新を待ってから、読み込んだ版と installed_plugins.json の installPath を比べ、違えば
+# SessionStart の additionalContext で新しい版の置き場所を渡す。
+
+OLD_ROOT_NAME = "77ab8867137d"
+NEW_ROOT_NAME = "50debb7c82c6"
+
+# `plugin update dev-workflow@hayato` で installPath を新しい版へ書き換える stub（実物の update と同じ効果）。
+UPDATING_STUB = """\
+#!/usr/bin/env bash
+echo "$*" >> "${STUB_LOG}"
+[ -n "${STUB_SLEEP:-}" ] && sleep "${STUB_SLEEP}"
+if [ "$*" = "plugin update dev-workflow@hayato" ] && [ -n "${STUB_NEW_ROOT:-}" ]; then
+  mkdir -p "${STUB_NEW_ROOT}/skills"
+  printf '{"version":2,"plugins":{"dev-workflow@hayato":[{"scope":"user","installPath":"%s"}]}}' "${STUB_NEW_ROOT}" \\
+    > "${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"
+fi
+exit 0
+"""
+
+
+def run_session_start(
+    tmp_path: Path, *, update_to: str | None, wait: str = "10", sleep: str = "",
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    cfg = tmp_path / "cfg"
+    cache = cfg / "plugins" / "cache" / "hayato" / "dev-workflow"
+    old_root = cache / OLD_ROOT_NAME
+    (old_root / "skills").mkdir(parents=True)
+    (cfg / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(old_root)}]}}),
+    )
+    new_root = cache / (update_to or OLD_ROOT_NAME)
+    proc, _ = run(
+        tmp_path, foreground=False, stub=UPDATING_STUB,
+        extra_env={
+            "CLAUDE_CONFIG_DIR": str(cfg),
+            "CLAUDE_PLUGIN_ROOT": str(old_root),
+            "STUB_NEW_ROOT": str(new_root) if update_to else "",
+            "STUB_SLEEP": sleep,
+            "DEV_WORKFLOW_PLUGIN_UPDATE_WAIT": wait,
+        },
+    )
+    return proc, old_root, new_root
+
+
+def additional_context(proc: subprocess.CompletedProcess[str]) -> str | None:
+    if not proc.stdout.strip():
+        return None
+    out = json.loads(proc.stdout)
+    assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+    return out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_stale_loaded_version_is_told_where_the_updated_version_is(tmp_path: Path) -> None:
+    proc, old_root, new_root = run_session_start(tmp_path, update_to=NEW_ROOT_NAME)
+    assert proc.returncode == 0
+    context = additional_context(proc)
+    assert context is not None
+    assert str(old_root) in context
+    assert f"{new_root}/skills/" in context
+
+
+def test_up_to_date_loaded_version_adds_no_context(tmp_path: Path) -> None:
+    proc, _, _ = run_session_start(tmp_path, update_to=None)
+    assert proc.returncode == 0
+    assert additional_context(proc) is None
+
+
+def test_update_that_outlasts_the_wait_adds_no_context_and_does_not_block(tmp_path: Path) -> None:
+    started = time.monotonic()
+    proc, _, _ = run_session_start(tmp_path, update_to=NEW_ROOT_NAME, wait="1", sleep="3")
+    assert proc.returncode == 0
+    assert time.monotonic() - started < 2.5
+    assert additional_context(proc) is None
