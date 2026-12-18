@@ -107,6 +107,9 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 ```
 
 - 「払い出さない」行は、OK でも `create_session` を呼ばない。
+- **並行 PR との重なり**を表の下に 1 行添える。開いている `claude/issue-*` の PR（`gh api "repos/{owner}/{repo}/pulls?state=open&per_page=100&page=N"` の `head.ref` で絞る）の変更ファイル（`pulls/<PR 番号>/files?per_page=100&page=N`）のうち、払い出す issue の本文（追記を含む）に出てくるファイルパスと同じものを持つ PR を `#<PR 番号>（<ファイル>）` で挙げる。どちらの呼び出しも `--paginate` に頼らず、100 件に満たないページが返るまで `page=N` を回す（既定の 30 件では重なりを見落とす）。無ければ「並行 PR との重なり: なし」。本文にファイルパスが無い issue では何も挙がらない（それでよい）。重なりがあるときは、オーナーが次のどちらかを選ぶ。**止めない**（知らせるだけで、払い出しの門ではない）:
+  - 先の PR のマージを待ってから払い出す（その issue の行を「払い出さない」に書き換える）。
+  - 「main を取り込む前提」を[本文に追記](#範囲方針は本文に追記する)して払い出す（子は ready 化の前に先の PR を取り込む）。
 - オーナーが `grilling` 等を明示したら通し、表の下に「子のセッションに入って問いに答える必要がある」と添える。
 - 行を書き換えて返されたら、その語に gate・モデル・effort の引き直しを行い、**書き換えがあったときだけ**表を出し直す。
 - シームは合意しない。列も足さない（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。

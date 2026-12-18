@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read # 判断の番号検査が開いている PR の変更ファイルを読む
 
 jobs:
   test:
@@ -50,7 +51,9 @@ jobs:
       - name: review-dialogue SKILL.md pulls runbook sections instead of reading it through
         run: python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
       - name: Decision numbers are unique and indexed
-        run: python scripts/ci/check_decision_numbers.py --root .
+        run: python scripts/ci/check_decision_numbers.py --root . ${{ github.event.pull_request.number && format('--pr {0}', github.event.pull_request.number) || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: No environment-specific absolute paths in docs
         run: python scripts/ci/check_absolute_paths.py --root .
       - name: CI does not run on draft PRs (same check the consumers run)
