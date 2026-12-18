@@ -30,27 +30,9 @@ def read_pages(results: Results, since: datetime | None, limit: int = LIST_SESSI
         args["after_id"] = pages[-1].last_id
 
 
-def read_details(results: Results, sessions: list[Session]) -> dict[str, SourceRef]:
-    """候補ごとに `get_session` の結果から（repo, revision）を引く。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
-    details: dict[str, SourceRef] = {}
-    missing: list[Need] = []
-    for s in sessions:
-        need = Need("get_session", {"session_id": s.id})
-        body = results.get(need)
-        if body is None:
-            missing.append(need)
-            continue
-        assert isinstance(body, results_mod.SessionDetail)
-        d = session_from(body)
-        details[d.id] = SourceRef(d.repo_url, d.revision)
-    if missing:
-        raise Ask(missing)
-    return details
-
-
-def read_statuses(results: Results, ids: list[str]) -> dict[str, str]:
-    """記録された id ごとに `get_session` の `session_status` を引く。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
-    statuses: dict[str, str] = {}
+def _read_get_sessions(results: Results, ids: list[str]) -> dict[str, Session]:
+    """id ごとに `get_session` の結果を引く（頼んだ id がキー）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
+    found: dict[str, Session] = {}
     missing: list[Need] = []
     for sid in ids:
         need = Need("get_session", {"session_id": sid})
@@ -59,7 +41,17 @@ def read_statuses(results: Results, ids: list[str]) -> dict[str, str]:
             missing.append(need)
             continue
         assert isinstance(body, results_mod.SessionDetail)
-        statuses[sid] = body.body.get("session_status", "")
+        found[sid] = session_from(body)
     if missing:
         raise Ask(missing)
-    return statuses
+    return found
+
+
+def read_details(results: Results, sessions: list[Session]) -> dict[str, SourceRef]:
+    """候補ごとに `get_session` の結果から（repo, revision）を引く。"""
+    return {sid: SourceRef(d.repo_url, d.revision) for sid, d in _read_get_sessions(results, [s.id for s in sessions]).items()}
+
+
+def read_statuses(results: Results, ids: list[str]) -> dict[str, str]:
+    """記録された id ごとの `session_status`（払い出しの記録の確かめ）。"""
+    return {sid: d.status for sid, d in _read_get_sessions(results, ids).items()}
