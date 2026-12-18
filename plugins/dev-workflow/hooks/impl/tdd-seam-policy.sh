@@ -36,7 +36,6 @@ skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)
 skill="${skill#/}"
 # 払い出された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・接頭辞なしは対象外。
 FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling "
-[[ "$FLOWS_THAT_OPEN_A_PR" == *" ${skill} "* ]] || exit 0
 
 dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
 dir="${dir:-${CLAUDE_PROJECT_DIR:-$PWD}}"
@@ -46,6 +45,22 @@ issue="${BASH_REMATCH[1]}"
 
 # CLAUDE_PLUGIN_ROOT は信じない: 旧版のプロセスでは旧版の場所を指したまま（中継経由で新しい版の本体が動くため）。
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+
+# 対象リポ固有のフロー（#235）: docs/agents/ccw-dispatch.md の「## PR を開くフローに足す行」のスキル名も同じに扱う。
+# 見出しが無い・読めないときは何も足さず、上の固定の 6 語だけで判定する。
+if [[ "$FLOWS_THAT_OPEN_A_PR" != *" ${skill} "* ]]; then
+  repo_top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)"
+  extra=""
+  if [ -n "$repo_top" ]; then
+    extra="$(bash "${root}/scripts/agent_doc.sh" "${repo_top}/docs/agents/ccw-dispatch.md" "PR を開くフローに足す行" 2>/dev/null)" || extra=""
+  fi
+  listed=0
+  while IFS= read -r name; do
+    [ -n "$name" ] && [ "$name" = "$skill" ] && listed=1
+  done <<<"$extra"
+  [ "$listed" = 1 ] || exit 0
+fi
+
 section="${root}/skills/create-ccw-session/child-tdd-seam.md"
 dispatch="${root}/skills/create-ccw-session/child-review-dispatch.md"
 standards="${root}/skills/review-dialogue/standards.md"
@@ -58,6 +73,9 @@ if [ "$skill" = "mattpocock-skills:tdd" ]; then
   msg+="最初のテストを書く前に ${section} の「払い出された tdd のシーム」を読み、その手順に従う。"
   msg+="Standards の基準文書 standards.md は ${standards} にある。"
 fi
+
+# 全フロー共通（#235・#231）: 最初の push の前に、対象リポの push 前コマンドを流させる。
+msg+="${msg:+ }最初の push の前に、対象リポの docs/agents/review-dialogue.md の「## push 前に流すコマンド」を流す。"
 
 # 保険（#74）: hooks.json への新しい登録は効くまでに時間がかかるので、既存の登録のこの本体からも、
 # PR 作成後のレビュー払い出しを思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
