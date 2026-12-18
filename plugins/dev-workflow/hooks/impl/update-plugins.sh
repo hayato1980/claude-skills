@@ -1,25 +1,34 @@
 #!/bin/bash
 #
-# SessionStart hook: 共有プラグイン自身を最新にする（背景・fail-soft）。
+# SessionStart hook: 共有プラグイン自身を最新にし、このプロセスが古い版を読んでいれば知らせる（fail-soft）。
 #
-# クラウド環境の Setup script は、スナップショットを作るときにしか走らない。そのため
-# このリポへの変更は、スナップショットの作り直しまで届かない。セッション開始のたびに
-# `marketplace update` → `plugin update` を走らせて、同じコンテナで次に起動する claude
-# プロセスから新しい版になるようにする。今動いているプロセスの探索には効かない。
+# クラウド環境の Setup script の結果はキャッシュされるので、セッションは古い版で起動しうる（#234）。
+# 起動時に `marketplace update` → `plugin update` を走らせ、終わるのを待ってから、このプロセスが
+# 読み込んだ版（CLAUDE_PLUGIN_ROOT）と installed_plugins.json の installPath を比べる。違えば、
+# 新しい版の置き場所を SessionStart の additionalContext で渡す。
 #
 # - 更新だけを行う。`marketplace add` / `install` はしない（入っているから hook が動いている）。
 # - 更新対象は、対象リポの docs/agents/plugin-update.md の見出し `## 更新するプラグイン` の下の
 #   箇条書き（`- \`プラグイン名@マーケットプレイス名\``）。この一覧は**既定に足される**:
 #   このプラグイン自身（dev-workflow@hayato）は常に更新し、一覧に書かれていてもいなくても同じ。
-# - 起動は hooks.json の matcher `startup` で新しい claude プロセスの開始時だけ。
-#   同時に走る分（同じコンテナの並行セッション）は flock -n で止める。
-# - 結果を待つ意味が無いので setsid で切り離してセッション開始を待たせない。setsid が無ければ起動しない。
+# - 更新は hooks.json の matcher `startup`（新しい claude プロセスの開始時）だけ。matcher `compact` では
+#   更新せず、比べて知らせ直すだけにする（起動時の通知は compact で文脈から消えうるため）。
+# - 同じコンテナで同時に走る分（並行セッション）は flock で 1 本にする。ロックを取れなかった側は
+#   自分では更新せず、相手の更新が終わるのを待ち時間の内側で待つ（待てなければ待ちきれない扱い）。
+# - 更新は setsid で切り離して走らせ、終わるのを DEV_WORKFLOW_PLUGIN_UPDATE_WAIT 秒まで待つ。
+#   setsid が無ければ起動しない。
+# - hook の時点で版を決めてしまったプロセス（#234 の CCW の親）は、更新してもスキルの base directory が
+#   古い版のまま。`claude -p` は hook を待ってから版を決めるので、待つだけで新しい版になる。
+#   そのため通知は「base directory が新しい版でなければ」という条件付きの文言にしてある。
+# - 待ちきれなければ何も出さない（更新は背景で続き、次のプロセスから効く）。待ちきれなかった回の
+#   完了印（DEV_WORKFLOW_PLUGIN_UPDATE_DONE の空ファイル）は ${TMPDIR:-/tmp} に残る。
 # - どこで失敗しても exit 0。プラグインが古くてもセッションは動くべきため。
 #
 # 環境変数:
 #   DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1     何もしない（利用側が更新を止めたいとき）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOG        ログ（既定 /tmp/dev-workflow-plugin-update.log。追記）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOCK       ロックファイル（既定 /tmp/dev-workflow-plugin-update.lock）
+#   DEV_WORKFLOW_PLUGIN_UPDATE_WAIT       更新を待つ秒数（既定 30。0 で待たない）
 # 引数 --run: 背景に出さず、この場で実行する（背景起動の中身。テストも使う）
 set -u
 
@@ -49,7 +58,10 @@ run_update() {
   if command -v flock >/dev/null 2>&1; then
     exec 9>"${LOCK_FILE}" || return 0
     if ! flock -n 9; then
-      echo "plugin-update: 別の更新が実行中のため今回は何もしない" >&2
+      # 相手の更新が終わるまで待つ（自分では更新しない）。待てなければ 1（完了印を書かせない）:
+      # 書くと待っている側が「更新が終わった」と取り違え、古い installPath と比べて何も知らせない。
+      echo "plugin-update: 別の更新が実行中のため、その終わりを待つ" >&2
+      flock -w "${DEV_WORKFLOW_PLUGIN_UPDATE_WAIT:-30}" 9 || return 1
       return 0
     fi
   fi
@@ -77,14 +89,71 @@ run_update() {
 command -v claude >/dev/null 2>&1 || exit 0
 
 if [ "${1:-}" = "--run" ]; then
-  run_update
+  # 終わったら、待っている側（下の wait_update）へ知らせる。相手の更新を待ちきれなかったときは知らせない。
+  if run_update && [ -n "${DEV_WORKFLOW_PLUGIN_UPDATE_DONE:-}" ]; then
+    : >"${DEV_WORKFLOW_PLUGIN_UPDATE_DONE}"
+  fi
   exit 0
 fi
 
-# hook の stdin (JSON) は使わない。切り離して背景に出す。
+# 更新の終わり（完了印 $1 ができる）を最大 $2 秒待つ。終わっていれば 0。
+wait_update() {
+  local done_file="$1" limit="$2" waited=0
+  while [ ! -e "${done_file}" ]; do
+    [ "${waited}" -ge "$((limit * 10))" ] && return 1
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  return 0
+}
+
+# このプロセスが読み込んだ版と installPath が違えば、新しい版を読むよう文脈で知らせる。
+# installPath の引き方は中継の正本 scripts/relays/resolve.bash（`jq-filter`）と同じ。この写しは生成の対象外なので、
+# 一致は tests/test_update_plugins_hook.py が中継を通して実行して確かめる。
+notify_if_stale() {
+  local loaded="${CLAUDE_PLUGIN_ROOT:-}" installed root
+  [ -n "${loaded}" ] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  installed="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/installed_plugins.json"
+  [ -f "${installed}" ] || return 0
+  root="$(jq -r --arg key "${SELF_PLUGIN}" --arg proj "${CLAUDE_PROJECT_DIR:-$PWD}" '
+    (.plugins[$key] // [])
+    | ( map(select(.projectPath == $proj)) + map(select(.scope == "user")) + . )
+    | .[0].installPath // empty
+  ' "${installed}" 2>/dev/null)"
+  loaded="${loaded%/}"
+  root="${root%/}"
+  [ -n "${root}" ] && [ "${root}" != "${loaded}" ] && [ -d "${root}/skills" ] || return 0
+  local msg
+  msg="dev-workflow の版の食い違い（#234）: このセッションは dev-workflow の古い版（${loaded}）で起動し、"
+  msg+="起動直後の更新で新しい版（${root}）が入った。このセッションのあいだ、dev-workflow のスキル（dev-workflow:<名前>）を"
+  msg+="発動して Skill ツールが示す base directory が ${root}/skills/<名前> でなければ、代わりに ${root}/skills/<名前>/ を"
+  msg+="base directory とし、その SKILL.md を読み直して従う（参照ファイルも、スクリプトに渡す --plugin-root もこの base directory から決める）。"
+  msg+="古い版の本文が先に読み込まれていても、新しい版の本文を正とする。"
+  jq -n --arg ctx "${msg}" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
+}
+
+# compact では更新せず、知らせ直すだけ（hook の stdin の `source` で見分ける）。
+hook_source=""
+if command -v jq >/dev/null 2>&1; then
+  hook_source="$(jq -r '.source // empty' 2>/dev/null)" || hook_source=""
+fi
+if [ "${hook_source}" = "compact" ]; then
+  notify_if_stale
+  exit 0
+fi
+
+# 切り離して背景に出し、終わるのを待つ。
 if command -v setsid >/dev/null 2>&1; then
-  setsid bash "$0" --run </dev/null >>"${LOG_FILE}" 2>&1 &
+  done_file="$(mktemp -u "${TMPDIR:-/tmp}/dev-workflow-plugin-update.done.XXXXXX")"
+  DEV_WORKFLOW_PLUGIN_UPDATE_DONE="${done_file}" setsid bash "$0" --run </dev/null >>"${LOG_FILE}" 2>&1 &
   echo "plugin-update: プラグイン更新を背景で起動 (log: ${LOG_FILE})" >&2
+  if wait_update "${done_file}" "${DEV_WORKFLOW_PLUGIN_UPDATE_WAIT:-30}"; then
+    rm -f "${done_file}"
+    notify_if_stale
+  else
+    echo "plugin-update: 待ちきれなかったため、更新は背景で続ける（次の claude プロセスから効く）" >&2
+  fi
 else
   echo "WARNING: setsid が無いため、プラグイン更新を起動しません（セッションは続行）。" >&2
 fi
