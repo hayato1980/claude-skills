@@ -72,9 +72,9 @@ def _own_checkin_ids(record: list[str], pr: int) -> list[str]:
     return [] if tid in deleted else [tid]
 
 
-def _checkin(pr: int, step: int, now: datetime) -> list[str]:
+def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
     message = (f"PR #{pr} のレビュー往復のチェックイン（{step}/{len(LADDER)}）。review-dialogue スキルの runbook の自分の手順を実行し、"
-               f"相手が黙っているなら `roundtrip wait --pr {pr}` で次を決めよ。")
+               f"相手が黙っているなら `roundtrip wait --pr {pr} --role {role}` で次を決めよ。")
     return [_do("send_later", {"delay_minutes": LADDER[step - 1], "message": message, "name": checkin_name(pr, step)}),
             f"next-checkin {_utc(now + timedelta(minutes=LADDER[step - 1]))}"]
 
@@ -88,14 +88,14 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime) -> dict[str, 
 def close(results: Results, record: list[str], o: Options | None, pr: int, role: str, now: datetime) -> Plan:
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     if o is None:
-        return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, 1, now)))
+        return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, role, 1, now)))
     gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
         raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
     lines = [_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)]
     lines.append("none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now)))
-    return Plan((*lines, *_checkin(pr, 1, now)))
+    return Plan((*lines, *_checkin(pr, role, 1, now)))
 
 
 def end(record: list[str], pr: int) -> Plan:
@@ -150,11 +150,11 @@ def _sent_confirmation(record: list[str], pr: int, partner: str) -> bool:
     return any(where.get(c.uuid, -1) > since and c.input.get("session_id") == partner for c in transcript.calls(record, "send_message"))
 
 
-def wait(results: Results, record: list[str], pr: int, now: datetime, open_threads: int = 0) -> Plan:
+def wait(results: Results, record: list[str], pr: int, role: str, now: datetime, open_threads: int = 0) -> Plan:
     step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(step, pr, now, [], _exhausted(open_threads, None, False, pr))
+        return _advance(pr, role, step, now, [], _exhausted(open_threads, None, False, pr, role))
     last = pokes[-1]
     trigger_id = _trigger_id(last)
     if not trigger_id:
@@ -172,28 +172,28 @@ def wait(results: Results, record: list[str], pr: int, now: datetime, open_threa
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
     partner = str(last.input.get("persistent_session_id", "")) or None
     confirmed = bool(partner) and _sent_confirmation(record, pr, partner or "")
-    return _advance(step, pr, now, retry, _exhausted(open_threads, partner, confirmed, pr))
+    return _advance(pr, role, step, now, retry, _exhausted(open_threads, partner, confirmed, pr, role))
 
 
 def _ask_args(pr: int, partner: str, open_threads: int) -> dict[str, Any]:
     return {"session_id": partner, "message": f"PR #{pr} に未対応のスレッドが {open_threads} 件残ったまま、チェックインを使い切った。まだ待つべきか返答がほしい。"}
 
 
-def _exhausted(open_threads: int, partner: str | None, confirmed: bool, pr: int) -> Callable[[int, datetime], Plan]:
+def _exhausted(open_threads: int, partner: str | None, confirmed: bool, pr: int, role: str) -> Callable[[int, datetime], Plan]:
     """段を使い切ったときの判定: 確認する / 確認後も進まない（unanswered） / 従来どおり exhausted。"""
     def decide(step: int, now: datetime) -> Plan:
         if open_threads > 0 and partner and confirmed:
             return Plan(("give-up unanswered",))
         if open_threads > 0 and partner:
-            return Plan((_do("send_message", _ask_args(pr, partner, open_threads)), *_checkin(pr, step, now)))
+            return Plan((_do("send_message", _ask_args(pr, partner, open_threads)), *_checkin(pr, role, step, now)))
         return Plan(("give-up exhausted",))
     return decide
 
 
-def _advance(step: int, pr: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
+def _advance(pr: int, role: str, step: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
     if step >= len(LADDER):
         return exhausted(step, now)
-    return Plan((*before, *_checkin(pr, step + 1, now)))
+    return Plan((*before, *_checkin(pr, role, step + 1, now)))
 
 
 def run(argv: list[str]) -> int:
@@ -228,7 +228,7 @@ def run(argv: list[str]) -> int:
             return drive(lambda r: close(r, record, o, args.pr, args.role, now), results)
         if args.action == "end":
             return drive(lambda r: end(record, args.pr), results)
-        return drive(lambda r: wait(r, record, args.pr, now, args.open_threads), results)
+        return drive(lambda r: wait(r, record, args.pr, args.role, now, args.open_threads), results)
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
