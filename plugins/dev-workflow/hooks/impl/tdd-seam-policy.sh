@@ -78,7 +78,7 @@ msg+="${msg:+ }最初の push の前に、対象リポの docs/agents/review-dia
 
 # 保険（#74）: hooks.json への新しい登録は効くまでに時間がかかるので、既存の登録のこの本体からも、
 # PR 作成後のレビュー dispatch を思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
-# 既存のレビューの確認（counterpart）があるので 2 本は立たない。
+# 相手（レビュー側）の確認（counterpart）があるので 2 本は立たない。
 # dispatch の文面と最低限の規則は pr_creation.render が正本（pr-review-dispatch と同じ）。python3 が無い・失敗したときは
 # 黙らず stderr に出し、手順の場所だけを差し込む。
 if dispatch_msg="$(cd "$root/scripts" && python3 -m pr_creation render --plugin-root "$root" --issue "$issue")"; then

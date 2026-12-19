@@ -32,9 +32,9 @@
   claude plugin install dev-workflow@hayato || true
   ```
 
-  Setup script は環境のスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れでスナップショットが作り直されたとき）。早く届けるため、プラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、このプロセスが読み込んだ版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、違えば新しい版のスキルを読むよう文脈で知らせる。compact のときも、更新せずに比べて知らせ直す（[判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く。更新は新しい claude プロセスの開始時（`startup`）だけ。`marketplace add` / `install` はしないので、初回の導入は上の Setup script が担う。利用側が更新を止めたいときは環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`（版の食い違いの通知も止まる。dispatch の規則は止まらない）。
-- **hook は中継で最新の版の本体を呼ぶ**（#63）。hook のプロセスは起動時の版のまま動き続けるので、スナップショットの古い版で始まったセッションや、起動直後に更新されたセッションは、古い hook で動いてしまう。そこで `hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を信じず、自分の置き場所から周りのファイルを探す。
-  - **中継で直らないもの:** `hooks.json` への新しい登録（例: `tdd-seam-policy`）は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は、呼び出しのたびにシェルを起動する重さに見合わないので採らない。例外は `Bash` の PostToolUse（`pr-review-dispatch`、#74）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。重さは、本体が `pulls` を含まない入力を `jq` を起動する前に捨てることで抑える（Bash 呼び出しのたびに走るのは中継と `case` 1 回）。この登録が効くまでの穴は、すでにある `Skill` の登録の本体が保険で埋める。中継を入れる版より前の版で始まったセッションでは、もう 1 回は抜けうる（古い版は変えられない）。
+  Setup script はスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れで作り直されたとき）。そこでプラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、読み込み済みの版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、違えば新しい版のスキルを読むよう文脈で知らせる（compact のときも、更新せずに比べて知らせ直す。→ [判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く。更新は `startup` のときだけで、`marketplace add` / `install` はしない（初回の導入は上の Setup script）。更新を止めるには環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`（版の食い違いの通知も止まる。dispatch の規則は止まらない）。
+- **hook は中継で最新の版の本体を呼ぶ。** hook のプロセスは起動時の版のまま動くので、`hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を使わず、自分の置き場所から周りのファイルを探す。
+  - **中継で直らないもの:** `hooks.json` への新しい登録は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は採らない（呼び出しのたびにシェルを起動する）。例外は `Bash` の PostToolUse（`pr-review-dispatch`）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。`pulls` を含まない入力は本体が `jq` を起動する前に捨てる。この登録が効くまでの穴は、`Skill` の登録の本体が保険で埋める。
 - ローカルは `/plugin marketplace update hayato` で更新する。
 - `plugin.json` に `version` をあえて書かない（書くと版を上げ忘れた変更が配られない。無ければコミット単位で更新される）。
 
@@ -93,7 +93,7 @@
 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残している。
 `session-closeout` も同じ形で、[`templates/session_closeout.sh`](./plugins/dev-workflow/templates/session_closeout.sh) を `scripts/ci/session_closeout.sh` に置き、許可ルール `Bash(scripts/ci/session_closeout.sh*)` を足す。対象リポは `git remote origin` から読む（設定ファイルは要らない）。
 
-中継（`ready_wait_merge` / `session_closeout` とも）は、先頭に `--plugin-root <dir>` があればその版の `scripts/<名前>.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは読み込まれた自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない（SessionStart の更新でキャッシュには新しい版が並ぶが、`installed_plugins.json` の記録が追いつかない間は、記録を引く従来の経路だと古い版が動いて `pull` / `gate` が無いと言って落ちる）。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める（任意の場所のスクリプトは実行しない）。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
+中継（`ready_wait_merge` / `session_closeout` とも）は、先頭に `--plugin-root <dir>` があればその版の `scripts/<名前>.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
 
 このリポ（claude-skills）では、`templates/*.sh`・`scripts/ci/*.sh` と hook の中継（`hooks/*.sh`）は手で直さない。`scripts/relays/` の入力から `python scripts/relays/gen.py` で生成し、`gen.py --check` を CI で回している。直すのは入力の側。
 
@@ -112,7 +112,7 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 **自動レビュー dispatch を使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を dispatch する）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー dispatch だけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)。
 
-`create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認。調査 #139）。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
+`create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
 
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。
 
@@ -129,7 +129,7 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 手順として今も効いている判断は [`docs/decisions/`](./docs/decisions/)。
 
-調査の結果（手順や判断を変える前に数字で確かめたこと。集計に使ったコマンドつき）は [`docs/research/`](./docs/research/)。`docs/agents/`（利用側が読む契約）にも `docs/decisions/`（判断の記録）にも合わないので、調査結果の置き場として分けた。
+調査の結果（手順や判断を変える前に数字で確かめたこと。集計に使ったコマンドつき）は [`docs/research/`](./docs/research/)。
 
 ## 検証
 

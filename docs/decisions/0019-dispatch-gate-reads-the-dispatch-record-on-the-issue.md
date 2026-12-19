@@ -1,5 +1,7 @@
 # 0019: dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない
 
+> [判断 0016](./0016-session-lookup-avoids-list-sessions.md) が `gate` について決めた「一覧を読む」は、この判断で変えた。`gate` の重複確認は 0019 を正とする。
+
 ## 背景
 
 `gate` は同じ issue の重複セッションを探すのに `list_sessions` を 20 件ずつ、issue を作った日まで遡って読んでいた。2 週間前の issue では 7〜9 往復かかった（#211）。判断 0016 は一覧を読む場所を「門と棚卸しの 2 か所」としていたが、門が数えるのは `issue-<番号>` タグの付いたセッションだけで、そのタグは `create-ccw-session` と子のレビュー dispatch（`child-review-dispatch.md`）の 2 か所の `create_session` でしか付かない。

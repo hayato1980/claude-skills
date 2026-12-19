@@ -1,5 +1,7 @@
 # 0016: 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む
 
+> 一覧を読む場所のうち、dispatch 前の門（`gate`）の部分は [判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で変えた。`gate` の効かせ方は 0019 を正とする。
+
 ## 背景
 
 `list_sessions` の結果は文脈に残り、往復のたびに読み直される。#122 でこれを減らす 4 案を比べた（数字と再現手順は[調査](../research/issue-122-list-sessions-context.md)）。

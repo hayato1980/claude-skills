@@ -1,5 +1,7 @@
 # 0010: dispatch する前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く
 
+> 重複セッションの探し方は [判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で変えた（issue に残した dispatch の記録を読む）。古い版が読まれ続ける問題への対処は [判断 0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md)、中継の版の決め方の広がりは [判断 0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md)。門の規則が 1 か所であることは変わらない。
+
 ## 決めたこと
 
 - **フロー語が実在し Skill ツールから呼べるか、同じ issue・同じフローの非アーカイブのセッション（`review-dialogue` 以外のフローでは、フロー語によらず同じ issue の修正側（push する側）のセッション、または同じフローのセッション）が無いか、open な issue にマージ済み PR（spec の形）が無いか、の判定は `session_closeout gate` の 1 か所だけに置く。** 結果は `pass`（終了コード 0）か、`stop <コード> <理由>` の行（終了コード 4）。コードは `flow-not-found` / `flow-not-invocable` / `duplicate-session` / `spec-issue`。重なれば全部出す。

@@ -1,5 +1,7 @@
 # 0008: 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない
 
+> 相手を引くときの入力の取り方は [判断 0016](./0016-session-lookup-avoids-list-sessions.md)（`children=true` と `get_session`）と [判断 0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)（`call` 行で頼み、記録から読む）で変えた。規則を 1 か所に置くことは変わらない。
+
 ## 決めたこと
 
 - **往復の「相手」を引く規則は `session_closeout counterpart` の 1 か所だけに置く。** 候補の絞り込み（アーカイブ済み・自分・対象タグ無し・別リポ）、向き（`--want reviewer|fixer`）、`get_session` での revision の確認、曖昧なときは 1 本を選ばず拒否、はここが持つ。対象ブランチは既定で `claude/issue-<番号>`、head がそれと違う PR は `--head` で渡す（`--issue` と併用できる）。自分の session id が決まらないときは、自分の除外が黙って無効になるので終了コード 1 で止める。結果は `found <id>` / `none` / `ambiguous <id>,…`。

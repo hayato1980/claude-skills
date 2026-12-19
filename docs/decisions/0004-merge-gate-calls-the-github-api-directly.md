@@ -1,5 +1,7 @@
 # 0004: マージゲートは GitHub API を直接叩く
 
+> 決めたこと 5 の中継は [判断 0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) で `--plugin-root` を受ける形に広げた。6 の「書き込みはしない」には、[判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) の `dispatch-record`（issue コメント 1 件）という例外がある。
+
 ## 背景
 
 CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.md) の時点では `gh api` が通る。ただし下の決めたことは、5・6 の別の事情で変わらない）。draft PR を ready 化し、CI を待ち、green ならマージする一連を 1 コマンドにしたい。

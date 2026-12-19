@@ -21,4 +21,4 @@
 
 ## 見直す条件
 
-- MCP の結果が次の Bash より前に jsonl に書かれる、という前提（CCW の 1 セッションで n≈6 の実測で成り立った。runbook「実測」表 13 番）が崩れたとき。崩れても 3 回で終了コード 1 になり、黙って古い結果を使うことはない。記録の形（Claude Code 内部）が変わったときも同じ。
+- MCP の結果が次の Bash より前に jsonl に書かれる、という前提（CCW の 1 セッションで n≈6 の実測で成り立った。[`review-dialogue-environment-facts.md`](../research/review-dialogue-environment-facts.md) 表 13 番）が崩れたとき。崩れても 3 回で終了コード 1 になり、黙って古い結果を使うことはない。記録の形（Claude Code 内部）が変わったときも同じ。
