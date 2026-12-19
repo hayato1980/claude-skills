@@ -84,8 +84,8 @@ def close(results: Results, record: transcript.Record, o: Options | None, pr: in
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     if o is None:
         return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, role, 1, now)))
-    if role == "fixer" and _round_start(record, pr) < 0:
-        # この PR で最初の `close`: レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る（#352）。
+    if role == "fixer" and _first_close(record, pr):
+        # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る（#352）。
         return Plan(("none", *_checkin(pr, role, 1, now)))
     gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
@@ -116,6 +116,11 @@ def _round_start(record: transcript.Record, pr: int) -> int:
     """今ラウンドの起点: 記録の最後の段 1 の `send_later` の位置（無ければ -1）。`_round_pokes` と `_sent_confirmation` が共有する。"""
     firsts = [c.line for c in record.calls("send_later") if (n := _name(c)) and n.pr == pr and n.step == 1]
     return firsts[-1] if firsts else -1
+
+
+def _first_close(record: transcript.Record, pr: int) -> bool:
+    """この PR で最初の `close` か（記録に、この PR の段 1 の `send_later` がまだ無い）。"""
+    return _round_start(record, pr) < 0
 
 
 def _round_pokes(record: transcript.Record, pr: int) -> list[transcript.Call]:

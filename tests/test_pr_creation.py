@@ -319,6 +319,12 @@ class TestWorkInProgressMark:
         body = json.dumps({"head": "claude/issue-1", "title": "[WIP] 直す"})
         assert bash("gh api repos/o/r/pulls --input pr.json", files={"/work/pr.json": body}) == PrCreation(head="claude/issue-1", wip=True)
 
+    def test_an_empty_title_in_the_command_falls_back_to_the_response_like_the_mcp_input(self) -> None:
+        response = json.dumps({"number": 5, "title": "[WIP] 直す", "head": {"ref": "claude/issue-1"}})
+        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=", response) == PrCreation(head="claude/issue-1", wip=True)
+        mcp_result = detect("mcp__github__create_pull_request", {"head": "claude/issue-1", "title": ""}, response, cwd=CWD, read_file=lambda p: None)
+        assert mcp_result == PrCreation(head="claude/issue-1", wip=True)
+
     def test_the_title_comes_from_the_response_when_the_command_has_none(self) -> None:
         response = json.dumps({"number": 5, "title": "[WIP] 直す", "head": {"ref": "claude/issue-1"}})
         assert bash("gh api repos/o/r/pulls -f head=claude/issue-1", response) == PrCreation(head="claude/issue-1", wip=True)
@@ -353,6 +359,11 @@ class TestRender:
         assert ctx.startswith("claude/issue-7 の PR（draft）を作ったら、")
         assert "自分で実行せよ" in ctx and "今すぐ" not in ctx and "作成した実装セッション" not in ctx
 
+    def test_before_the_pr_exists_it_tells_how_to_mark_a_work_in_progress_draft(self) -> None:
+        ctx = render(7, "/p", self.RULES, pr_created=False)
+        assert "題の先頭に `[WIP]` を付ける" in ctx
+        assert "[WIP]" not in render(7, "/p", self.RULES)  # 作ったあとの文面には出ない
+
     def test_after_the_pr_exists_it_says_run_now(self) -> None:
         ctx = render(7, "/p", self.RULES)
         assert ctx.startswith("あなたは claude/issue-7 の draft PR を作成した実装セッションである。")
@@ -362,7 +373,9 @@ class TestRender:
         def tail(ctx: str) -> str:
             return ctx.split("の「PR 作成後の自動レビュー dispatch」を", 1)[1].split("、ブランチ", 1)[1]
 
-        assert tail(render(7, "/p", self.RULES)) == tail(render(7, "/p", self.RULES, pr_created=False))
+        before = tail(render(7, "/p", self.RULES, pr_created=False))
+        hint = before.split("）。", 1)[1].split("scripts/ci/", 1)[0]  # PR を作る前だけの、題の印の案内
+        assert tail(render(7, "/p", self.RULES)) == before.replace(hint, "")
 
 
 class TestRenderWorkInProgress:

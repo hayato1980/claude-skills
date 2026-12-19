@@ -4,6 +4,9 @@
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。
 
+途中経過の印: 題が `WIP_MARK`（`[WIP]`。大文字・先頭・角括弧つき。印はこの 1 つだけ）で始まる PR は、途中経過の draft として
+`PrCreation.wip` を立てる（#352）。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
+
 規則の経緯（旧 hook `pr-review-dispatch.sh` から引き継いだもの。形はすべて tests/test_pr_creation.py の表で固定してある）:
 
 - #74: GitHub MCP が使えない環境では PR を `gh api` で作る。Bash の入力でも作成を拾う。
@@ -12,8 +15,6 @@
   head の本文は、それを開いた行（`--input -`）のものだけを読む。
 - #146（B1）: `head="$BR"` の `$BR` は変数の名前でありブランチ名ではない。値に `$`・バッククォートを含む head は、
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
-- - #352: 題が `[WIP]`（大文字・先頭・角括弧つき）で始まる PR は、途中経過の draft として `PrCreation.wip` を立てる。印はこの 1 つだけ。
-  題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読む。読めなければ印なしとして扱う。
 - 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
 
 コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶ・呼び出しが複数行に分かれる）: コマンド全体に
@@ -40,8 +41,6 @@ _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
-_BODY_TITLE = re.compile(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"')
-_BODY_HEAD = re.compile(r'"head"\s*:\s*"([^"]+)"')
 _ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 
@@ -67,10 +66,8 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     """PR の作成なら `PrCreation`。作成でない・失敗した呼び出しなら None。`read_file` は `--input` のファイルを読む（読めなければ None）。"""
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if tool_name == MCP_CREATE:
-        head = tool_input.get("head")
-        title = tool_input.get("title")
-        return PrCreation(head=head if isinstance(head, str) and head else _head_from_response(tool_response),
-                          wip=_marked(title if isinstance(title, str) and title else _title_from_response(tool_response)))
+        head, title = tool_input.get("head"), tool_input.get("title")
+        return _created(head if isinstance(head, str) else None, title if isinstance(title, str) else None, tool_response)
     if tool_name != "Bash":
         return None
     command = tool_input.get("command")
@@ -80,16 +77,18 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         creation = _creation_in(command)
     except ValueError:
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
-        head = _head_from_response(tool_response)
-        return None if _failed(tool_response) or head is None else PrCreation(head=head, wip=_marked(_title_from_response(tool_response)))
+        return None if _failed(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
     if creation is None:
         return _creation_in_unparsed_command(command, tool_response)
     if not creation.is_creation or _failed(tool_response):
         return None
-    head = _head_from_command(creation, cwd, read_file)
-    title = _title_from_command(creation, cwd, read_file)
-    return PrCreation(head=head if head else _head_from_response(tool_response),
-                      wip=_marked(title if title is not None else _title_from_response(tool_response)))
+    return _created(_readable(_from_command(creation, "head", _head_ref, cwd, read_file)),
+                    _from_command(creation, "title", _title_text, cwd, read_file), tool_response)
+
+
+def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
+    """コマンド（または MCP の入力）から読めた head・題を優先し、空・読めなければ応答で補う。head・題の空の扱いはここで 1 つにそろえる。"""
+    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)))
 
 
 # --- コマンドの読み取り ---
@@ -100,7 +99,7 @@ def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | N
     if _failed(response) or not _ENDPOINT_IN_TEXT.search(command):
         return None
     head = _created_pr_head(response)
-    return PrCreation(head=head, wip=_marked(_title_from_response(response))) if head else None
+    return _created(head, None, response) if head else None
 
 
 @dataclass(frozen=True)
@@ -108,8 +107,7 @@ class _Creation:
     """`gh api …/pulls` の 1 回の呼び出しを、引数の 1 回の走査で読んだ結果。"""
 
     is_creation: bool
-    head_field: str | None  # -f head=… の値
-    title_field: str | None  # -f title=… の値
+    fields: dict[str, str]  # -f head=… / -f title=… の値（最初のもの）
     input_target: str | None  # --input の値（`-` は標準入力）
     bodies: list[str]  # その行が開いた heredoc の本文
 
@@ -189,7 +187,8 @@ def _flag(arg: str) -> tuple[str, str | None]:
 
 def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
-    endpoint = method = head_field = title_field = input_target = None
+    endpoint = method = input_target = None
+    fields: dict[str, str] = {}
     has_field = False
     i = 0
     while i < len(args):
@@ -204,10 +203,9 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
                 has_field, input_target = True, input_target or value
             elif name in _FIELD_FLAGS:
                 has_field = True
-                if value.startswith("head=") and head_field is None:
-                    head_field = value[len("head="):]
-                if value.startswith("title=") and title_field is None:
-                    title_field = value[len("title="):]
+                key, eq, field_value = value.partition("=")
+                if eq and key in ("head", "title"):
+                    fields.setdefault(key, field_value)
         else:
             if endpoint is None and _ENDPOINT.fullmatch(args[i]):
                 endpoint = args[i]
@@ -215,7 +213,7 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, head_field, title_field, input_target, bodies)
+    return _Creation(created, fields, input_target, bodies)
 
 
 def _readable(head: str | None) -> str | None:
@@ -223,34 +221,18 @@ def _readable(head: str | None) -> str | None:
     return None if not head or "$" in head or "`" in head else head
 
 
-def _head_from_command(creation: _Creation, cwd: str, read_file: ReadFile) -> str | None:
-    if creation.head_field is not None:
-        return _readable(creation.head_field)
+def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str | None], cwd: str, read_file: ReadFile) -> str | None:
+    """コマンドから `name`（head・title）の値を読む。`-f name=…`、`--input -` の heredoc 本文、`--input` のファイルの順。`extract` はファイルの JSON から値を取り出す。"""
+    if name in creation.fields:
+        return creation.fields[name]
     target = creation.input_target
     if target is None:
         return None
     if target == "-":
-        return _readable(next((m.group(1) for body in creation.bodies if (m := _BODY_HEAD.search(body))), None))
+        pattern = re.compile(rf'"{name}"\s*:\s*"((?:[^"\\]|\\.)*)"')
+        return next((_loads(f'"{m.group(1)}"') or m.group(1) for body in creation.bodies if (m := pattern.search(body))), None)
     text = read_file(target if posixpath.isabs(target) else posixpath.join(cwd, target))
-    return _readable(_head_ref(_loads(text))) if text is not None else None
-
-
-def _title_from_command(creation: _Creation, cwd: str, read_file: ReadFile) -> str | None:
-    if creation.title_field is not None:
-        return creation.title_field
-    target = creation.input_target
-    if target is None:
-        return None
-    if target == "-":
-        return next((_unescape(m.group(1)) for body in creation.bodies if (m := _BODY_TITLE.search(body))), None)
-    text = read_file(target if posixpath.isabs(target) else posixpath.join(cwd, target))
-    body = _loads(text) if text is not None else None
-    title = body.get("title") if isinstance(body, dict) else None
-    return title if isinstance(title, str) else None
-
-
-def _unescape(raw: str) -> str:
-    return _loads(f'"{raw}"') or raw
+    return extract(_loads(text)) if text is not None else None
 
 
 def _marked(title: str | None) -> bool:
@@ -272,6 +254,11 @@ def _head_ref(body: Any) -> str | None:
     if isinstance(head, dict):
         head = head.get("ref")
     return head if isinstance(head, str) and head else None
+
+
+def _title_text(body: Any) -> str | None:
+    title = body.get("title") if isinstance(body, dict) else None
+    return title if isinstance(title, str) and title else None
 
 
 def _response_text(response: Any) -> str | None:
@@ -300,8 +287,7 @@ def _title_from_response(response: Any) -> str | None:
         body = results.payload(text)
     except ValueError:
         return None
-    title = body.get("title") if isinstance(body, dict) else None
-    return title if isinstance(title, str) and title else None
+    return _title_text(body)
 
 
 def _created_pr_head(response: Any) -> str | None:
