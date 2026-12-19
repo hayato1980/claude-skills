@@ -1,7 +1,7 @@
 ---
 name: create-ccw-session
 description: "起票済みの GitHub issue を、オーナーが承認したフロー（指定が無ければ親が案を出す）で子の CCW（Claude Code Web）セッションへ dispatch する。「この issue を CCW で進めて」「#NNN を tdd で dispatch して」「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」「子セッションを立てて」で発動。"
-argument-hint: "#683 [#684 ...] [フロー語 (tdd|review-dialogue|diagnosing-bugs|grilling|...)]"
+argument-hint: "#683 [#684 ...] [フロー語 (tdd|writing-for-agents|domain-modeling|review-dialogue|diagnosing-bugs|grilling|...)]"
 allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__claude-code-remote__set_session_tags, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_sessions, Bash(scripts/ci/session_closeout.sh*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(find:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
@@ -114,7 +114,18 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 1. `find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/ask-matt/SKILL.md" | sort -V | tail -1` を `Read` する。無ければ聞き返して止める。
 2. issue の本文・ラベルと、`gh api repos/{owner}/{repo}/issues/<番号>/comments` を読む（grilling の結論がコメントにあることが多い）。
 3. 候補に `ls .claude/skills/*/SKILL.md` のリポ固有スキルと、導入済みプラグインのスキルも入れる。
-4. `ask-matt` の分岐表から issue ごとに第一案を 1 つ選ぶ。
+4. **変えるものでフローを決める**（→ [判断 0023](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md)）。表に当たる issue はその行のフローを第一案にする。
+
+   | 変えるもの | フロー |
+   |---|---|
+   | コードと、実行できるテスト（手順書・README などの文書も一緒に変えてよい。ADR・GLOSSARY は除く） | `tdd` |
+   | 手順書・ランブック・スキル・エージェント定義・`CLAUDE.md`／`AGENTS.md`・`docs/agents/`・README などの文書だけ | `writing-for-agents` |
+   | 判断記録（ADR）・`GLOSSARY.md` だけ | `domain-modeling` |
+   | `docs/research/` だけ | `research` |
+
+   文書だけを変える issue は `tdd` に回さず、表の文書の行のフローにする。ADR・GLOSSARY と、コードまたは手順書の両方を変える issue は、オーナーに分割を提案する。
+5. 表に当たらない issue は、`ask-matt` の分岐表から第一案を 1 つ選ぶ。
+6. どの案にも次を当てる。
    - **範囲・方針が本文にもコメントにも無い issue は dispatch しない。** フロー列に「オーナーのセッションで `/grill-with-docs` → `/to-tickets`」と書く。`grilling` 等の問い続けるスキルも案にしない（子の会話にオーナーがいない）。
    - 1 つに絞れなければ、第一案を載せ、次点と理由を理由列に書く。
 

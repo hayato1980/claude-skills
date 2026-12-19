@@ -290,7 +290,11 @@ class TestTddSeamPolicy:
 class TestTddSeamPolicyReviewDispatchReminder:
     """#74 の保険: hooks.json の新しい登録が効く前でも、既存の Skill 登録の本体から dispatch を思い出させる。"""
 
-    @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs", "mattpocock-skills:prototype"])
+    @pytest.mark.parametrize(
+        "skill",
+        ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs", "mattpocock-skills:prototype",
+         "mattpocock-skills:writing-for-agents"],
+    )
     def test_flows_on_an_issue_branch_are_reminded_of_the_review_dispatch(self, tmp_path: Path, skill: str) -> None:
         proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -314,6 +318,13 @@ class TestTddSeamPolicyReviewDispatchReminder:
         proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "dispatch された tdd のシーム" in ctx and "PR 作成後の自動レビュー dispatch" in ctx
+
+    def test_writing_for_agents_gets_the_reminder_without_the_seam_steps(self, tmp_path: Path) -> None:
+        # #312: 文書を直すフローもレビュー dispatch と push 前コマンドは受けるが、tdd 専用のシームの手順は受けない。
+        proc = run_seam("mattpocock-skills:writing-for-agents", cwd=make_repo(tmp_path / "r", "claude/issue-312"))
+        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "PR 作成後の自動レビュー dispatch" in ctx and "push 前に流すコマンド" in ctx
+        assert "dispatch された tdd のシーム" not in ctx
 
 
 class TestTddSeamPolicyRepoSpecificFlows:

@@ -4,7 +4,7 @@
 # この本体は 2 つの役目を持つ。hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
 #   1. （本来の役目・判断 0009）dispatch された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
 #      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
-#   2. （#74 の保険・判断 0009 の追記）PR を作るフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
+#   2. （#74 の保険・判断 0009 の追記・判断 0023）PR を開くフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
 #      「## PR を開くフローに足す行」に挙がったスキル。#235）が claude/issue-<N> で発動されたとき、
 #      PR 作成後のレビュー dispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
@@ -38,7 +38,7 @@ input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
 # dispatch された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
-FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling "
+FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling mattpocock-skills:writing-for-agents "
 
 dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
 dir="${dir:-${CLAUDE_PROJECT_DIR:-$PWD}}"
