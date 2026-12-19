@@ -53,7 +53,7 @@
 - したがって、**「レビュー払い出しだけ許す」を許可ルールで書く道は無い。** 絞れる範囲は次のとおり。
   - `create_session` だけを許す（最小）。実装の払い出し（親が行う）と、レビューの払い出し（修正側が行う）の区別は付かない。
   - 絞りが要るなら別の仕組み。**PreToolUse hook**（matcher は `mcp__claude-code-remote__create_session`、`tool_input` の `tags` や `prompt` を検査して許可を返す）が候補だが、hooks のページは PreToolUse の決定制御の節を読めておらず、「hook の allow が auto モードで分類器を飛ばすか」「MCP ツールの `tool_input` が渡るか」は**未確認**。permissions の文書に「PreToolUse hook の判定は deny / ask のルールを覆さない」「SendMessage の分類器の審査は、当たる許可ルールか allow の PreToolUse hook で飛ばせる」とあるので、飛ばせる可能性はあるが、`create_session` で効くとは言えない。
-  - `autoMode.allow`（自然文）は、プロジェクトの `.claude/settings.json` からは**読まれない**（「リポジトリに入った設定が自分で許可を注入できてしまうため」。読むのは `~/.claude/settings.json`・管理設定・`--settings`）。出典: https://code.claude.com/docs/en/auto-mode-config.md （「Where the classifier reads configuration」）。このリポの [`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/environment-facts.md)「環境の前提（実測状況）」（:472）の「`autoMode` の散文ルールはプロジェクトの settings からは読まれない」と同じ結論。さらにクラウドセッションは `~/.claude/settings.json` を読まない（下の 4）ので、CCW の子には効かない。
+  - `autoMode.allow`（自然文）は、プロジェクトの `.claude/settings.json` からは**読まれない**（「リポジトリに入った設定が自分で許可を注入できてしまうため」。読むのは `~/.claude/settings.json`・管理設定・`--settings`）。出典: https://code.claude.com/docs/en/auto-mode-config.md （「Where the classifier reads configuration」）。このリポの [`runbook.md`](./review-dialogue-environment-facts.md)「環境の前提（実測状況）」（:472）の「`autoMode` の散文ルールはプロジェクトの settings からは読まれない」と同じ結論。さらにクラウドセッションは `~/.claude/settings.json` を読まない（下の 4）ので、CCW の子には効かない。
 
 ### 3. 分類器が見るもの
 
@@ -68,7 +68,7 @@
 - 1 リポジトリのクラウドセッション（プロジェクトの外）は、クローンに含まれる `.claude/settings.json` を読む。コミットすればクラウドにも届く。
 - 複数リポジトリのセッションは、各リポの `.claude/settings.json` から `enabledPlugins` と `extraKnownMarketplaces` しか読まない（許可ルールは読まない）。プロジェクト内のクラウドスレッドも、リポの許可ルール・hooks・env を適用しない。払い出しの構成（`source_url` 1 本）なら前者に当たる見込みだが、利用側がプロジェクト運用だと効かない。
 - ユーザー設定・ローカル設定はクラウドでは読まれない。
-- 共有 `.claude/settings.json` の `permissions.allow` は、各人がフォルダを信頼した後にだけ有効（https://code.claude.com/docs/en/permissions 「Project allow rules and workspace trust」）。CCW でこの信頼がどう扱われるかは**未確認**。本リポは既に `Bash(scripts/ci/ready_wait_merge.sh*)` と `Bash(scripts/ci/session_closeout.sh*)` をこの方式で置いており（[`.claude/settings.json`](../../.claude/settings.json)）、[`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md) の「レビュー側の手順」（:281）と [`environment-facts.md`](../../plugins/dev-workflow/skills/review-dialogue/environment-facts.md) の表 11 行目（:472）はこの許可ルールが効く前提で手順を組んでいるが、「CCW で許可ルールが効いて分類器を飛ばした」ことを記録で確かめた記述は、読んだ範囲に無い。
+- 共有 `.claude/settings.json` の `permissions.allow` は、各人がフォルダを信頼した後にだけ有効（https://code.claude.com/docs/en/permissions 「Project allow rules and workspace trust」）。CCW でこの信頼がどう扱われるかは**未確認**。本リポは既に `Bash(scripts/ci/ready_wait_merge.sh*)` と `Bash(scripts/ci/session_closeout.sh*)` をこの方式で置いており（[`.claude/settings.json`](../../.claude/settings.json)）、[`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md) の「レビュー側の手順」（:281）と [`review-dialogue-environment-facts.md`](./review-dialogue-environment-facts.md) の表 11 番はこの許可ルールが効く前提で手順を組んでいるが、「CCW で許可ルールが効いて分類器を飛ばした」ことを記録で確かめた記述は、読んだ範囲に無い。
 
 ## 候補ごとの成否
 
@@ -106,7 +106,7 @@
 | 拒否を確認したセッション | **1 件**。#122 の修正側（22:59:03 UTC）。オーナーが口頭で許可し、23:33:14 に通った |
 | #122 の修正側セッション自身の他の拒否 | 読めた範囲（`kinds=["user"]` の最新 100 件ずつ 3 ページ、22:54:45〜23:36:08 UTC）に、上の 1 件以外の `automode-blocked` は無し。ただし、22:54 より前は読んでいない |
 | 他の修正側セッション | 本日の `[tdd]` セッション 3 本（#2774・#2778・#2776、いずれも利用側リポ）の記録の**末尾 100 件**を読み、`automode-blocked` は 0 件。ただし、読めたのは各セッションの最後の 約 10〜14 分分だけで、`has_more` が真。PR 作成後の払い出しがその範囲にあったかは確かめていない |
-| issue / PR コメント | `gh api` で #125 と #122 のコメントを引いたが、どちらも 0 件。リポ内の `docs/`・`plugins/`・`scripts/` を `classifier` / `automode-blocked` / `Destructive` で検索すると、`create_session` の拒否の記述は無く、`ready_wait_merge.sh` 起動の拒否（[`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/environment-facts.md)「環境の前提（実測状況）」:472）だけが出る（別のツール・別の件） |
+| issue / PR コメント | `gh api` で #125 と #122 のコメントを引いたが、どちらも 0 件。リポ内の `docs/`・`plugins/`・`scripts/` を `classifier` / `automode-blocked` / `Destructive` で検索すると、`create_session` の拒否の記述は無く、`ready_wait_merge.sh` 起動の拒否（[`runbook.md`](./review-dialogue-environment-facts.md)「環境の前提（実測状況）」:472）だけが出る（別のツール・別の件） |
 
 結論: **件数は計測不能。** 「何回も起きていそう」（オーナーの発言）は推測で、裏は取れていない。数えるには、修正側セッションごとに `list_events` を全ページ（`before_id` で遡る）読んで、`non_execution_kind: automode-blocked` かつ `remedy.tool` が `create_session` のものを数える必要がある。今回は、記録が大きく（1 ページが 90〜185 KB）、全セッション分を読み切れなかった。数え方は下の「再実行の手順」。
 

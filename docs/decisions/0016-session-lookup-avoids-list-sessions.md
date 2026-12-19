@@ -33,7 +33,7 @@
 ## 見直す条件
 
 - **C:** #127 / #128 で、`children=true` の行から相手を決められない（`session_context` が無く `get_session` の呼び足しが要る、ページが閉じないなど）と分かったら、C で消えるとした呼び足しの見込みを直す。
-- **A:** 2026-12-12 の #129 で、本物の `claude-code-remote` の出力を hook が差し替えられると確かめ（結果は [`environment-facts.md`](../../plugins/dev-workflow/skills/review-dialogue/environment-facts.md) 表 14 番）、#130 で入れた。以下は、取り消す条件として残す: #129 で、本物の `claude-code-remote` の出力を hook が差し替えられないと分かったら、A を閉じる（「決めたこと」の 2 を取り消す）。
+- **A:** 2026-12-12 の #129 で、本物の `claude-code-remote` の出力を hook が差し替えられると確かめ（結果は [`review-dialogue-environment-facts.md`](../research/review-dialogue-environment-facts.md) 表 14 番）、#130 で入れた。以下は、取り消す条件として残す: #129 で、本物の `claude-code-remote` の出力を hook が差し替えられないと分かったら、A を閉じる（「決めたこと」の 2 を取り消す）。
 - **B:** MCP 以外にセッションの一覧を引ける認証の口ができたら見直す。できれば、終了コード 2 の呼び足しをスクリプトの中に閉じ込められる（#148 以降、呼び足しは `call` 行で頼む）。
 
 ## 変えないもの

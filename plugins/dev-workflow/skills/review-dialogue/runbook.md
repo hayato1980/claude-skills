@@ -55,11 +55,11 @@
 scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|fixer> --issue <番号> [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
-`--want` は**探す側**: 自分がレビュー側なら `fixer`、修正側なら `reviewer`。対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head`。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。自分の除外は環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（`cse_` / `session_` の違いも吸収する）。`list_sessions` の `limit` の正本は `bundles.py` の `LIST_SESSIONS_LIMIT`（`call` 行が出す値。根拠は [`environment-facts.md`](./environment-facts.md) 表 10 番）。
+`--want` は**探す側**: 自分がレビュー側なら `fixer`、修正側なら `reviewer`。対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head`。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。自分の除外は環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（`cse_` / `session_` の違いも吸収する）。`list_sessions` の `limit` の正本は `bundles.py` の `LIST_SESSIONS_LIMIT`（`call` 行が出す値。根拠は [`review-dialogue-environment-facts.md`](../../../../docs/research/review-dialogue-environment-facts.md) 表 10 番）。
 
 標準出力の行頭の語は `call <tool> <json>` / `rerun --cursor <uuid>` / `found <id>` / `none` / `ambiguous <id>,<id>`。終了コードで次を決める。
 
-- **2** → 呼び足しが要る。`call` 行を**その引数のまま全部**呼び（引数を書き換えない。別の引数の結果は数えられず、rc 1 になる）、最後の `rerun` 行の `--cursor <uuid>` を付けて同じコマンドを再実行する。ページが足りないときも、`get_session` が要るときも同じ。アーカイブ済みの行が末尾から 200 件続けば、スクリプトがそこで打ち切る（件数で数えるので、`limit` を変えても打ち切りは変わらない。→ [`environment-facts.md`](./environment-facts.md) 表 10 番）。
+- **2** → 呼び足しが要る。`call` 行を**その引数のまま全部**呼び（引数を書き換えない。別の引数の結果は数えられず、rc 1 になる）、最後の `rerun` 行の `--cursor <uuid>` を付けて同じコマンドを再実行する。ページが足りないときも、`get_session` が要るときも同じ。アーカイブ済みの行が末尾から 200 件続けば、スクリプトがそこで打ち切る（件数で数えるので、`limit` を変えても打ち切りは変わらない）。
 - **1** → 呼び足しが失敗した・同じ呼び足しを 3 回頼んでも合う結果が無い・起点が記録に無い・引数が書き換えられた・入力の失敗。stderr の理由を読み、「相手を引けなかった」を明示して手順 3 へ進み、チェックインの中で人へ渡す。
 - **0** → 標準出力の 1 行で決める。
   - `found <session_id>` → それが相手。手順 2 へ。
@@ -477,10 +477,12 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 
 ## 環境の前提
 
-実測の記録は [`environment-facts.md`](./environment-facts.md)（手順を進めるのには引かなくてよい。手順を変える前に読む）。手順に効く結論:
+実測の記録は [`review-dialogue-environment-facts.md`](../../../../docs/research/review-dialogue-environment-facts.md)（手順を進めるのには引かなくてよい。手順を変える前に読む）。手順に効く結論:
 
 - **`fire_trigger` は使わない。** 相手に届かない。ポークは `create_trigger`（`persistent_session_id` ＋ `run_once_at`）で張る。
 - **`ListAgents` / `SendMessage` は兄弟セッションに届かない。** 相手へはポークとチェックインで届ける。
-- **`list_sessions` は `limit=20` から引く。** 件数は `limit` で決まらない。足りなければ `counterpart` の `rerun` で呼び足す。
+- **`list_sessions` は `counterpart` の `call` 行の引数のまま呼ぶ。** 件数は `limit` で決まらない。足りなければ `rerun` で呼び足す。
 - **`ready_wait_merge.sh` は直接・単独で叩く**（インタプリタを前置しない。分類器が止めることがある）。
 - **`autoMode` の散文ルールはプロジェクトの settings から読まれない。**
+- **`create_trigger` が出す MCP connector 警告は、既存セッションへの差し込み（ポーク）には当てはまらない。** 無視して進める。
+- **チェックインまで焚かれなくなったら、** レビュー側を常駐させず、往復のたびにオーナーが `review-dialogue` を再度払い出す逐次型に落とす。差分の基準点は毎回 merge-base なので、文脈を失っても読み直せる。
