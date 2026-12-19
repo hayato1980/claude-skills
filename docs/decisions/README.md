@@ -24,3 +24,4 @@
 | [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む |
 | [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | 払い出しの重複確認（`gate`）は、issue に残した払い出しの記録を読み、`list_sessions` の一覧を読まない |
 | [0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md) | 更新 hook は更新を待ち、読み込んだ版が古ければ新しい版の置き場所を文脈で渡す |
+| [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く |
