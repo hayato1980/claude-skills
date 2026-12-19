@@ -24,5 +24,5 @@
 | [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む |
 | [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない |
 | [0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md) | 更新 hook は更新を待ち、読み込んだ版が古ければ新しい版の置き場所を文脈で渡す |
-| [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く（残っている経緯の扱いは「見つけたら消す」に改めた） |
+| [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く（残っている経緯の扱いは「見つけたら消す」に、止める手段は CI の追加行の検査に改め、hook の差し込み文を対象に加えた） |
 | [0022](./0022-parent-routes-work-requests-to-dispatch.md) | 作業の依頼を受けた親は、自分で始めず dispatch に回す（SessionStart の差し込みで指し示す） |
