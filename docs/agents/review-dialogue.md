@@ -33,6 +33,7 @@ python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-
 python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 python scripts/ci/check_decision_numbers.py --root .
 python scripts/ci/check_link_anchors.py --root .
+python scripts/ci/check_history_in_added_lines.py --root . --base origin/main
 python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 python .github/actions/check-agent-headings/check_draft_ci.py --root .
