@@ -38,7 +38,7 @@ input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
 # dispatch された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
-FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling "
+FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling mattpocock-skills:writing-for-agents "
 
 dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
 dir="${dir:-${CLAUDE_PROJECT_DIR:-$PWD}}"

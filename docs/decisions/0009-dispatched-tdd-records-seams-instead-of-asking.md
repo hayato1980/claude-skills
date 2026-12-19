@@ -1,5 +1,7 @@
 # 0009: dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む
 
+> 追記（#74）の PR を作るフローの一覧に、[判断 0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) で `writing-for-agents` を足した。一覧は 0023 を正とする。
+
 ## 決めたこと
 
 - **`create-ccw-session` が dispatch した修正側（対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション）は、シームを自分で決める。** 上流 `tdd` の「テストを書く前にシームをユーザーと合意する」は、この判断で置き換える。修正側は AskUserQuestion を出さず、返事も待たない。
