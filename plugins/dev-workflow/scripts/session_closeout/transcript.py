@@ -75,8 +75,9 @@ class Record:
         raise ValueError(f"起点 {uuid} が記録に無い（サブエージェントの中、または別のセッションの記録を読んでいないか）")
 
     def _completed(self, tool: str, name: str) -> list[Call]:
+        """結果が返った呼び出しを、結果の行の順に返す。呼び出しと結果は id で対にし、結果が呼び出しより前に並んでいても読む（#353）。"""
         uses: dict[str, dict[str, Any]] = {}
-        out: list[Call] = []
+        results: list[tuple[int, dict[str, Any]]] = []
         for line, event in enumerate(self._events):
             message = event.get("message") if isinstance(event, dict) else None
             content = message.get("content") if isinstance(message, dict) else None
@@ -85,12 +86,17 @@ class Record:
                     raise ValueError(f"記録の content の要素の形が想定と違う: {type(part).__name__}")
                 if part.get("type") == "tool_use" and part.get("name") == name:
                     uses[part["id"]] = part.get("input") or {}
-                elif part.get("type") == "tool_result" and part.get("tool_use_id") in uses:
-                    if "content" not in part:
-                        raise ValueError("tool_result に content が無い")
-                    call_id = part["tool_use_id"]
-                    out.append(Call(id=call_id, tool=tool, input=uses[call_id], text=_blocks(part["content"]),
-                                    is_error=bool(part.get("is_error")), line=self._first_line + line))
+                elif part.get("type") == "tool_result":
+                    results.append((line, part))
+        out: list[Call] = []
+        for line, part in results:
+            call_id = part.get("tool_use_id")
+            if call_id not in uses:
+                continue
+            if "content" not in part:
+                raise ValueError("tool_result に content が無い")
+            out.append(Call(id=call_id, tool=tool, input=uses[call_id], text=_blocks(part["content"]),
+                            is_error=bool(part.get("is_error")), line=self._first_line + line))
         return out
 
 

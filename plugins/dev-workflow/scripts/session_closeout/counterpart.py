@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -74,6 +74,16 @@ def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, p
     return any(is_counterpart(s) for s in o.target.bundle(grouping))
 
 
+def _is_fixer_parent(candidate: Session | None, o: Options, issues: set[int] | None, prs: set[int] | None) -> bool:
+    """自分（レビュー側）の親（`--parent`）が、レビュー側でなければ修正側と認める。タグを持たない親（手元で開いたセッション）は、
+    親子の手がかりが対象との結びつきなので、対象のタグを補ってから `_confirmed` に通す（アーカイブ・自分・リポ・役割の規則は `group` のまま。#353）。
+    別の issue / PR のタグを持つ親には補わないので、従来どおり認めない。"""
+    if candidate and not candidate.issue_numbers() and not candidate.pr_numbers():
+        tag = f"issue-{o.target.issue}" if o.target.issue is not None else f"pr-{o.target.pr}"
+        candidate = replace(candidate, tags=(*candidate.tags, tag))
+    return _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch))
+
+
 def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] | None, prs: set[int] | None, *, required: bool) -> bool:
     candidate = _detail(results, child_id, required=required)
     # 自分が dispatch した子だけ（parent_session_id が自分）。別の親の子は決めない。
@@ -133,7 +143,7 @@ def solve(results: Results, o: Options) -> Verdict:
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent:
         candidate = _detail(results, parent, required=o.auto)
-        if _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch)):
+        if _is_fixer_parent(candidate, o, issues, prs):
             return Verdict("found", (parent,))
     if o.want == "reviewer":
         if o.child and _own_reviewer(results, o, o.child, issues, prs, required=o.auto):
@@ -186,8 +196,8 @@ def run(argv: list[str]) -> int:
                     "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に dispatch されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
-                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
-                    "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
+                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち（タグを一つも持たない手元のセッションも可。別の issue / PR のタグは不可）、"
+                    "修正側の条件を満たせば、ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
