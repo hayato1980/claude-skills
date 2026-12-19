@@ -22,22 +22,10 @@
 
 ## push 前に流すコマンド
 
-`.github/workflows/ci.yml` の `test` ジョブと同じものを手元で流す（Python 3.13、`jq`・`shellcheck`・`pytest`・`ruff`（`ci.yml` と同じ版。`pip install ruff==0.16.9`）が要る）。
+`.github/workflows/ci.yml` の `test` ジョブと同じ 1 本を手元で流す（Python 3.13、`jq`・`shellcheck`・`pytest`・`pyyaml`・`ruff`（`ci.yml` と同じ版。`pip install ruff==0.16.9`）・`npx` が要る）。検査の一覧は `scripts/ci/check_all.sh` にだけある。1 つ失敗しても残りを流し、最後に失敗した検査の名前を出して非 0 で終わる。
 
 ```bash
-shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh
-ruff check .
-python scripts/relays/gen.py --check
-python -m pytest tests -q
-python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
-python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-python scripts/ci/check_decision_numbers.py --root .
-python scripts/ci/check_link_anchors.py --root .
-python scripts/ci/check_history_in_added_lines.py --root . --base origin/main
-python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-python .github/actions/check-agent-headings/check_draft_ci.py --root .
-npx --yes @anthropic-ai/claude-code plugin validate .
+bash scripts/ci/check_all.sh
 ```
 
-公開リポの禁止語チェックは、`ci.yml` の「No private names」ステップの `git grep` をそのまま流す（語の一覧はそこにだけ置く）。
+履歴の検査は `origin/main` との差分を見る（`CHECK_HISTORY_BASE` で変える）。判断の番号検査に PR 番号を渡すときは `CHECK_PR_NUMBER`。

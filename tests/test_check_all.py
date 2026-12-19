@@ -1,0 +1,112 @@
+"""scripts/ci/check_all.sh: CI と手元の push 前確認が同じ 1 本を流す。"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+from conftest import REPO_ROOT
+
+CHECK_ALL = REPO_ROOT / "scripts" / "ci" / "check_all.sh"
+TOOLS = ("python", "ruff", "shellcheck", "git", "npx")
+
+
+def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str, str], Path]:
+    """呼び出しを log に 1 行ずつ記録する偽ツールを PATH の先頭に置く。failing のツールは終了コード 1。"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    for name in TOOLS:
+        # git は禁止語の `git grep` だけに使う。ヒット無しが終了コード 1。
+        code = (0 if name == "git" else 1) if name in failing else (1 if name == "git" else 0)
+        tool = bin_dir / name
+        tool.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {code}\n', encoding="utf-8")
+        tool.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    env.pop("CHECK_HISTORY_BASE", None)
+    env.pop("CHECK_PR_NUMBER", None)
+    return env, log
+
+
+def run_check_all(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+def test_runs_every_check_and_passes_when_all_pass(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    result = run_check_all(env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = log.read_text(encoding="utf-8")
+    for expected in ("shellcheck ", "ruff check .", "pytest tests -q", "check_absolute_paths.py", "plugin validate ."):
+        assert expected in calls, expected
+
+
+def test_a_failing_check_does_not_hide_the_later_ones_and_the_exit_code_is_nonzero(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path, failing=("ruff",))
+    result = run_check_all(env)
+    assert result.returncode != 0
+    calls = log.read_text(encoding="utf-8")
+    assert "ruff check ." in calls and "plugin validate ." in calls, "失敗のあとの検査も流す"
+
+
+def test_a_private_name_hit_fails_the_run(tmp_path: Path) -> None:
+    env, _ = fake_tools(tmp_path, failing=("git",))
+    assert run_check_all(env).returncode != 0
+
+
+def test_history_check_is_skipped_on_request_and_otherwise_diffs_against_the_given_base(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
+    assert "check_history_in_added_lines.py" not in log.read_text(encoding="utf-8")
+    log.unlink()
+    run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
+    assert "check_history_in_added_lines.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
+
+
+def test_decision_numbers_check_gets_the_pr_number_when_given(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_PR_NUMBER": "42"})
+    assert "check_decision_numbers.py --root . --pr 42" in log.read_text(encoding="utf-8")
+
+
+# --- 呼ぶ側と一覧の網羅 ---
+
+
+def push_section() -> str:
+    text = (REPO_ROOT / "docs" / "agents" / "review-dialogue.md").read_text(encoding="utf-8")
+    assert "\n## push 前に流すコマンド\n" in text, "利用側との契約の見出しは残す"
+    return text.split("\n## push 前に流すコマンド\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_push_section_runs_check_all_and_does_not_carry_a_copy_of_the_list() -> None:
+    section = push_section()
+    assert "bash scripts/ci/check_all.sh" in section
+    for copied in ("shellcheck lib/", "ruff check .", "pytest tests", "check_link_anchors.py"):
+        assert copied not in section, f"一覧のコピーが戻っている: {copied}"
+
+
+def test_ci_test_job_runs_check_all_and_does_not_carry_a_copy_of_the_list() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    runs = [step["run"] for step in workflow["jobs"]["test"]["steps"] if "run" in step]
+    assert any("scripts/ci/check_all.sh" in run for run in runs)
+    for run in runs:
+        assert "check_" not in run.replace("check_all.sh", ""), f"検査を ci.yml に直書きしない: {run}"
+        assert "pytest tests" not in run and "ruff check" not in run
+
+
+# 利用側リポの CI が action 経由で呼ぶ検査。このリポでは別の形で流している。
+CALLED_ELSEWHERE = {
+    "check_agent_headings.py": "check_heading_references.py が読み込んで呼ぶ",
+    "check_relays.py": "このリポの写しは gen.py --check と tests/test_relays.py が見る",
+}
+
+
+def test_every_check_script_is_called_by_check_all() -> None:
+    called = CHECK_ALL.read_text(encoding="utf-8")
+    scripts = [*(REPO_ROOT / "scripts" / "ci").glob("check_*.py"), *(REPO_ROOT / ".github" / "actions").glob("*/check_*.py")]
+    assert scripts
+    missing = [p.name for p in scripts if p.name not in called and p.name not in CALLED_ELSEWHERE]
+    assert not missing, f"check_all.sh が呼んでいない検査: {missing}"
