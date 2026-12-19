@@ -59,7 +59,7 @@ def hook(plugin_root: Path) -> int:
     issue = issue_of(creation.head)
     if issue is None:
         return 0
-    context = render(issue, str(plugin_root), _rules(plugin_root))
+    context = render(issue, str(plugin_root), _rules(plugin_root), wip=creation.wip)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}}, ensure_ascii=False))
     return 0
 

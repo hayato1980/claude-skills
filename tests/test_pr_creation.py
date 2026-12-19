@@ -294,6 +294,36 @@ class TestIssueOf:
         assert issue_of(head) is None
 
 
+class TestWorkInProgressMark:
+    """題の先頭の `[WIP]` は、途中経過の draft PR の印（#352）。`detect` が題を読み、`render` が「今すぐ」を「完了したと判断したら」に替える。"""
+
+    @pytest.mark.parametrize("title, wip", [("[WIP] 直す", True), ("[WIP]直す", True), ("直す", False), ("直す [WIP]", False), ("[wip] 直す", False)])
+    def test_mcp_title(self, title: str, wip: bool) -> None:
+        result = detect("mcp__github__create_pull_request", {"head": "claude/issue-1", "title": title}, None, cwd=CWD, read_file=lambda p: None)
+        assert result == PrCreation(head="claude/issue-1", wip=wip)
+
+    @pytest.mark.parametrize(
+        "cmd, wip",
+        [
+            ("gh api repos/o/r/pulls -f head=claude/issue-1 -f 'title=[WIP] 直す'", True),
+            ("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=直す", False),
+            ("gh api repos/o/r/pulls -f head=claude/issue-1 -f body='[WIP] と書いた本文' -f title=直す", False),
+            ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "[WIP] 直す"}\nEOF', True),
+            ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "直す"}\nEOF', False),
+        ],
+    )
+    def test_gh_api_title(self, cmd: str, wip: bool) -> None:
+        assert bash(cmd) == PrCreation(head="claude/issue-1", wip=wip)
+
+    def test_the_title_in_the_input_file_is_read(self) -> None:
+        body = json.dumps({"head": "claude/issue-1", "title": "[WIP] 直す"})
+        assert bash("gh api repos/o/r/pulls --input pr.json", files={"/work/pr.json": body}) == PrCreation(head="claude/issue-1", wip=True)
+
+    def test_the_title_comes_from_the_response_when_the_command_has_none(self) -> None:
+        response = json.dumps({"number": 5, "title": "[WIP] 直す", "head": {"ref": "claude/issue-1"}})
+        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1", response) == PrCreation(head="claude/issue-1", wip=True)
+
+
 class TestRender:
     RULES = "1. 返信の先頭に `[修正]` を付ける。\n2. resolve しない。\n\n自分で `/code-review` は回さない。"
 
@@ -333,6 +363,24 @@ class TestRender:
             return ctx.split("の「PR 作成後の自動レビュー dispatch」を", 1)[1].split("、ブランチ", 1)[1]
 
         assert tail(render(7, "/p", self.RULES)) == tail(render(7, "/p", self.RULES, pr_created=False))
+
+
+class TestRenderWorkInProgress:
+    RULES = "1. 返信の先頭に `[修正]` を付ける。"
+
+    def test_a_marked_pr_says_to_dispatch_when_it_is_judged_done_not_now(self) -> None:
+        ctx = render(7, "/p", self.RULES, wip=True)
+        assert "今すぐ" not in ctx
+        assert "作業中の印（題の先頭の `[WIP]`）" in ctx and "完了したと判断したら自分で実行せよ" in ctx
+
+    def test_an_unmarked_pr_is_unchanged(self) -> None:
+        assert render(7, "/p", self.RULES, wip=False) == render(7, "/p", self.RULES)
+
+    def test_the_procedure_is_the_same_for_a_marked_pr(self) -> None:
+        def tail(ctx: str) -> str:
+            return ctx.split("、ブランチ", 1)[1]
+
+        assert tail(render(7, "/p", self.RULES, wip=True)) == tail(render(7, "/p", self.RULES))
 
 
 class TestRenderMain:
@@ -394,6 +442,16 @@ class TestHookMain:
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "x"}})
         code, out, err = self.run(payload, monkeypatch, capsys)
         assert (code, out) == (1, "") and "boom" in err
+
+    def test_a_marked_title_gets_the_when_done_wording(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        def run(title: str) -> str:
+            payload = json.dumps({"tool_name": "mcp__github__create_pull_request", "tool_input": {"head": "claude/issue-9", "title": title}})
+            code, out, _ = self.run(payload, monkeypatch, capsys)
+            assert code == 0
+            return json.loads(out)["hookSpecificOutput"]["additionalContext"]
+
+        assert "今すぐ実行せよ" in run("直す") and "今すぐ" not in run("[WIP] 直す")
+        assert "完了したと判断したら自分で実行せよ" in run("[WIP] 直す")
 
     def test_missing_runbook_section_still_dispatches_with_a_warning(self, monkeypatch: pytest.MonkeyPatch,
                                                                      capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:

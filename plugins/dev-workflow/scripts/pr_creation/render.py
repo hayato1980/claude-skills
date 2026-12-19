@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool = True) -> str:
-    """`rules` は runbook「hook が差し込む最低限」の節の本文。無ければ runbook を読む案内に替える。"""
-    lead, verb = (
-        (f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、", "今すぐ")
-        if pr_created
-        else (f"claude/issue-{issue} の PR（draft）を作ったら、subscribe してターンを終える前に、", "自分で")
-    )
+def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool = True, wip: bool = False) -> str:
+    """`rules` は runbook「hook が差し込む最低限」の節の本文。無ければ runbook を読む案内に替える。
+    `wip` は PR の題に作業中の印（`detect.WIP_MARK`）がある。作った PR は途中経過なので、「今すぐ」でなく「完了したと判断したら自分で」にする。"""
+    if not pr_created:
+        lead, verb = f"claude/issue-{issue} の PR（draft）を作ったら、subscribe してターンを終える前に、", "自分で"
+    elif wip:
+        lead = f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションだが、題に作業中の印（題の先頭の `[WIP]`）があるので途中経過と見なす。subscribe してターンを終える前に、"
+        verb = "完了したと判断したら自分で"
+    else:
+        lead, verb = f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、", "今すぐ"
     msg = lead
     msg += f"オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の {plugin_root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー dispatch」を"
     msg += f"{verb}実行せよ（対象 issue: #{issue}、ブランチ claude/issue-{issue}）。"
