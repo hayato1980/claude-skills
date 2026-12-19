@@ -47,7 +47,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 
 **`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
-判定（候補の絞り込み・自分の除外・向き・曖昧なときの拒否）はスクリプトが持ち、次の動きは出力が言う（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)、[判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。**相手はスクリプトの判定で決める。**
+判定（候補の絞り込み・自分の除外・向き・曖昧なときの拒否）はスクリプトが持つ。規則はこの文書に写さず、`counterpart --help` と出力が正本（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。**相手をスクリプトを通さず自分で決めない。**
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|fixer> --issue <番号> [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
@@ -57,8 +57,9 @@ scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|
 - 対象ブランチは既定で `claude/issue-<番号>`。head が違う PR は `--head`。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <head ブランチ>`。
 - 自分の記録を引けない修正側は、`--since` に対象の issue（または PR）の `created_at` を渡す。
 - `scripts/ci/` の中継は `bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
-- `ambiguous` は、同じ issue に子が 2 本走っている異常。1 本を選ばず、ポークは撃たずに手順 3 へ進み、チェックインの中で人へ渡す。
-- 人へ渡すとき（中継が無い・失敗するときも）は、「相手を引けなかった」と明示して手順 3 へ進む。
+- `call` 行は引数のまま全部呼び、最後の `rerun` 行の引数を付けて同じコマンドを再実行する（判定が出るまで。結果は記録から読むので保存しない。→ [判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。終了コード 1 は stderr の理由を添えて人へ渡す。
+- `ambiguous` は、同じ issue に子が 2 本走っている異常。1 本を選ばず、ポークは撃たずに人へ渡す。
+- 人へ渡すとき（中継が無い・失敗するときも）は、「相手を引けなかった」と明示する。
 
 #### list_events の保存ファイルの読み方
 
@@ -79,13 +80,14 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 ```
 
 - **ポークの本文には PR 番号だけを載せる。** 一次情報は PR にあり、指摘の要約を載せると情報源が 2 つになって食い違う。
-- **起こす手段は `create_trigger` のポークだけ。** `fire_trigger`・`ListAgents`・`SendMessage` は相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
+- **`fire_trigger`・`ListAgents`・`SendMessage`（ハーネスのピアメッセージ）は使わない。** 相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
 
 ### 3. 自己チェックインを張り直す
 
 `close` の最後の `do send_later …` が張り直し。`delete_trigger` が先なので、待っているチェックインは常に 1 本。
 
 - 間隔は段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）。段を上げるのは `wait` だけで、ラウンドを閉じれば段 1 に戻る（規則は `triggers.py` が正本）。
+- `next-checkin` の時刻は、そのターンの最後の要約（`post_turn_summary` の `status_detail`）に書く。待つ側は `IDLE` でターンを終えるので、時刻が無いと「正常に待っている」と「止まっている」が外から区別できない。
 - チェックインは往復が人手なしで進むことの**保証**で、ポークの予備ではない。
 - 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。
 
@@ -106,7 +108,7 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 チェックインで起きたら、`roundtrip wait` で次を決め、出力の行に従う。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--open-threads <数>] [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--open-threads <数>] [--cursor <直前の rerun 行の値>]
 ```
 
 - 修正側で未対応スレッドが残っているときは `--open-threads <数>` を付ける（レビュー側では付けない。[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）。

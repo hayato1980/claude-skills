@@ -15,7 +15,7 @@
 
 `claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を待たず、subscribe してターンを終える前に行う。
 
-1. **相手（レビュー側）が既にいないか確かめる。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` を実行する。次の動きは出力の `次:` 行に従い、引数の渡し方は [runbook](../review-dialogue/runbook.md)「1. 相手を引く」に従う（判定の規則は → [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
+1. **相手（レビュー側）が既にいないか確かめる。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` を実行する。`call` / `rerun` と終了コードの扱いは [runbook](../review-dialogue/runbook.md)「1. 相手を引く」に従う（判定の規則は → [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
    - `found <session_id>` → dispatch しない（2 本走ると相手を引けなくなる）。
    - `none` → 手順 2 へ。
    - `ambiguous …`、終了コード 1（`get_session` の失敗を含む）→ dispatch せず人へ渡す。
