@@ -84,3 +84,15 @@ def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
 
 def test_a_missing_vocabulary_line_is_unreadable(tmp_path: Path) -> None:
     assert run(tmp_path, runbook=RUNBOOK.replace("語彙:", "用語:")).returncode == 3
+
+
+def test_fails_on_a_word_without_a_kind_or_text(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("api-error 1 do 人へ渡す", "api-error 1"))
+    assert proc.returncode == 1
+    assert "api-error" in proc.stderr
+
+
+def test_fails_on_a_kind_that_is_neither_do_nor_judge(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("ci-red 1 judge", "ci-red 1 maybe"))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr

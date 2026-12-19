@@ -3,7 +3,8 @@
 
 このリポ自身の CI 用（利用側リポへは配らない）。テキストを走査すること自体が目的なので、テストではなく CI のステップに置く（判断 0007）。
 
-正本（--words）の各行は `<語> <終了コード> <do|judge> <次にやること>`（この検査が見るのは先頭の 2 列）。次を調べる:
+正本（--words）の各行は `<語> <終了コード> <do|judge> <次にやること>`。次を調べる:
+  - 全語が `do` か `judge` と、空でない次にやること（第 3・4 列）を持つ。
   - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
   - runbook 7-2c の「語彙:」行が、正本と同じ語を同じ終了コードの組で挙げている。
   - runbook 7-2c の表の第 1 列にある語らしいもの（バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にある。
@@ -29,14 +30,18 @@ SCRIPT_WORDS = re.compile(r'(?:\bdie\s+|\bRESULT=")([a-z]+(?:-[a-z]+)*)')
 TICKED = re.compile(r"`([^`]+)`")
 
 
-def read_words(path: Path) -> dict[str, int]:
+def read_words(path: Path) -> tuple[dict[str, int], list[str]]:
+    """正本の語と終了コード、第 3・4 列の不備（`<語>: ...`）を返す。"""
     words: dict[str, int] = {}
+    problems: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        word, code, *_ = line.split()
+        word, code, *rest = line.split(maxsplit=3)
         words[word] = int(code)
-    return words
+        if len(rest) < 2 or rest[0] not in {"do", "judge"} or not rest[1].strip():
+            problems.append(f"{path}: {word}: 第 3 列は do / judge、第 4 列は空でない次にやること")
+    return words, problems
 
 
 def vocabulary_line(body: str) -> dict[str, int]:
@@ -63,8 +68,7 @@ def table_first_column_words(body: str) -> set[str]:
 
 
 def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
-    canonical = read_words(words_file)
-    problems: list[str] = []
+    canonical, problems = read_words(words_file)
 
     emitted = set(SCRIPT_WORDS.findall(script.read_text(encoding="utf-8")))
     for w in sorted(emitted - canonical.keys()):
