@@ -96,14 +96,14 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 | 知見（SKILL.md・判断記録・runbook・台帳を書き換えるべきもの） | 「起票の基準」を満たせば **新規 issue** にして、それを dispatch の候補にする。満たさなければ関係する issue・PR へのコメント。ファイルの書き換えをこのセッションで始めない |
 | 起票の基準を満たさない改善案・知見（関係する open issue・PR が無く、その文脈だけでは閉じないもの） | 下の「観察の記録」で **観察 issue**（ラベル `observation`）に記録して回数を数える。関係する open issue・PR があるものは、そこへのコメントで閉じる |
 
-#### 起票の基準（既定は起票しない）
+#### 起票の基準
 
 新規 issue にしてよいのは、次の**両方**を満たすものだけ。
 
 1. **直さないと実害が出る。** 本番・実験・CI のどれかで、何が壊れるか・何を誤るかを 1 行で言える。その 1 行を承認表の理由列に書く
 2. **コメントでは足りない。** 既存の open issue・open PR へのコメントで済むなら、そちらにする
 
-どちらかを言えないもの（文書への一言、念のための測定、好みの整理、思いついた改善）は起票しない。関係する open issue・PR があればそこへコメント、無ければ「観察の記録」で記録する。迷ったら起票しない側に倒す。
+どちらかを言えないもの（文書への一言、念のための測定、好みの整理、思いついた改善）は起票しない。関係する open issue・PR があればそこへコメント、無ければ「観察の記録」で記録する。
 
 #### 観察の記録（起票の基準を満たさない改善案を捨てない）
 
@@ -115,20 +115,9 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 - **ここでは格上げを判断しない。** 記録するだけ。格上げと減衰 close の閾値と案の出し方は [`issue-inventory`](../issue-inventory/SKILL.md) 手順 6b が持つ
 - **置き場所**: プラグイン宛ての観察は `hayato1980/claude-skills` に記録する。利用側リポ固有のものは利用側リポに記録する。公開リポの観察には、対象リポの名前・パス・ホスト名・業務ドメインの語を書かない。`hayato1980/claude-skills` への書き込みの権限（`add_repo`）と、拒否されたときの「文面を渡す」は [`retro-closeout`](../retro-closeout/SKILL.md) 手順 4 のとおり。記録の行も対象にする
 
-#### 重複の確認（黙って飛ばさない）
+#### 重複の確認
 
-起票案ごとに、次の 3 つと突き合わせる。どれかと同じ件なら、起票をやめてその issue・PR へのコメントに切り替える。
-
-- **open の issue**
-- **open の PR**（同じ直しの PR が既に出ていることがある）
-- **当日に作られた issue（closed を含む）**（兄弟セッションが同じ反省から起票していることがある）
-
-手段は、使えるものを上から順に使う。
-
-1. `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'`（PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）
-2. 検索が使えなければ、`gh api -X GET repos/{owner}/{repo}/issues -f state=all -f sort=created -f direction=desc`（当日分）と `gh api -X GET repos/{owner}/{repo}/pulls -f state=open` のタイトルを突き合わせる
-
-確認できなかった起票案は、承認表の理由列に「重複未確認（理由: …）」と書いて出す。確認を飛ばしたまま、何も書かずに起票案を載せない。
+起票案ごとに、open の issue・open の PR・当日に作られた issue（closed を含む）を `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'` で引く（PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）。同じ件があれば、起票をやめてその issue・PR へのコメントに切り替える。引けなかった起票案は、承認表の理由列に「重複未確認（理由: …）」と書いて出す。
 
 この承認表の中でも突き合わせる。複数の束から同じ起票案が出たら 1 行にまとめ、理由列に出どころの束を並べる。
 

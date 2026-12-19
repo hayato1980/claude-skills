@@ -26,12 +26,7 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 
 ## 何をするか
 
-1. （draft の PR だけ・設定のあるリポだけ）手元ゲートを実行する。手元の HEAD が PR の head と一致し、作業ツリーに未コミットの変更が無いことを先に確かめ、満たさなければコマンドを走らせず ready にしない。いずれかのコマンドが非 0 でも ready にしない。すでに ready の PR では実行しない
-2. PR を ready 化する（GraphQL。agent proxy が 403 で止めたときだけ REST shim へフォールバック）
-3. 30 秒間隔・最大 40 分で CI の check run を見て、`pr-merge-gate.md` のジョブがすべて success になるのを待つ
-4. `--no-merge` が無く green なら、判定した head SHA を指定して squash マージする（待機中に head が変わっていたら GitHub が 409 を返し、マージしない）
-
-`--no-merge` 付きでは、手順 3 の green で「CI green。マージせずに止めます。」と出して終了コード 0 で終わる。赤・タイムアウト等は付けないときと同じ。赤・タイムアウト・判定不能のときはマージしない。draft へ戻すのはスクリプトの仕事ではない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。
+赤・タイムアウト・判定不能のときはマージせず、draft にも戻さない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。`--no-merge` では green で止まり、終了コード 0 で終わる。
 
 ## 手元ゲートの抜け道 `--skip-local-gate "<理由>"`
 
@@ -41,8 +36,3 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 
 - `review-dialogue` のレビュー側。分岐は runbook 7-2a（`needs-owner-merge` は `--no-merge`）・7-2b・7-2c に従う。
 - オーナーが手元で `/ready-merge` と打つ。このスキルは `disable-model-invocation: true` なので、モデルは `Skill(ready-merge)` を呼ばずスクリプトを直接叩く。
-
-## 手動確認手順
-
-- draft PR に対して実行し、「ready 化 → CI green → マージ」まで通ること
-- CI を意図的に失敗させた draft PR に対して実行し、「報告して非ゼロ終了（マージしない）」こと
