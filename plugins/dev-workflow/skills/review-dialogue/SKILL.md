@@ -109,12 +109,12 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
-全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を `<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b もこの節に含まれる）。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
+全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を `<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b もこの節に含まれる。結果が `merged` 以外のときの対応表 7-2c は独立の節で、`"7-2c. 結果が merged 以外のとき —— 結果の対応表"` を同じ形で引く）。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
 
 - **マージ前に毎回、差分を見てオーナーマージ対象かを判定する。** 触ったファイルではなく、マージで本番の振る舞いや決定が変わるかで判定し、`docs/agents/review-dialogue.md` の基準表の行と差分の該当箇所を**名指しできるときだけ** `needs-owner-merge` を付ける（「迷ったら付ける」はしない。前例もたどらない）。外すことはしない（外せるのはオーナーだけ）。
 - **当たった行が判断の新設・変更なら**、承認依頼スレッドを立ててから 7-2a へ進む（runbook 7-1a）。
 - **ready 化の前に毎回、PR 本文が最終の差分と一致しているかを見る**（`needs-owner-merge` の経路でも）。食い違いは指摘スレッドにして往復へ戻す（runbook 7）。
 - **表に無い中身の判断待ち**（issue がオーナー判断とした差分・受け入れ条件の未達など）はラベルにせず、draft のまま `[レビュー] オーナー判断待ち` と `ready-for-human` で人へ渡す（runbook 7-1）。
 - **`needs-owner-merge` 付き** → `scripts/ci/ready_wait_merge.sh --plugin-root <根> --no-merge <PR番号>`（バックグラウンド・単独）で ready 化し、**CI の結果を見届けて**マージせずに止まる。赤なら draft に戻して往復へ（runbook 7-2a）。
-- **それ以外** → ready 化の前に `mergeable_state` を見て、`dirty` なら ready にせず下の CI 赤と同じく修正側へ返す。そうでなければ `scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>` を**バックグラウンドで**、**先頭に `bash` を付けず、ほかのコマンドと `&&` でつながず単独で**起動し（許可ルールに一致させるため）、green ならマージまで。auto mode の権限判定で拒否されたら迂回せず、runbook 7-2b の表どおり人へ渡す。CI が赤、またはマージ時にコンフリクト（`405 not mergeable`）なら**自分で draft に戻し**、失敗を指摘スレッドとして投稿して往復に戻る。**原因の判断と修正は修正側の仕事**（→ runbook「修正側の手順」4。レビュー側は引かない）なので、レビュー側は直さない。
+- **それ以外** → ready 化の前に `mergeable_state` を見て、`dirty` なら ready にせず下の CI 赤と同じく修正側へ返す。そうでなければ `scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>` を**バックグラウンドで**、**先頭に `bash` を付けず、ほかのコマンドと `&&` でつながず単独で**起動し（許可ルールに一致させるため）、green ならマージまで。auto mode の権限判定で拒否されたら迂回せず、runbook 7-2c の表どおり人へ渡す。CI が赤、またはマージ時にコンフリクト（`405 not mergeable`）なら**自分で draft に戻し**、失敗を指摘スレッドとして投稿して往復に戻る。**原因の判断と修正は修正側の仕事**（→ runbook「修正側の手順」4。レビュー側は引かない）なので、レビュー側は直さない。
 - チェックインを消すのは、マージ（または ready 化後の CI green）を確認してから。
