@@ -44,7 +44,7 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 
 | ファイル | 読む見出し | 中身 |
 |---|---|---|
-| `docs/agents/ccw-dispatch.md` | `## dispatch を止めるラベル`（無ければ旧い名前の `## 払い出しを止めるラベル`） | dispatch しない・止めて聞くラベル（[門](#dispatch-する前の門)） |
+| `docs/agents/ccw-dispatch.md` | `## dispatch を止めるラベル` | dispatch しない・止めて聞くラベル（[門](#dispatch-する前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
 | 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ `effort` を渡さない） |
@@ -79,7 +79,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ## dispatch する前の門
 
-ラベルの語彙は `## dispatch を止めるラベル`（無ければ旧い名前の `## 払い出しを止めるラベル`）から読む。`review-dialogue` の dispatch にも効く。
+ラベルの語彙は `## dispatch を止めるラベル` から読む。`review-dialogue` の dispatch にも効く。
 
 | issue の状態 | どうするか |
 |---|---|

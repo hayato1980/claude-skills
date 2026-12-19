@@ -8,7 +8,7 @@
 |---|---|---|
 | `ready-for-human` | dispatch しない | 人の判断・操作が要る |
 | `wontfix` | dispatch しない | 対応しないと決めた |
-| `deferred` | dispatch しない | 棚卸しで「今はやらない」と判断した（ラベルは未作成） |
+| `deferred` | dispatch しない | 棚卸しで「今はやらない」と判断した |
 | `duplicate` | dispatch しない | 統合先の issue で進める |
 | `question` | 止めて聞く | 決まっていないことが残っている |
 
