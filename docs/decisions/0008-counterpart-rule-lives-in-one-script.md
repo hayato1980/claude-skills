@@ -7,7 +7,7 @@
 ## 決めたこと
 
 - **往復の「相手」を引く規則は `session_closeout counterpart` の 1 か所だけに置く。** 候補の絞り込み（アーカイブ済み・自分・対象タグ無し・別リポ）、向き（`--want reviewer|fixer`）、`get_session` での revision の確認、曖昧なときは 1 本を選ばず拒否、はここが持つ。対象ブランチは既定で `claude/issue-<番号>`、head がそれと違う PR は `--head` で渡す（`--issue` と併用できる）。自分の session id が決まらないときは、自分の除外が黙って無効になるので終了コード 1 で止める。結果は `found <id>` / `none` / `ambiguous <id>,…`。
-- runbook・create-ccw-session・retro-closeout・`pr-review-dispatch` hook は「スクリプトを呼ぶ」ことと、出力では決められない判断だけを書く。規則も、状態ごとの次の動き（`call` 行を呼んで再実行する・`found` / `none` / `ambiguous` のそれぞれで何をする・人へ渡す）も写さない。次の動きは、スクリプトが出力の `次:` 行で言う（→ [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) 決めたこと 7）。prose に残る判断は、相手をスクリプトを通さず自分で決めない、中継が無ければ相手を引けなかったと明示して人へ渡す、の類。
+- runbook・create-ccw-session・retro-closeout・`pr-review-dispatch` hook は「スクリプトを呼ぶ」ことと、出力では決められない判断だけを書く。規則も、状態ごとの次の動き（`call` 行を呼んで再実行する・`found` / `none` / `ambiguous` のそれぞれで何をする・人へ渡す）も写さない。次の動きは、スクリプトが出力の `次:` 行で言う（→ [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) 決めたこと 7）。prose に残る判断は、相手をスクリプトを通さず自分で決めない、`ambiguous` でも 1 本を選ばない、中継が無ければ相手を引けなかったと明示して人へ渡す、の類。判断は、出力の `次:` 行と言っていることが重なっても残してよい（写さないのは、出力を読めば分かる動きの説明のほう）。
 - **中継（`scripts/ci/session_closeout.sh`）が無い・失敗したときは「相手を引けなかった」と明示して人へ渡す。** 古い prose の手順（`list_sessions` を `jq` で読む）は逃げ道として残さない。残すと規則が 2 か所になり、また割れる。
 - review-dialogue を使うリポも、`scripts/ci/session_closeout.sh` の中継と許可ルール `Bash(scripts/ci/session_closeout.sh*)` が必須になる。
 - `list_events` の保存ファイルを読む 1 行も `events` サブコマンドへ出し、fixture で呼んで確かめる。
