@@ -1,15 +1,13 @@
 ---
 name: create-ccw-session
-description: "起票済みの GitHub issue を、オーナーが承認したフロー（指定が無ければ親が案を出す）で子の CCW（Claude Code Web）セッションへ dispatch する。「この issue を CCW で進めて」「#NNN を tdd で dispatch して」「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」「子セッションを立てて」で発動。"
+description: "起票済みの GitHub issue を、オーナーが承認したフロー（指定が無ければ親が案を出す）で子の CCW（Claude Code Web）セッションへ dispatch する。「#NNN を tdd で dispatch して」「この issue を CCW で進めて」で発動。"
 argument-hint: "#683 [#684 ...] [フロー語 (tdd|writing-for-agents|domain-modeling|review-dialogue|diagnosing-bugs|grilling|...)]"
 allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__claude-code-remote__set_session_tags, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_sessions, Bash(scripts/ci/session_closeout.sh*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(find:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
-Use this skill when: handing an already-filed GitHub issue to a child CCW session, on a flow the owner has approved, instead of doing the work in this session.
-
 対象: $ARGUMENTS
 
-**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根）の絶対パス。中継はその版のスクリプトを呼ぶ（→ README「各リポに置く中継スクリプト」）。
+**`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
 引数が空なら、issue 番号を聞き返して終わる。引数が PR（`gh api repos/{owner}/{repo}/issues/<番号>` に `pull_request` がある）なら [`pr-without-issue.md`](./pr-without-issue.md) に従う。
 
@@ -55,12 +53,6 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
 ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
-
-## 発動トリガー
-
-- 「#NNN を tdd で dispatch して」「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」
-- 「この issue を CCW で進めて」「子セッションを立てて」→ 親が[フロー案](#フロー案の出し方)を出す
-- `/create-ccw-session #NNN [<フロー語>]`（正式名 `/dev-workflow:create-ccw-session`）
 
 ## 手順
 

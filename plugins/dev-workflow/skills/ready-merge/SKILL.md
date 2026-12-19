@@ -6,11 +6,9 @@ disable-model-invocation: true
 allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 ---
 
-Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-gate "<理由>"] [PR番号]` to run the PR merge gate by hand.
-
 対象: $ARGUMENTS
 
-`scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` は、このスキルが読み込まれたときに示される base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号・`--no-merge`・`--skip-local-gate "<理由>"` を、指定されたものだけ順不同で渡す。PR 番号を省略するとスクリプトが現在のブランチの open PR を解決する。
+`scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` はこのスキルの base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号・`--no-merge`・`--skip-local-gate "<理由>"` を、指定されたものだけ順不同で渡す。PR 番号を省略するとスクリプトが現在のブランチの open PR を解決する。
 
 **起動の形（単独・バックグラウンド・先頭に `bash` を付けない）は、[runbook](../review-dialogue/runbook.md) 7-2b「起動の形」が正本。** 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはその形だけ。
 
