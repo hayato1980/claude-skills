@@ -18,14 +18,14 @@ _TRUNCATED_MARKERS = ("persist limit; only the first", "the saved file contains 
 
 @dataclass(frozen=True)
 class Call:
-    """1 回の MCP 呼び出し。`text` は結果のブロックをつないだ本文、`uuid` は結果の記録行の uuid。"""
+    """1 回の MCP 呼び出し。`text` は結果のブロックをつないだ本文、`line` は結果の行の、元の記録全体の中での位置（0 始まり。`after` で切り出した後も変わらない）。"""
 
     id: str
     tool: str
     input: dict[str, Any]
     text: str
     is_error: bool
-    uuid: str | None
+    line: int
 
 
 def _blocks(content: Any) -> str:
@@ -36,52 +36,62 @@ def _blocks(content: Any) -> str:
     raise ValueError(f"tool_result の content の形が想定と違う: {type(content).__name__}")
 
 
-def calls(lines: list[str], tool: str) -> list[Call]:
-    """MCP ツール `tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
-    return _completed(lines, tool, TOOL_PREFIX + tool)
+class Record:
+    """セッションの記録。行を最初に 1 回だけ JSON として読み、以降の問い（呼び出し・起点・位置）は読んだ結果から答える。"""
 
+    def __init__(self, events: list[Any], first_line: int = 0) -> None:
+        self._events = events
+        self._first_line = first_line
 
-def bash_calls(lines: list[str]) -> list[Call]:
-    """Bash の呼び出しのうち結果が返ったものを、記録の順に返す（`input` は `{"command": …}`）。"""
-    return _completed(lines, "Bash", "Bash")
+    @classmethod
+    def from_lines(cls, lines: list[str]) -> Record:
+        return cls([json.loads(line) if line.strip() else None for line in lines])
 
+    @classmethod
+    def read(cls, session_id: str) -> Record:
+        return cls.from_lines(record(session_id).read_text(encoding="utf-8").splitlines())
 
-def last_uuid(lines: list[str]) -> str | None:
-    """記録の最後のイベントの uuid。uuid の無い行は飛ばす。"""
-    for line in reversed(lines):
-        uuid = json.loads(line).get("uuid") if line.strip() else None
-        if uuid:
-            return str(uuid)
-    return None
+    def calls(self, tool: str) -> list[Call]:
+        """MCP ツール `tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
+        return self._completed(tool, TOOL_PREFIX + tool)
 
+    def bash_calls(self) -> list[Call]:
+        """Bash の呼び出しのうち結果が返ったものを、記録の順に返す（`input` は `{"command": …}`）。"""
+        return self._completed("Bash", "Bash")
 
-def after(lines: list[str], uuid: str) -> list[str]:
-    """uuid のイベントより後の行。そのイベントが記録に無ければ ValueError。"""
-    for i, line in enumerate(lines):
-        if line.strip() and json.loads(line).get("uuid") == uuid:
-            return lines[i + 1:]
-    raise ValueError(f"起点 {uuid} が記録に無い（サブエージェントの中、または別のセッションの記録を読んでいないか）")
+    def last_uuid(self) -> str | None:
+        """記録の最後のイベントの uuid。uuid の無い行は飛ばす。"""
+        for event in reversed(self._events):
+            uuid = event.get("uuid") if isinstance(event, dict) else None
+            if uuid:
+                return str(uuid)
+        return None
 
+    def after(self, uuid: str) -> Record:
+        """uuid のイベントより後。そのイベントが記録に無ければ ValueError。"""
+        for i, event in enumerate(self._events):
+            if isinstance(event, dict) and event.get("uuid") == uuid:
+                return Record(self._events[i + 1:], self._first_line + i + 1)
+        raise ValueError(f"起点 {uuid} が記録に無い（サブエージェントの中、または別のセッションの記録を読んでいないか）")
 
-def _completed(lines: list[str], tool: str, name: str) -> list[Call]:
-    uses: dict[str, dict[str, Any]] = {}
-    out: list[Call] = []
-    for line in lines:
-        event = json.loads(line)
-        message = event.get("message") if isinstance(event, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        for part in content if isinstance(content, list) else []:
-            if not isinstance(part, dict):
-                raise ValueError(f"記録の content の要素の形が想定と違う: {type(part).__name__}")
-            if part.get("type") == "tool_use" and part.get("name") == name:
-                uses[part["id"]] = part.get("input") or {}
-            elif part.get("type") == "tool_result" and part.get("tool_use_id") in uses:
-                if "content" not in part:
-                    raise ValueError("tool_result に content が無い")
-                call_id = part["tool_use_id"]
-                out.append(Call(id=call_id, tool=tool, input=uses[call_id], text=_blocks(part["content"]),
-                                is_error=bool(part.get("is_error")), uuid=event.get("uuid")))
-    return out
+    def _completed(self, tool: str, name: str) -> list[Call]:
+        uses: dict[str, dict[str, Any]] = {}
+        out: list[Call] = []
+        for line, event in enumerate(self._events):
+            message = event.get("message") if isinstance(event, dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            for part in content if isinstance(content, list) else []:
+                if not isinstance(part, dict):
+                    raise ValueError(f"記録の content の要素の形が想定と違う: {type(part).__name__}")
+                if part.get("type") == "tool_use" and part.get("name") == name:
+                    uses[part["id"]] = part.get("input") or {}
+                elif part.get("type") == "tool_result" and part.get("tool_use_id") in uses:
+                    if "content" not in part:
+                        raise ValueError("tool_result に content が無い")
+                    call_id = part["tool_use_id"]
+                    out.append(Call(id=call_id, tool=tool, input=uses[call_id], text=_blocks(part["content"]),
+                                    is_error=bool(part.get("is_error")), line=self._first_line + line))
+        return out
 
 
 def _saved_text(path: str) -> str:

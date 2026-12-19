@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
+_TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
 _WRAPPER_KEYS = frozenset({"content", "stdout", "is_error", "type"})
 
 
@@ -215,6 +217,12 @@ def read_trigger(text: str) -> TriggerDetail:
     if isinstance(last_run.get("status"), str):  # 実測: `ROUTINE_RUN_STATUS_SUCCEEDED`。接頭辞を外して `SUCCEEDED` / `FAILED` で比べる
         last_run["status"] = last_run["status"].removeprefix("ROUTINE_RUN_STATUS_")
     return TriggerDetail(id=body.get("id"), last_run=last_run, ended_reason=body.get("ended_reason") or None)
+
+
+def read_trigger_id(text: str) -> str | None:
+    """`create_trigger` / `send_later` の結果の予約 id（`trig_…`）。読めなければ None。"""
+    found = _TRIGGER_ID.search(text)
+    return found.group(0) if found else None
 
 
 Body = SessionsPage | SessionDetail | EventsPage | TriggersPage | TriggerDetail
