@@ -2,7 +2,7 @@
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing`（`end` で消すものが無い）。
+`warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外の予約。手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 `wait --open-threads <数>` は修正側用: 段を使い切って未対応スレッドが残れば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
@@ -53,18 +54,25 @@ def _trigger_id(call: transcript.Call) -> str | None:
     return results_mod.read_trigger_id(transcript.result_text(call.text))
 
 
-def _own_checkin_ids(record: transcript.Record, pr: int) -> list[str]:
-    """消す自分のチェックインの予約 id。記録のこの PR の最後の `send_later`（チェックイン）だけ（`list_triggers` は引かない。#196）。
+def _own_checkin(record: transcript.Record, pr: int) -> tuple[str | None, str]:
+    """消す自分のチェックインの予約 id と、消すものが無いときの理由。記録のこの PR の最後の `send_later`（チェックイン）だけを見る（`list_triggers` は引かない。#196）。
     未起動でありうるのは最後の 1 本だけ: `close` は張り直す前に消し、`wait` は前の段が起動してから次を張る。
     結果から id を読めないときは、消し漏らして後で起動しえるので人へ渡す。"""
     sends = [c for c in record.calls("send_later") if not c.is_error and (n := _name(c)) and n.pr == pr and n.kind == "checkin"]
     if not sends:
-        return []
+        return None, f"記録に PR #{pr} のチェックイン（send_later）が無い。名前が規則（`[往復] PR #{pr} チェックイン <段>/<総数>`）の外の予約は拾えない"
     tid = _trigger_id(sends[-1])
     if tid is None:
         raise Handoff("最後のチェックイン（send_later）の結果から予約の id を読めない。消し漏らして後で起動しえるので、人へ渡す")
     deleted = {str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error}
-    return [] if tid in deleted else [tid]
+    if tid in deleted:
+        return None, f"記録の最後のチェックイン {tid} は delete_trigger 済み"
+    return tid, ""
+
+
+def _own_checkin_ids(record: transcript.Record, pr: int) -> list[str]:
+    tid, _ = _own_checkin(record, pr)
+    return [tid] if tid else []
 
 
 def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
@@ -96,8 +104,23 @@ def close(results: Results, record: transcript.Record, o: Options | None, pr: in
     return Plan((*lines, *_checkin(pr, role, 1, now)))
 
 
+def _outside_rule(record: transcript.Record, pr: int) -> list[str]:
+    """名前が往復の規則の外で、この PR を指す（名前か本文に `#<PR 番号>`）まま、記録の中で消されていない `send_later` の警告。`end` は名前の規則でしか自分の予約を探さないので、拾えない。"""
+    deleted = {str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error}
+    mention = re.compile(rf"#{pr}(?!\d)")
+    out: list[str] = []
+    for c in record.calls("send_later"):
+        name = str(c.input.get("name", ""))
+        tid = _trigger_id(c)
+        if c.is_error or parse_name(name) or tid in deleted or not mention.search(f"{name}\n{c.input.get('message', '')}"):
+            continue
+        out.append(f"warn {tid or '(id を読めない)'} 名前（{name or '無し'}）が往復の規則の外で `end` は拾えない。この PR #{pr} の保険なら、`delete_trigger` で手で消す")
+    return out
+
+
 def end(record: transcript.Record, pr: int) -> Plan:
-    return Plan(tuple(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)) or ("nothing",))
+    tid, why_not = _own_checkin(record, pr)
+    return Plan(((_do("delete_trigger", {"trigger_id": tid}),) if tid else (f"nothing {why_not}",)) + tuple(_outside_rule(record, pr)))
 
 
 def _name(call: transcript.Call) -> Name | None:
