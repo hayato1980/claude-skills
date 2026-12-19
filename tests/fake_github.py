@@ -106,7 +106,8 @@ def serve_handler(handler_cls: type[BaseHTTPRequestHandler], host: str = "127.0.
     """handler_cls を受ける HTTP サーバを起動し、ポートを返す。抜けるときに止める。"""
     server = ThreadingHTTPServer((host, 0), handler_cls)
     server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # serve_forever の既定 poll_interval は 0.5 秒で、shutdown() がその一巡を待つ。テスト 1 件ごとに最大 0.5 秒かかるので縮める。
+    threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True).start()
     try:
         yield server.server_port
     finally:
@@ -145,5 +146,6 @@ def git(repo: Path, *args: str) -> str:
 
 
 def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
+    # PRECHECK_DELAY の既定は 5 秒（本番の待ち）。待ちを見るテストは extra_env で上書きする。
+    env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_PRECHECK_DELAY": "0", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
     return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, check=False, env=env, cwd=repo, timeout=60)
