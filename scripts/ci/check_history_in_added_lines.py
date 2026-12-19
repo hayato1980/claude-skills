@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 REFERENCE = re.compile(r"(?:→|->)\s*#\d+|[（(]#\d+[）)]")
@@ -29,17 +30,24 @@ HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)")
 HINT = "経緯は判断記録・research・issue へ移し、手順と理由 1 文だけを残す（判断 0021）"
 
 
-def in_scope(path: str) -> str | None:
-    """対象なら "doc" か "script"、対象外なら None。"""
+@dataclass(frozen=True)
+class Scope:
+    """検査の対象になるファイルの種類。"""
+
+    skips_comment_lines: bool  # スクリプトはコメント行（出力しない行）を除く。手順書は全行を見る
+
+
+def scope_of(path: str) -> Scope | None:
+    """検査の対象なら Scope、対象外なら None。"""
     parts = PurePosixPath(path).parts
     if len(parts) < 3 or parts[0] != "plugins":
         return None
     if parts[2] == "skills" and path.endswith(".md"):
-        return "doc"
+        return Scope(skips_comment_lines=False)
     if parts[2] == "hooks" and path.endswith(".sh"):
-        return "script"
+        return Scope(skips_comment_lines=True)
     if parts[2:4] == ("scripts", "pr_creation") and path.endswith(".py"):
-        return "script"
+        return Scope(skips_comment_lines=True)
     return None
 
 
@@ -53,35 +61,44 @@ def history_in(line: str) -> str | None:
     return None
 
 
-def added_lines(diff: str) -> tuple[list[tuple[str, int, str]], Counter[str]]:
-    """差分から、追加行 (パス, 行番号, 本文) と、削除行の本文の数を取り出す。"""
+def parse_diff(diff: str) -> tuple[list[tuple[str, int, str]], Counter[str]]:
+    """差分を、追加行 (パス, 行番号, 本文) と、対象ファイルの削除行の本文の数に分ける。
+
+    `@@` を読むまでの `--- ` / `+++ ` はファイルヘッダ、読んだあとの `+` / `-` で始まる行は本文（`++ ` や `-- ` で始まる行を含む）。
+    削除行は対象のファイルのものだけ数える（対象外のファイルから動いてきた行は移動に数えない）。
+    """
     added: list[tuple[str, int, str]] = []
     removed: Counter[str] = Counter()
-    path = ""
+    old_path = new_path = ""
     number = 0
+    in_hunk = False
     for raw in diff.splitlines():
-        if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else ""
-        elif raw.startswith("--- "):
-            continue
+        if raw.startswith("diff --git "):
+            in_hunk = False
+            old_path = new_path = ""
+        elif not in_hunk and raw.startswith("--- "):
+            old_path = raw[6:] if raw.startswith("--- a/") else ""
+        elif not in_hunk and raw.startswith("+++ "):
+            new_path = raw[6:] if raw.startswith("+++ b/") else ""
         elif (hunk := HUNK.match(raw)):
+            in_hunk = True
             number = int(hunk.group(1))
-        elif raw.startswith("+"):
-            added.append((path, number, raw[1:]))
+        elif in_hunk and raw.startswith("+"):
+            added.append((new_path, number, raw[1:]))
             number += 1
-        elif raw.startswith("-"):
+        elif in_hunk and raw.startswith("-") and scope_of(old_path):
             removed[raw[1:]] += 1
     return added, removed
 
 
 def findings(diff: str) -> list[str]:
-    added, removed = added_lines(diff)
+    added, removed = parse_diff(diff)
     problems = []
     for path, number, line in added:
-        kind = in_scope(path)
-        if kind is None:
+        scope = scope_of(path)
+        if scope is None:
             continue
-        if kind == "script" and (COMMENT.match(line) or not line.strip()):
+        if scope.skips_comment_lines and (COMMENT.match(line) or not line.strip()):
             continue
         if removed[line] > 0:
             removed[line] -= 1
@@ -94,7 +111,7 @@ def findings(diff: str) -> list[str]:
 
 def diff_against(root: Path, base: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff", f"{base}...HEAD"],
+        ["git", "-C", str(root), "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD"],
         capture_output=True,
         text=True,
         encoding="utf-8",
