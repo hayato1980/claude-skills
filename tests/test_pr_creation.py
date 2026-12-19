@@ -191,19 +191,37 @@ class TestHeadSources:
         files = {"/work/pr.json": json.dumps({"head": "$BR"})}
         assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
 
-    PY_CALL = ("python - <<'EOF2'\nimport subprocess\n"
-               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '-f', 'head=claude/issue-76', '-f', 'base=main'])\nEOF2")
+    PR_JSON = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
 
-    def test_a_gh_api_called_from_inside_a_python_heredoc_is_read_when_the_response_shows_a_pr(self) -> None:
-        assert bash(self.PY_CALL, {"stdout": "https://github.com/o/r/pull/5"}) == PrCreation(head="claude/issue-76")
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "python - <<'EOF2'\nimport subprocess\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls', '-f', 'head=claude/issue-76'])\nEOF2",
+            "python3 -c \"import subprocess; subprocess.run(['gh','api','repos/o/r/pulls','-f','head=claude/issue-76'])\"",
+            "python - <<'EOF2'\nsubprocess.run(['gh', 'api',\n    'repos/o/r/pulls',\n    '-f', 'head=claude/issue-76'])\nEOF2",
+        ],
+    )
+    def test_a_call_the_command_line_cannot_be_read_from_is_read_when_the_response_is_the_created_pr(self, cmd: str) -> None:
+        assert bash(cmd, {"stdout": self.PR_JSON}) == PrCreation(head="claude/issue-76")
 
-    def test_the_head_of_a_python_heredoc_call_comes_from_the_created_pr_first(self) -> None:
-        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-77"}})
-        assert head_of(bash(self.PY_CALL, {"stdout": pr})) == "claude/issue-77"
+    @pytest.mark.parametrize(
+        "response",
+        [
+            None,
+            {"stdout": ""},
+            {"stdout": "https://github.com/o/r/pull/5"},
+            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
+            {"stdout": json.dumps([{"number": 5, "head": {"ref": "claude/issue-9"}}])},
+            {"stdout": json.dumps({"number": 5, "url": "u"})},
+        ],
+    )
+    def test_a_call_the_command_line_cannot_be_read_from_is_not_a_creation_unless_the_response_is_the_created_pr(self, response: object) -> None:
+        cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls?head=o:claude/issue-9'])\nEOF2"
+        assert bash(cmd, response) is None
 
-    @pytest.mark.parametrize("response", [None, {"stdout": ""}, {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"}])
-    def test_a_python_heredoc_call_without_a_created_pr_in_the_response_is_not_a_creation(self, response: object) -> None:
-        assert bash(self.PY_CALL, response) is None
+    def test_another_command_that_prints_a_pr_is_not_a_creation(self) -> None:
+        cmd = "cat > n.md <<'E'\ngh api repos/o/r/pulls -f head=claude/issue-9\nE\ngh pr view 5 --json number,headRefName"
+        assert bash(cmd, {"stdout": json.dumps({"number": 5, "headRefName": "claude/issue-9"})}) is None
 
     def test_a_heredoc_that_only_mentions_the_call_is_not_a_creation(self) -> None:
         cmd = "git commit -F - <<'EOF'\nfix: gh api repos/o/r/pulls with head=claude/issue-9\nEOF"
