@@ -391,11 +391,10 @@ class TestTddSeamPolicyReusesTheDispatchRendering:
         assert ctx.count("PR 作成後の自動レビュー dispatch") == expected.count("PR 作成後の自動レビュー dispatch")
         assert ctx.count("対象 issue: #74") == expected.count("対象 issue: #74")
 
-    def test_gh_api_instruction_is_separated_from_the_rules(self, tmp_path: Path) -> None:
+    def test_no_gh_api_direct_call_note_is_injected(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "\n\nPR は bash の gh api" in ctx
-        assert "自分で `/code-review` は回さない。\n\nPR は bash" in ctx
+        assert "PR は bash の gh api" not in ctx
 
     def test_reminder_does_not_claim_the_pr_already_exists(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))

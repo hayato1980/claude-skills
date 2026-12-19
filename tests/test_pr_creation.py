@@ -191,11 +191,52 @@ class TestHeadSources:
         files = {"/work/pr.json": json.dumps({"head": "$BR"})}
         assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
 
-    def test_a_gh_api_called_from_inside_a_python_heredoc_is_not_read(self) -> None:
-        # 扱わない形（detect.py の docstring に理由）。PR は bash の gh api で直接作る旨を、作成前に読まれる案内に書く。
-        cmd = ("python - <<'EOF2'\nimport subprocess\n"
-               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '--input', '-'], input='{}')\nEOF2")
-        assert bash(cmd, {"stdout": "5\nhttps://github.com/o/r/pull/5"}) is None
+    PR_JSON = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "python - <<'EOF2'\nimport subprocess\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls', '-f', 'head=claude/issue-76'])\nEOF2",
+            "python3 -c \"import subprocess; subprocess.run(['gh','api','repos/o/r/pulls','-f','head=claude/issue-76'])\"",
+            "python - <<'EOF2'\nsubprocess.run(['gh', 'api',\n    'repos/o/r/pulls',\n    '-f', 'head=claude/issue-76'])\nEOF2",
+        ],
+    )
+    def test_a_call_the_command_line_cannot_be_read_from_is_read_when_the_response_is_the_created_pr(self, cmd: str) -> None:
+        assert bash(cmd, {"stdout": self.PR_JSON}) == PrCreation(head="claude/issue-76")
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            None,
+            {"stdout": ""},
+            {"stdout": "https://github.com/o/r/pull/5"},
+            {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"},
+            {"stdout": json.dumps([{"number": 5, "head": {"ref": "claude/issue-9"}}])},
+            {"stdout": json.dumps({"number": 5, "url": "u"})},
+        ],
+    )
+    def test_a_call_the_command_line_cannot_be_read_from_is_not_a_creation_unless_the_response_is_the_created_pr(self, response: object) -> None:
+        cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls?head=o:claude/issue-9'])\nEOF2"
+        assert bash(cmd, response) is None
+
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "gh api repos/o/r/pulls --jq '.[0]'",
+            "gh api 'repos/o/r/pulls?head=o:claude/issue-9' -X GET --jq '.[0]'",
+            "x=$(gh api repos/o/r/pulls --jq '.[0]')",
+        ],
+    )
+    def test_a_get_the_command_line_reads_is_not_a_creation_even_when_the_response_is_one_pr(self, cmd: str) -> None:
+        assert bash(cmd, {"stdout": self.PR_JSON}) is None
+
+    def test_another_command_that_prints_a_pr_is_not_a_creation(self) -> None:
+        cmd = "cat > n.md <<'E'\ngh api repos/o/r/pulls -f head=claude/issue-9\nE\ngh pr view 5 --json number,headRefName"
+        assert bash(cmd, {"stdout": json.dumps({"number": 5, "headRefName": "claude/issue-9"})}) is None
+
+    def test_a_heredoc_that_only_mentions_the_call_is_not_a_creation(self) -> None:
+        cmd = "git commit -F - <<'EOF'\nfix: gh api repos/o/r/pulls with head=claude/issue-9\nEOF"
+        assert bash(cmd, {"stdout": "[main abc] fix\n"}) is None
 
     def test_a_shell_variable_head_without_a_response_is_unknown(self) -> None:
         assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None)

@@ -14,11 +14,9 @@
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
 - 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
 
-扱わない形: Python などの heredoc の中から `subprocess` で `gh api …/pulls` を呼ぶ形（#154 のコメント）。heredoc の本文は
-開いた行に結び付けるだけで、本文の中の呼び出しは探さない。本文は任意のプログラムで、引数の組み立て（リスト・変数・連結）を
-静的には読めず、読もうとすると誤検知（本文中の文字列や別の呼び出しを作成と見なす。#116 で直した向き）が増える。
-代わりに、PR は bash の `gh api …/pulls` で直接作る（Python の中から呼ばない）と、PR を作る前に読まれる案内
-（tdd-seam-policy の差し込み・runbook 手順 1）に書く。
+コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶ・呼び出しが複数行に分かれる）: コマンド全体に
+`…/pulls` のエンドポイントがあり、応答が作成された PR（`number` と head を持つ単一のオブジェクト）のときだけ作成と見なす。
+head は応答から読む。スクリプトのファイルから実行する形・エンドポイントを変数に入れた形は、コマンドに文字列が無いので拾えない。
 """
 
 from __future__ import annotations
@@ -36,11 +34,12 @@ from session_closeout import results
 MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
-_ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls")
+_ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 _BODY_HEAD = re.compile(r'"head"\s*:\s*"([^"]+)"')
 _ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
+_ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 
 
 @dataclass(frozen=True)
@@ -76,13 +75,23 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
         head = _head_from_response(tool_response)
         return None if _failed(tool_response) or head is None else PrCreation(head=head)
-    if creation is None or _failed(tool_response):
+    if creation is None:
+        return _creation_in_unparsed_command(command, tool_response)
+    if not creation.is_creation or _failed(tool_response):
         return None
     head = _head_from_command(creation, cwd, read_file)
     return PrCreation(head=head if head else _head_from_response(tool_response))
 
 
 # --- コマンドの読み取り ---
+
+
+def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | None:
+    """module docstring の「コマンド行から読めない形」。"""
+    if _failed(response) or not _ENDPOINT_IN_TEXT.search(command):
+        return None
+    head = _created_pr_head(response)
+    return PrCreation(head=head) if head else None
 
 
 @dataclass(frozen=True)
@@ -145,7 +154,8 @@ def _simple_commands(line: str) -> list[list[str]]:
 
 
 def _creation_in(command: str) -> _Creation | None:
-    """`gh api …/pulls` の作成の呼び出しのうち最初のもの。無ければ None。引用が閉じていなければ ValueError。"""
+    """`gh api …/pulls` の呼び出しのうち、作成の最初のもの。作成が無く、作成でない呼び出しだけ読めたときはその 1 件（`is_creation` が偽）。読めなければ None。引用が閉じていなければ ValueError。"""
+    seen: _Creation | None = None  # 読めたが作成でない呼び出し（GET・`--jq` 付きなど）
     for line, bodies in _logical_lines(command):
         for tokens in _simple_commands(line):
             i = 0
@@ -154,9 +164,11 @@ def _creation_in(command: str) -> _Creation | None:
             if tokens[i : i + 2] != ["gh", "api"]:
                 continue
             args = [t for t in tokens[i + 2 :] if not set(t) <= set("<>")]
-            if creation := _read_call(args, bodies):
-                return creation
-    return None
+            if call := _read_call(args, bodies):
+                if call.is_creation:
+                    return call
+                seen = seen or call
+    return seen
 
 
 def _flag(arg: str) -> tuple[str, str | None]:
@@ -166,7 +178,7 @@ def _flag(arg: str) -> tuple[str, str | None]:
 
 
 def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
-    """1 回の走査で endpoint・method・field・input をまとめて読み、作成なら `_Creation`、そうでなければ None。"""
+    """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
     endpoint = method = head_field = input_target = None
     has_field = False
     i = 0
@@ -191,7 +203,7 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, head_field, input_target, bodies) if created else None
+    return _Creation(created, head_field, input_target, bodies)
 
 
 def _readable(head: str | None) -> str | None:
@@ -244,6 +256,18 @@ def _head_from_response(response: Any) -> str | None:
         return _head_ref(results.payload(text))
     except ValueError:
         return None
+
+
+def _created_pr_head(response: Any) -> str | None:
+    """応答が作成された PR（`number` と head を持つ単一のオブジェクト。一覧の配列は除く）なら head の ref。"""
+    text = _response_text(response)
+    if text is None:
+        return None
+    try:
+        body = results.payload(text)
+    except ValueError:
+        return None
+    return _head_ref(body) if isinstance(body, dict) and "number" in body else None
 
 
 def _failed(response: Any) -> bool:
