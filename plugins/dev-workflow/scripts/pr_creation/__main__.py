@@ -19,7 +19,7 @@ from .render import render
 
 RULES_HEADING = "hook が差し込む最低限"
 PROG = {"hook": "pr-review-dispatch", "render": "tdd-seam-policy"}  # stderr の接頭辞は呼び出し側の hook 名に合わせる
-MANUAL = "create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。"
+MANUAL = "create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。"
 
 
 def _read_file(path: str) -> str | None:
@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("hook", help="PostToolUse の JSON を読んで差し込み文を出す")
     p.add_argument("--plugin-root", required=True, type=Path)
-    r = sub.add_parser("render", help="PR 作成前に差し込む払い出しの文を出す")
+    r = sub.add_parser("render", help="PR 作成前に差し込む dispatch の文を出す")
     r.add_argument("--plugin-root", required=True, type=Path)
     r.add_argument("--issue", required=True, type=int)
     args = parser.parse_args(argv)
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         return hook(args.plugin_root)
     except Exception as e:
         if args.command == "render":
-            print(f"{PROG['render']}: 払い出しの文面を作れませんでした ({type(e).__name__}: {e})。{MANUAL}", file=sys.stderr)
+            print(f"{PROG['render']}: dispatch の文面を作れませんでした ({type(e).__name__}: {e})。{MANUAL}", file=sys.stderr)
         else:
             print(f"{PROG['hook']}: 判定に失敗しました ({type(e).__name__}: {e})。claude/issue-<N> の PR を作ったなら、{MANUAL}", file=sys.stderr)
         return 1

@@ -60,7 +60,7 @@ def test_result_whose_content_is_a_list_of_text_blocks_is_read(tmp_path: Path, m
 
 
 def test_list_triggers_result_without_a_ccr_wrapper_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    payload = {"data": [{"name": "来週の払い出し", "enabled": True}], "has_more": False}
+    payload = {"data": [{"name": "来週の dispatch", "enabled": True}], "has_more": False}
     _transcript(tmp_path, monkeypatch, [_call("list_triggers", "t1"), _result("t1", json.dumps(payload, ensure_ascii=False))])
     assert [p.data for p in _read("list_triggers")] == [payload["data"]]  # type: ignore[union-attr]
 

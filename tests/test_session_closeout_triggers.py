@@ -34,7 +34,7 @@ def test_legacy_checkin_without_step_parses() -> None:
     assert triggers.parse_name("[往復] PR #95 チェックイン") == triggers.Name(95, "checkin", step=None)
 
 
-@pytest.mark.parametrize("name", ["来週の払い出し", "[往復] PR #x チェックイン", "", "往復 PR #95 チェックイン"])
+@pytest.mark.parametrize("name", ["来週の dispatch", "[往復] PR #x チェックイン", "", "往復 PR #95 チェックイン"])
 def test_other_names_do_not_parse(name: str) -> None:
     assert triggers.parse_name(name) is None
 
@@ -45,7 +45,7 @@ def test_is_roundtrip_matches_only_the_same_pr() -> None:
     assert triggers.is_roundtrip("[往復] PR #95 チェックイン", 95)  # 旧形式
     assert not triggers.is_roundtrip(triggers.checkin_name(950, 1), 95)
     assert not triggers.is_roundtrip(triggers.checkin_name(9, 1), 95)
-    assert not triggers.is_roundtrip("来週の払い出し", 95)
+    assert not triggers.is_roundtrip("来週の dispatch", 95)
 
 
 from session_closeout.__main__ import main

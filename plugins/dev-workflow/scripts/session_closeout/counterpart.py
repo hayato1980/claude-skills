@@ -75,7 +75,7 @@ def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, p
 
 def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] | None, prs: set[int] | None, *, required: bool) -> bool:
     candidate = _detail(results, child_id, required=required)
-    # 自分が払い出した子だけ（parent_session_id が自分）。別の親の子は決めない。
+    # 自分が dispatch した子だけ（parent_session_id が自分）。別の親の子は決めない。
     return bool(candidate and candidate.parent_id == o.self_id
                 and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch)))
 
@@ -95,7 +95,7 @@ def _needs_self(o: Options) -> bool:
 
 
 def independent_needs(results: Results, o: Options) -> list[Need]:
-    """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・払い出した子の一覧、自分の結果が見えていれば親の `get_session`）。
+    """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・dispatch した子の一覧、自分の結果が見えていれば親の `get_session`）。
     `roundtrip close` など、ほかの問い合わせの呼び足しともまとめて頼めるよう、規則はここ（判断 0008）に置く。"""
     needs = [Need("get_session", {})] if _needs_self(o) else []
     if o.auto and o.want == "reviewer" and not o.child:
@@ -129,7 +129,7 @@ def solve(results: Results, o: Options) -> Verdict:
     prs = {o.target.pr} if o.target.pr is not None else None
     gather(results, independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
-    # 払い出した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
+    # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent:
         candidate = _detail(results, parent, required=o.auto)
         if _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch)):
@@ -181,13 +181,13 @@ def run(argv: list[str]) -> int:
     which.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     which.add_argument("--pr", type=int, help="issue を持たない PR の番号（タグ pr-<番号>。--head が要る）")
     ap.add_argument("--head", help="PR の head ブランチ（対象ブランチ）。--issue と併用すると claude/issue-<番号> より優先する")
-    ap.add_argument("--since", help="相手の下限になる時刻（ISO 8601）。払い出し前の確認では自分（修正側）のセッションの作成時刻でよい（issue の作成時刻より新しく、読む範囲が狭い）。読んだ最も古い行がこれより前に届いたら、"
-                    "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に払い出されるが、"
+    ap.add_argument("--since", help="相手の下限になる時刻（ISO 8601）。dispatch 前の確認では自分（修正側）のセッションの作成時刻でよい（issue の作成時刻より新しく、読む範囲が狭い）。読んだ最も古い行がこれより前に届いたら、"
+                    "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に dispatch されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
                     "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
-    ap.add_argument("--child", help="自分（修正側）が払い出したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
+    ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--children", type=Path, help="list_sessions(children=true) の結果ファイル。`--child` が無いとき、`--want reviewer` の候補を引く。各候補は `--child` と同じ条件で"

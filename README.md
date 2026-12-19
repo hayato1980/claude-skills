@@ -34,7 +34,7 @@
 
   Setup script は環境のスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れでスナップショットが作り直されたとき）。早く届けるため、プラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、このプロセスが読み込んだ版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、違えば新しい版のスキルを読むよう文脈で知らせる。compact のときも、更新せずに比べて知らせ直す（[判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く。更新は新しい claude プロセスの開始時（`startup`）だけ。`marketplace add` / `install` はしないので、初回の導入は上の Setup script が担う。利用側が止めたいときは環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`。
 - **hook は中継で最新の版の本体を呼ぶ**（#63）。hook のプロセスは起動時の版のまま動き続けるので、スナップショットの古い版で始まったセッションや、起動直後に更新されたセッションは、古い hook で動いてしまう。そこで `hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を信じず、自分の置き場所から周りのファイルを探す。
-  - **中継で直らないもの:** `hooks.json` への新しい登録（例: `tdd-seam-policy`）は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は、呼び出しのたびにシェルを起動する重さに見合わないので採らない。例外は `Bash` の PostToolUse（`pr-review-dispatch`、#74）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー払い出しが抜ける。重さは、本体が `pulls` を含まない入力を `jq` を起動する前に捨てることで抑える（Bash 呼び出しのたびに走るのは中継と `case` 1 回）。この登録が効くまでの穴は、すでにある `Skill` の登録の本体が保険で埋める。中継を入れる版より前の版で始まったセッションでは、もう 1 回は抜けうる（古い版は変えられない）。
+  - **中継で直らないもの:** `hooks.json` への新しい登録（例: `tdd-seam-policy`）は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は、呼び出しのたびにシェルを起動する重さに見合わないので採らない。例外は `Bash` の PostToolUse（`pr-review-dispatch`、#74）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。重さは、本体が `pulls` を含まない入力を `jq` を起動する前に捨てることで抑える（Bash 呼び出しのたびに走るのは中継と `case` 1 回）。この登録が効くまでの穴は、すでにある `Skill` の登録の本体が保険で埋める。中継を入れる版より前の版で始まったセッションでは、もう 1 回は抜けうる（古い版は変えられない）。
 - ローカルは `/plugin marketplace update hayato` で更新する。
 - `plugin.json` に `version` をあえて書かない（書くと版を上げ忘れた変更が配られない。無ければコミット単位で更新される）。
 
@@ -51,17 +51,18 @@
 | ファイル | 読むスキル | 契約する見出しと中身 |
 |---|---|---|
 | `docs/agents/issue-tracker.md` | 全般 | 課題管理先（GitHub の owner/repo、使うツール）、tracker に書くコメントの署名・定型 |
-| `docs/agents/triage-labels.md` | `issue-inventory` | triage ラベルの対応表。棚卸しで除外するラベル・子セッションへ払い出せないラベル・評価の補正 |
+| `docs/agents/triage-labels.md` | `issue-inventory` | triage ラベルの対応表。棚卸しで除外するラベル・子セッションへ dispatch できないラベル・評価の補正 |
 | `docs/agents/review-dialogue.md` | `review-dialogue` | `## オーナーマージの基準表`（基準・当たる・当たらない）／`## CI が走る条件`／`## push 前に流すコマンド` |
 | `docs/agents/pr-merge-gate.md` | `ready-merge`・`ready_wait_merge.sh` | `## CI で止めるジョブ`（`- \`ジョブ名\`` の箇条書き。**無い・空ならマージしない**）<br>任意: `## ready 前に実行するコマンド`（`- \`コマンド\`` の箇条書き。draft → ready 化の前に書いた順に実行し、失敗したら ready にしない。**見出しが無ければ何もしない・見出しがあって空ならエラー**）<br>任意: `## マージ後に main で流すコマンド`（同じ書き方。マージ成功の**後**に、マージでできた main のコミットを一時的に取り出して書いた順に実行する。赤でもマージの結果は変えず、落ちたコマンドとマージのコミット SHA を標準エラーに出す。`--no-merge` では流さない。見出しが無ければ何もしない） |
-| `docs/agents/ccw-dispatch.md` | `create-ccw-session` | `## 払い出しを止めるラベル`／`## タグの決め方`／`## モデル表に足す行`／`## source_url`<br>任意: `## effort 表に足す行`（`` - `<フロー語> <値>` `` の箇条書き。値は `low`/`medium`/`high`/`xhigh`/`max`。条件を付けるときは 3 語目に `small-diff`。**見出しが無ければ `effort` を渡さない**）<br>任意: `## PR を開くフローに足す行`（`` - `<スキル名>` `` の箇条書き。リポ固有の PR を開くフロー。見出しが無ければ mattpocock の固定フローだけ） |
+| `docs/agents/ccw-dispatch.md` | `create-ccw-session` | `## dispatch を止めるラベル`（旧い名前の `## 払い出しを止めるラベル` も受ける）／`## タグの決め方`／`## モデル表に足す行`／`## source_url`<br>任意: `## effort 表に足す行`（`` - `<フロー語> <値>` `` の箇条書き。値は `low`/`medium`/`high`/`xhigh`/`max`。条件を付けるときは 3 語目に `small-diff`。**見出しが無ければ `effort` を渡さない**）<br>任意: `## PR を開くフローに足す行`（`` - `<スキル名>` `` の箇条書き。リポ固有の PR を開くフロー。見出しが無ければ mattpocock の固定フローだけ） |
 | `docs/agents/dev-workflow.md` | `deny-mattpocock-implement` hook | `## /implement` の下に `止める: はい`（または `いいえ`）。無ければ止めない |
 | `docs/agents/plugin-update.md` | `update-plugins` hook | `## 更新するプラグイン` の下に `- \`プラグイン名@マーケットプレイス名\`` の箇条書き。**`dev-workflow@hayato` 自身は常に更新し、書いた一覧はそこに足される**（他のプラグインを更新したいときだけ書く。無ければ自身だけ） |
 
-**表の「任意」の 2 種類（`plugins/dev-workflow/agent-headings.json` のキー）**: 見出しチェックは、表の見出しをすべて「あること」として求める。例外は 2 つで、混同しないこと。
+**表の「任意」の 2 種類と、改名の移行期間（`plugins/dev-workflow/agent-headings.json` のキー）**: 見出しチェックは、表の見出しをすべて「あること」として求める。例外は次の 3 つで、混同しないこと。
 
 - `optional: true`（ファイル単位）: **ファイル自体が無くてよい**。ファイルがあるなら、その `headings` はすべて要る。
 - `optional_headings`（見出し単位）: **ファイルはあるが、その見出しは無くてよい**。後から足した見出しで、まだ書いていない利用側リポの CI を落とさないため。無ければスキルは何もしない（例: `pr-merge-gate.md` の `## ready 前に実行するコマンド`・`## マージ後に main で流すコマンド`）。
+- `former_headings`（見出し → 旧い名前のリスト）: **改名した見出しの移行期間**。旧い名前のどれかがあれば、今の見出しがあるものとして通す。改名に追いついていない利用側リポの CI を落とさないため。スキルも旧い名前の節を読む（`check_heading_references.py` が、旧い名前もスキル本文と README の表にあることを求める）。利用側リポは今の見出しへ書き換えてよく、全リポが書き換えたらこのキーを外す。
 
 ### 各リポの CI から呼ぶもの
 
@@ -105,11 +106,11 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 ```
 
 `<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。**2 本とも取り込み直す**（片方だけだと食い違う）。写しが古いかは共有 CI 検査（`check-agent-headings` の `check_relays.py`）がテンプレートとバイト比較して分かる。古い・実行権限が無いときは diff と `cp … && chmod +x` を `::error` で出して落とす（写しが無いことは問題にしない）。意図して古い版を置くリポは入力 `relay-ignore`（`scripts/ci/xxx.sh` を空白区切り）で外す。古い写しは `--plugin-root` を本体の引数とみなし、`unrecognized arguments: --plugin-root` の usage エラーで落ちる。このリポの写しがテンプレートと一致することは `tests/test_relays.py` が確かめる。
-**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、払い出す前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
-`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = 払い出す前の門で、通れば終了コード 0、止まれば 4、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
+**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、dispatch する前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
+`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = dispatch する前の門で、通れば終了コード 0、止まれば 4、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。
 
-**自動レビュー払い出しを使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を払い出す）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)。
+**自動レビュー dispatch を使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を dispatch する）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー dispatch だけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)。
 
 `create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認。調査 #139）。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
 

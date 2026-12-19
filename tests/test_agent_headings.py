@@ -115,6 +115,38 @@ def test_malformed_optional_headings_is_a_usage_error(tmp_path: Path, bad: objec
     assert "Traceback" not in proc.stderr
 
 
+def test_former_heading_satisfies_the_required_one_during_migration(tmp_path: Path) -> None:
+    """改名した見出しは、旧い名前のままの利用側リポも通す（新旧どちらでもよい）。"""
+    spec = make_spec(tmp_path, [{**ONE[0], "former_headings": {"見出し乙": ["旧い乙"]}}])
+    for body in ("## 見出し甲\n## 見出し乙\n", "## 見出し甲\n## 旧い乙\n"):
+        make_doc(tmp_path, "a.md", body)
+        assert run(spec, tmp_path).returncode == 0, body
+    make_doc(tmp_path, "a.md", "## 見出し甲\n")
+    proc = run(spec, tmp_path)
+    assert proc.returncode == 1
+    assert "## 見出し乙" in proc.stderr
+
+
+def test_former_heading_does_not_stand_in_for_another_heading(tmp_path: Path) -> None:
+    spec = make_spec(tmp_path, [{**ONE[0], "former_headings": {"見出し乙": ["旧い乙"]}}])
+    make_doc(tmp_path, "a.md", "## 旧い乙\n")
+    proc = run(spec, tmp_path)
+    assert proc.returncode == 1
+    assert "## 見出し甲" in proc.stderr and "## 見出し乙" not in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [["旧い乙"], {"見出し乙": "旧い乙"}, {"見出し乙": []}, {"見出し乙": [""]}, {"無い見出し": ["旧"]}],
+    ids=["list", "str-value", "empty-list", "empty-item", "unknown-key"],
+)
+def test_malformed_former_headings_is_a_usage_error(tmp_path: Path, bad: object) -> None:
+    make_doc(tmp_path, "a.md", "## 見出し甲\n## 見出し乙\n")
+    proc = run(make_spec(tmp_path, [{**ONE[0], "former_headings": bad}]), tmp_path)
+    assert proc.returncode == 3
+    assert "Traceback" not in proc.stderr
+
+
 def test_ignored_file_is_skipped(tmp_path: Path) -> None:
     assert run(make_spec(tmp_path, ONE), tmp_path, "docs/agents/a.md").returncode == 0
 

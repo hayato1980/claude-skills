@@ -5,6 +5,8 @@
 必須の見出しの一覧は plugins/dev-workflow/agent-headings.json（スキルの近く）の 1 か所だけ。
 `optional_headings` の見出しは契約だが検査では求めない（後から足した見出しで、足していない利用側リポの
 CI を落とさないため。無ければスキルは何もしない）。
+`former_headings`（今の見出し → 旧い名前のリスト）は、改名した見出しの移行期間。旧い名前のどれかがあれば、
+今の見出しがあるのと同じに数える（改名に追いついていない利用側リポの CI を落とさない。スキルも旧い名前を読む）。
 
 照合はスキル側の読み方（行の完全一致。例: agent_doc.sh の `$0 == "## ..."`）と同じにする。
 行末の空白や CR を許すと、検査は緑なのにスキルは節を読めない、という逆の結果になる。
@@ -43,12 +45,25 @@ def load_spec(path: Path) -> list[dict[str, object]]:
         optional_headings = entry.get("optional_headings", [])
         if not isinstance(optional_headings, list) or not all(isinstance(h, str) and h for h in optional_headings):
             raise SpecError(f"{where}（{entry['path']}）の optional_headings は空でない文字列のリストにしてください")
+        former = entry.get("former_headings", {})
+        if not isinstance(former, dict) or not all(
+            key in [*headings, *optional_headings]
+            and isinstance(names, list)
+            and names
+            and all(isinstance(n, str) and n for n in names)
+            for key, names in former.items()
+        ):
+            raise SpecError(
+                f"{where}（{entry['path']}）の former_headings は、headings / optional_headings の見出しから"
+                "旧い名前（空でない文字列のリスト）への対応にしてください"
+            )
     return files
 
 
 def declared_headings(entry: dict[str, object]) -> list[str]:
-    """契約として宣言されている見出し全部（必須の headings と、検査では求めない optional_headings）。"""
-    return [*entry["headings"], *entry.get("optional_headings", [])]  # type: ignore[misc,attr-defined]
+    """契約として宣言されている見出し全部（必須の headings、検査では求めない optional_headings、移行期間の旧い名前）。"""
+    former = [n for names in entry.get("former_headings", {}).values() for n in names]  # type: ignore[attr-defined]
+    return [*entry["headings"], *entry.get("optional_headings", []), *former]  # type: ignore[misc,attr-defined]
 
 
 def level_two_headings(doc: Path) -> set[str]:
@@ -69,8 +84,9 @@ def check(files: list[dict[str, object]], root: Path, ignore: set[str]) -> list[
                 problems.append(f"{rel}: ファイルがありません")
             continue
         present = level_two_headings(doc)
+        former = entry.get("former_headings", {})
         for heading in entry["headings"]:  # type: ignore[attr-defined]
-            if heading not in present:
+            if not present & {heading, *former.get(heading, [])}:  # type: ignore[attr-defined]
                 problems.append(f"{rel}: 見出し `## {heading}` がありません（行末の空白・CR も不一致になります）")
     return problems
 
