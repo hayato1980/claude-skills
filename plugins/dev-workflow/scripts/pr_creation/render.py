@@ -19,9 +19,9 @@ def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool 
     msg += "ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら払い出さずに人へ渡す。判定を自分で書き直さない。"
     msg += "create_session が auto モードの分類器に拒否された（automode-blocked）ときは、迂回せず止まり、何をしたいかと要る許可（mcp__claude-code-remote__create_session の許可ルール）をオーナーに伝えて待つ。"
     msg += "伝え方と許可後の再実行は child-review-dispatch.md「PR 作成後の自動レビュー払い出し」が正本。"
-    msg += "払い出したあと、最初のスレッド返信・push・ポークより前に、review-dialogue の runbook の「修正側の手順」と「ラウンドの閉じ方」を読む。"
+    msg += "払い出したあと、最初のスレッド返信・push・ポークより前に、child-review-dispatch.md 手順 3 のコードブロックに従い、場面ごとに runbook_section.py で review-dialogue の runbook の節を引く（runbook は通して読まない）。"
     # 規則の本文（`/code-review` を回さない旨も含む）は runbook の節が正本。節を読めたときだけ差し込む。
-    # 読めないときは、上の「runbook の「修正側の手順」を読む」の案内だけが残る（規則の写しは持たない）。
+    # 読めないときは、上の「手順 3 に従って節を引く」の案内だけが残る（規則の写しは持たない）。
     if rules:
         msg += f"読んでいなくても最低限守ること:\n{rules.strip()}"
     return msg

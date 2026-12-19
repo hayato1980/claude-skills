@@ -32,6 +32,8 @@ python -m pytest tests -q
 python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
 python scripts/ci/check_decision_numbers.py --root .
 python scripts/ci/check_link_anchors.py --root .
+python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 python .github/actions/check-agent-headings/check_draft_ci.py --root .
 npx --yes @anthropic-ai/claude-code plugin validate .
 ```

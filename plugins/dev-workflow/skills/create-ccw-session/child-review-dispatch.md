@@ -24,20 +24,31 @@
    - 払い出したレビュー側の id（`create_session` の結果）は覚えておいてよい（`counterpart --child <id>` で上書きできる。一覧を遡らずに決まる）。忘れても、`counterpart` が `list_sessions(children=true)` から引く（条件は `--help` が正本。[runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）。
    - **作成はされたが、セッション数の上限で起動しないとき**（結果が `SESSION_STATUS_PENDING`）は、**払い出せたときと同じに扱い**、手順 3 へ進む。prompt は保持されていて、上限が空けば起動して走る。`create_session` は呼び直さない。相手を起こすのはふだんの[ラウンドの閉じ方](../review-dialogue/runbook.md#ラウンドの閉じ方両側共通)（ポークと自己チェックイン）に任せ、それ以外の `send_message` を足さない。人へ渡すかどうかは runbook の[相手が来ないとき](../review-dialogue/runbook.md#相手が来ないとき)の判定に乗る。
    - **`create_session` が auto モードの分類器に拒否されたとき**（`tool_result_meta` の `non_execution_kind` が `automode-blocked`、`remedy` が `allow_rule` で `mcp__claude-code-remote__create_session`）は、**迂回せず止まる**。別の手段で払い出さず、自分でレビューも回さない。オーナーに、何をしたいか（#<番号> のレビュー側を払い出したい）と、どの許可が要るか（`mcp__claude-code-remote__create_session` の許可ルール）を、セッションの応答と PR 本体（`[修正] レビュー払い出しが拒否された`）の両方に書き、`ready-for-human` を付けて待つ。オーナーが許可を返したら、`create_session` を **1 回だけ**呼び直す（再び拒否されたら同じ形でもう一度伝えて止まる）。対象リポの `.claude/settings.json` にその許可ルールが要る（README「各リポに置く中継スクリプト」）。
-3. **runbook「修正側の手順」に合流する。** runbook は通して読まず、**その場面の節だけ**を引く。`<runbook>` は `<根>/skills/review-dialogue/runbook.md`。
+3. **runbook「修正側の手順」に合流する。** runbook は通して読まず、**その場面の節だけ**を引く（`<base>` は `<根>/skills/review-dialogue`）。この会話で一度引いた節は、文脈に残っていればそれを使い、要約で消えていたら引き直す。
 
    ```
-   <根>/scripts/runbook_section.py <runbook> "<節の見出し>"
+   # 最初のスレッド返信・push・ポークの前（読んでいなくても守る分と、PR 作成直後に張る自己チェックイン）
+   <根>/scripts/runbook_section.py <base>/runbook.md "hook が差し込む最低限"
+   <根>/scripts/runbook_section.py <base>/runbook.md "2. PR を作ったら必ず自己チェックインを張る"
+
+   # ラウンドを閉じる（返信・push のたび。相手を引く・ポーク・自己チェックイン・購読の 4 手）
+   <根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"
+
+   # レビュー側の指摘・通知が来た
+   <根>/scripts/runbook_section.py <base>/runbook.md "3. 指摘に応える"
+
+   # CI 赤・マージコンフリクト
+   <根>/scripts/runbook_section.py <base>/runbook.md "4. CI 赤・マージコンフリクトを自分で直す"
+
+   # push の直前
+   <根>/scripts/runbook_section.py <base>/runbook.md "9. push の前後に"
+   <根>/scripts/runbook_section.py <base>/runbook.md "7. やらないこと"
+
+   # 相手が来ない・チェックインを使い切った
+   <根>/scripts/runbook_section.py <base>/runbook.md "相手が来ないとき"
+   <根>/scripts/runbook_section.py <base>/runbook.md "6. チェックインを使い切っても thread が 0 なら人へ渡す"
+   <根>/scripts/runbook_section.py <base>/runbook.md "6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる"
+
+   # マージされた
+   <根>/scripts/runbook_section.py <base>/runbook.md "8. マージされたら retro を回して締める"
    ```
-
-   | 場面 | 引く節 |
-   |---|---|
-   | 最初のスレッド返信・push・ポークの前（1 回） | 「hook が差し込む最低限」「2. PR を作ったら必ず自己チェックインを張る」 |
-   | ラウンドを閉じる（返信・push のたび） | 「1. 相手を引く」「2. 相手を起こす（ポーク）」「3. 自己チェックインを張り直す」「4. 購読してターンを終える」「5. ラウンドを閉じる」 |
-   | レビュー側の指摘・通知が来た | 「3. 指摘に応える」 |
-   | CI 赤・マージコンフリクト | 「4. CI 赤・マージコンフリクトを自分で直す」 |
-   | push の直前 | 「9. push の前後に」「7. やらないこと」 |
-   | 相手が来ない・チェックインを使い切った | 「相手が来ないとき」「6. チェックインを使い切っても thread が 0 なら人へ渡す」「6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる」 |
-   | マージされた | 「8. マージされたら retro を回して締める」 |
-
-   見出しの文言は runbook と一字一句そろえる。**同じ場面で同じ節を引き直さない**（引いた内容は文脈に残る）。最低限の安全網は「hook が差し込む最低限」の節。
