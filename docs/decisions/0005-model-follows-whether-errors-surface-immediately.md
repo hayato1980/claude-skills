@@ -4,7 +4,7 @@
 
 - **判断の質がそのまま成果になる作業は opus、手を動かす比率が高く、誤りが即座に可視化される作業は sonnet。**
 - 既定は opus。**例外（sonnet）の表にだけ載せる**。列挙式（表に載っている語だけ dispatch できる）にすると、スキルが増えるたびに
-  表の保守が要る。共通の例外は `tdd` / `wizard` / `research` / `prototype` / `resolving-merge-conflicts`。
+  表の保守が要る。共通の例外は `tdd` / `wizard` / `research` / `prototype`。
   リポ固有スキルの行は対象リポの `docs/agents/ccw-dispatch.md` で足す。
 - `tdd` を sonnet に落とせるのは、**その差分を必ず別セッションの opus が読み直す**から（[0001](./0001-review-runs-in-a-separate-session-and-model.md)）。
   レビューの dispatch をやめるなら `tdd` の行も opus に戻す。`review-dialogue` は opus から動かさない。
