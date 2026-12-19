@@ -89,8 +89,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 
 - `do delete_trigger …` は自分の古いチェックイン、`do create_trigger …` はポーク。`none` の行はポークが無いしるし。`ambiguous` は終了コード 1 の `handoff` で、ポークも張り直しも出さない。人へ渡す。`--issue` / `--head` は `counterpart` と同じ。
 - **ポークの本文に指摘の要約を載せない。** 一次情報は PR にあり、載せるのは PR 番号だけ（情報源が 2 つになると食い違う）。
-- **`fire_trigger` は使わない。** 相手に届かない。
-- **相手へはポークとチェックインで届ける。** `ListAgents` / `SendMessage` は兄弟セッションに届かない。
+- **`fire_trigger`・`ListAgents`・`SendMessage` は使わない。** 相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
 - `run_once_at` が拒否されたら、`close` を再実行する。
 
 ### 3. 自己チェックインを張り直す
