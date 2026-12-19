@@ -17,7 +17,7 @@
    相手が黙っている理由は時間とともに変わる（最初の数分は「まだ読んでいる」、30 分なら「テストが長い」か「消えた」）ので、
    一定間隔で突かない。規則の置き場は `session_closeout.sh roundtrip close|wait|end`（`close` は常に 1/4 で張る）。
 4. **ラウンドごとに、保留中のチェックインを消してから張り直す。** 待っているチェックインは常に 1 本。これも `roundtrip close`（消す → 張る）と `roundtrip end` が持つ。
-5. **相手は `tags` と `revision` で引く。`title` にフォールバックしない。**
+5. **相手は `list_sessions(mine=true)` の `tags` と `revision` で引く。`title` にフォールバックしない。**
    間違った相手を起こしても手順上は成功に見えるため。役割判定はフロー語タグではなく
    `session_context.sources[0].git_repository.revision` で行う（第 3 タグがフロー語と偶然一致しうる）。
 6. **相手セッションが消えたと分かったら、残りのチェックインを使わずに即「打ち切り」にする。**

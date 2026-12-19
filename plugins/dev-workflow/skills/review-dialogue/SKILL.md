@@ -111,5 +111,5 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、`<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-1a・7-2a・7-2b を含む。結果が `merged` 以外のときの対応表は独立の節で、`"7-2c. 結果が merged 以外のとき —— 結果の対応表"` を同じ形で引く）。
 
 - `needs-owner-merge` を付けるのは、基準表の行と差分の該当箇所を名指しできるときだけ。外すのはオーナーだけ。表に無い中身の判断待ちは、ラベルにせず人へ渡す（runbook 7-1）。
-- `ready_wait_merge.sh` の起動の形（単独・バックグラウンド）は [`ready-merge`](../ready-merge/SKILL.md) に従う。
+- `ready_wait_merge.sh` の起動の形（単独・バックグラウンド）は、runbook 7-2b の「起動の形」に従う。
 - チェックインを消すのは、マージ（または ready 化後の CI green）を確認してから。

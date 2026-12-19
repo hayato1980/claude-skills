@@ -4,13 +4,13 @@
 
 ## 背景
 
-`gate` が同じ issue の重複セッションを探すのに `list_sessions` を 20 件ずつ issue を作った日まで遡って読むと、古い issue ほど呼び出しが増える。判断 0016 は一覧を読む場所を「門と棚卸しの 2 か所」としていたが、門が数えるのは `issue-<番号>` タグの付いたセッションだけで、そのタグは `create-ccw-session` と子のレビュー dispatch（`child-review-dispatch.md`）の 2 か所の `create_session` でしか付かない。
+`gate` は同じ issue の重複セッションを探すのに `list_sessions` を 20 件ずつ、issue を作った日まで遡って読んでいた。2 週間前の issue では 7〜9 往復かかった（#211）。判断 0016 は一覧を読む場所を「門と棚卸しの 2 か所」としていたが、門が数えるのは `issue-<番号>` タグの付いたセッションだけで、そのタグは `create-ccw-session` と子のレビュー dispatch（`child-review-dispatch.md`）の 2 か所の `create_session` でしか付かない。
 
 ## 決めたこと
 
 1. **書く側:** `create_session` が成功したら、`session_closeout dispatch-record --issue <番号> --session <id> --flow <フロー語>` が対象の issue に記録のコメントを 1 件残す（人が読む行と、機械が読む隠しタグ `<!-- dispatch-record {...} -->`）。呼ぶのは `create-ccw-session` と `child-review-dispatch.md` の 2 か所。
 2. **読む側:** `gate` は issue の取得と同じ REST でコメントを読み、記録のある issue では **記録された id だけを `get_session` で確かめる**。`list_sessions` の一覧は頼まない。記録のコメントの形は `dispatch_record.py` の 1 か所に置く。
-3. **移行:** 記録の無い issue（この仕組みより前に dispatch したもの）は、今までの一覧読みで判定する。古いセッションがアーカイブされて要らなくなったら、一覧読みの経路は消す。
+3. **移行:** 記録の無い issue（この仕組みより前に dispatch したもの）は、今までの一覧読みで判定する。古いセッションがアーカイブされて要らなくなったら、一覧読みの経路は別の issue で消す。
 4. 判断 0016 の「一覧を読むのは `gate` と棚卸し」から **`gate` を外す**。0010（門の規則はスクリプトの 1 か所）は変えない。
 
 ## なぜか
@@ -26,10 +26,10 @@
 
 - オーナーが「重複なし」を宣言して確認を省く引数。記憶に頼らないための門なので、宣言で通れるようにしない。
 - 1 ページを 100 件にする案。呼び出しは減るが、読む量は同じ。
-- `counterpart` の呼び足しの削減。この判断の範囲外。
+- `counterpart` の呼び足しの削減。#234（古い版のプラグインが読まれる問題）を直してから測り直して決める。この判断の範囲外。
 
 ## 変えないもの
 
 - [0010](./0010-dispatch-gate-lives-in-one-script.md): 門の規則は `gate` の 1 か所。記録の読み書きもスクリプトが持ち、スキルの本文には呼び方だけを書く。
-- [0004](./0004-merge-gate-calls-the-github-api-directly.md): GitHub は REST を直接叩く。「書き込みはしない」への例外は `dispatch-record` の issue コメント 1 件だけ（0004 の冒頭に注記）。
+- [0004](./0004-merge-gate-calls-the-github-api-directly.md): GitHub は REST を直接叩く。「書き込みはしない」への例外は `dispatch-record` の issue コメント 1 件だけ（0004 の 6 に注記）。
 - [0016](./0016-session-lookup-avoids-list-sessions.md): 相手引き（`counterpart` など）は `children=true` と `get_session` のまま。

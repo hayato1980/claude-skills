@@ -89,10 +89,11 @@
 ### 各リポに置く中継スクリプト
 
 `scripts/ci/ready_wait_merge.sh` を、プラグインの [`templates/ready_wait_merge.sh`](./plugins/dev-workflow/templates/ready_wait_merge.sh) のままコピーして置く（実行権限つき）。
-プラグイン本体を呼ぶだけで、ロジックは持たない。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残している。
+プラグイン本体の場所を、先頭に `--plugin-root <dir>` があればその版、無ければ `~/.claude/plugins/installed_plugins.json` から探して呼ぶだけで、ロジックは持たない（`--plugin-root` を受けるのは `session_closeout` の中継と同じ。古い写しは `--plugin-root` を本体へそのまま渡し、本体が `result: stale-relay`（終了コード 1）で止めるので、テンプレートが変わったら写しを取り込み直す）。
+許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残している。
 `session-closeout` も同じ形で、[`templates/session_closeout.sh`](./plugins/dev-workflow/templates/session_closeout.sh) を `scripts/ci/session_closeout.sh` に置き、許可ルール `Bash(scripts/ci/session_closeout.sh*)` を足す。対象リポは `git remote origin` から読む（設定ファイルは要らない）。
 
-中継（`ready_wait_merge` / `session_closeout` とも）は、先頭に `--plugin-root <dir>` があればその版の `scripts/<名前>.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める。**テンプレートを更新したら、各リポの写しにも取り込む**（古い写しは `--plugin-root` を知らず、`unrecognized arguments: --plugin-root` で落ちる）。
+中継（`ready_wait_merge` / `session_closeout` とも）は、先頭に `--plugin-root <dir>` があればその版の `scripts/<名前>.sh` を呼び、無ければ `~/.claude/plugins/installed_plugins.json` の `installPath` を使う。スキルは自分の base directory から根（`<base>/../..`）を組み立てて渡すので、スキル本文と本体の版が食い違わない。`<dir>` は `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>` の下でなければ、終了コード 1 で止める。**テンプレートを更新したら、各リポの写しにも取り込む**（中継自身は版を選べないので、写しが古いと `--plugin-root` を知らない）。
 
 このリポ（claude-skills）では、`templates/*.sh`・`scripts/ci/*.sh` と hook の中継（`hooks/*.sh`）は手で直さない。`scripts/relays/` の入力から `python scripts/relays/gen.py` で生成し、`gen.py --check` を CI で回している。直すのは入力の側。
 

@@ -4,7 +4,7 @@
 
 ## 背景
 
-CCW には `gh` の porcelain が無い（`gh api` は通る。[0012](./0012-github-operations-use-gh-api-rest.md)。ただし下の決めたことは、5・6 の別の事情で変わらない）。draft PR を ready 化し、CI を待ち、green ならマージする一連を 1 コマンドにしたい。
+CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.md) の時点では `gh api` が通る。ただし下の決めたことは、5・6 の別の事情で変わらない）。draft PR を ready 化し、CI を待ち、green ならマージする一連を 1 コマンドにしたい。
 
 ## 決めたこと
 
@@ -23,9 +23,10 @@ CCW には `gh` の porcelain が無い（`gh api` は通る。[0012](./0012-git
    各リポの `scripts/ci/ready_wait_merge.sh` は、プラグイン本体を `~/.claude/plugins/installed_plugins.json` から
    探して呼ぶだけの中継。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残す。
    先頭に `bash` を付けた許可ルールは auto mode では無効になるため、スクリプトは単独で直接呼ぶ。
+
 6. **読み取りだけに限り、`session-closeout` の対象判定（`scripts/session_closeout/`）も同じ方式を使う。**
    issue と PR の状態（`GET /issues/{n}`、`GET /pulls?head=...`）を `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で
-   REST から直接読む。書き込みはしない。`scripts/ci/` に置く中継を残す理由は 5 と同じ
+   REST から直接読む。書き込みはしない（例外は判断 0019: `dispatch-record` が issue コメントを 1 件書く）。`gh` が無い点は同じで、`scripts/ci/` に置く中継を残す理由も 5 と同じ
    （許可ルールが固定のパスを指す必要がある）。
 
 ## 結果
@@ -33,4 +34,5 @@ CCW には `gh` の porcelain が無い（`gh api` は通る。[0012](./0012-git
 ネットワーク部分（グルー）の CI 待ち〜マージは手動確認、判定と結線（中継・設定の読み込み・fail-closed）は偽 curl を使ったテストで固定する。
 
 `ready_wait_merge.sh` は API の向き先を環境変数 `READY_MERGE_GH_API`（未設定なら `https://api.github.com`）で差し替えられる。
-ready 化の前に走る手元ゲートは、これを手元の偽 API サーバへ向けた pytest で、ready 化・マージ・コメントの呼び出しの有無を検査する。
+ready 化の前に走る手元ゲート（`--skip-local-gate` の理由コメントを含む）は、これを手元の偽 API サーバへ向けた pytest で、
+ready 化・マージ・コメントの呼び出しの有無を検査する（#18）。

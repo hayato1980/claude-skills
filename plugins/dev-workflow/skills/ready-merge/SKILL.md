@@ -12,11 +12,11 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 
 `scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` は、このスキルが読み込まれたときに示される base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号・`--no-merge`・`--skip-local-gate "<理由>"` を、指定されたものだけ順不同で渡す。PR 番号を省略するとスクリプトが現在のブランチの open PR を解決する。
 
-**先頭に `bash` を付けず、ほかのコマンドと `&&` でつながず、単独で呼ぶ。** 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り `[Merge Without Review]` として拒否されうる。CI 待ちは最大 40 分で Bash の前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる。**
+**起動の形（単独・バックグラウンド・先頭に `bash` を付けない）は、[runbook](../review-dialogue/runbook.md) 7-2b「起動の形」が正本。** 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはその形だけ。
 
 標準出力・標準エラーはそのままユーザーに見せる。結果は stdout の最後の `^result: ` で始まる行の語で読む（無ければ runbook 7-2c の表の「`result:` で始まる行が stdout に無い」の行に従う）。非ゼロ終了なら「マージしていない」ことと、出力の失敗ジョブ・ログ URL（またはエラー内容）をそのまま伝える。
 
-## 前提
+## このスキルが前提にするもの
 
 | 前提 | 内容 |
 |---|---|
@@ -44,7 +44,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 - `review-dialogue` のレビュー側。分岐は runbook 7-2a（`needs-owner-merge` は `--no-merge`）・7-2b・7-2c に従う。
 - オーナーが手元で `/ready-merge` と打つ。このスキルは `disable-model-invocation: true` なので、モデルは `Skill(ready-merge)` を呼ばずスクリプトを直接叩く。
 
-## 手動確認
+## 手動確認手順
 
 - draft PR に対して実行し、「ready 化 → CI green → マージ」まで通ること
 - CI を意図的に失敗させた draft PR に対して実行し、「報告して非ゼロ終了（マージしない）」こと

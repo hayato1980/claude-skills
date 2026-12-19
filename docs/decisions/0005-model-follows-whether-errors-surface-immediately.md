@@ -13,5 +13,5 @@
 - **割り当ての単位はセッションの入口フロー。** `create_session` の `model` はセッション全体への一括指定で、
   中で呼ぶスキルごとには変えられない（スキル frontmatter の `model:` は CCW では効かない）。「実装は安く、レビューは opus」は
   セッションを分けてしか成立しない。
-- **`triage` は表に載せない。** `disable-model-invocation: true` で Skill ツールから呼べず、dispatch すると子が止まるため。
+- **`triage` は表から外した**（#60）。`disable-model-invocation: true` で Skill ツールから呼べず、dispatch すると子が止まるため。
   Skill ツールから呼べない語は、表の保守ではなくフロー語の実在確認が一律に弾く。

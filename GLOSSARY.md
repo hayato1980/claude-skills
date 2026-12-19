@@ -61,8 +61,12 @@ _Avoid_: ポーリング、リマインダ
 _Avoid_: 確認ダイアログ
 
 **門**:
-dispatch の前に通る判定（`session_closeout gate`）。フロー語の実在・重複セッション・spec の issue を見て、`pass` か `stop <コード> <理由>` を返す。ラベルの判定だけは門の外で、リポ固有の設定に置く。マージ前の CI 待ち（`ready_wait_merge.sh`）はマージゲートと呼んで別に扱う。
+dispatch の前に通る判定。まずラベル（リポ固有の設定 `dispatch を止めるラベル` に置く）で止めるか聞くか決め、ラベル以外（フロー語の実在・重複セッション・spec の issue）は `session_closeout gate` が 1 か所で判定し、`pass` か `stop <コード> <理由>` を返す。マージ前の CI 待ち（`ready_wait_merge.sh`）は門ではなく、マージゲートと呼んで別に扱う。
 _Avoid_: チェック、ガード
+
+**マージゲート**:
+PR を ready 化し、CI の完了を待ち、green ならマージする 1 本の手続き（`ready_wait_merge.sh`）。何をもって green とするかは、対象リポの `docs/agents/pr-merge-gate.md` の「CI で止めるジョブ」だけで決める。
+_Avoid_: 門（dispatch 前の判定の語）
 
 **ready 化**:
 draft の PR を ready for review にすること。利用側の CI は draft では回らず、ready 化で初めて走る。
