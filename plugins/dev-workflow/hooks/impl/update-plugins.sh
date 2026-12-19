@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# SessionStart hook: 共有プラグイン自身を最新にし、このプロセスが古い版を読んでいれば知らせる（fail-soft）。
+# SessionStart hook: 共有プラグイン自身を最新にし、このプロセスが古い版を読んでいれば知らせる。あわせて、
+# docs/agents/ccw-dispatch.md があるリポでは、作業の依頼を子セッションへ dispatch する規則を差し込む（#269。fail-soft）。
 #
 # クラウド環境の Setup script の結果はキャッシュされるので、セッションは古い版で起動しうる（#234）。
 # 起動時に `marketplace update` → `plugin update` を走らせ、終わるのを待ってから、このプロセスが
@@ -20,12 +21,12 @@
 # - hook の時点で版を決めてしまったプロセス（#234 の CCW の親）は、更新してもスキルの base directory が
 #   古い版のまま。`claude -p` は hook を待ってから版を決めるので、待つだけで新しい版になる。
 #   そのため通知は「base directory が新しい版でなければ」という条件付きの文言にしてある。
-# - 待ちきれなければ何も出さない（更新は背景で続き、次のプロセスから効く）。待ちきれなかった回の
+# - 待ちきれなければ、版の食い違いは知らせない（更新は背景で続き、次のプロセスから効く）。dispatch の規則は出す。待ちきれなかった回の
 #   完了印（DEV_WORKFLOW_PLUGIN_UPDATE_DONE の空ファイル）は ${TMPDIR:-/tmp} に残る。
 # - どこで失敗しても exit 0。プラグインが古くてもセッションは動くべきため。
 #
 # 環境変数:
-#   DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1     何もしない（利用側が更新を止めたいとき）
+#   DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1     更新と版の食い違いの通知を止める（利用側が更新を止めたいとき）。dispatch の規則は出す
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOG        ログ（既定 /tmp/dev-workflow-plugin-update.log。追記）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOCK       ロックファイル（既定 /tmp/dev-workflow-plugin-update.lock）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_WAIT       更新を待つ秒数（既定 30。0 で待たない）
@@ -85,17 +86,6 @@ run_update() {
   return 0
 }
 
-[ "${DEV_WORKFLOW_SKIP_PLUGIN_UPDATE:-0}" = "1" ] && exit 0
-command -v claude >/dev/null 2>&1 || exit 0
-
-if [ "${1:-}" = "--run" ]; then
-  # 終わったら、待っている側（下の wait_update）へ知らせる。相手の更新を待ちきれなかったときは知らせない。
-  if run_update && [ -n "${DEV_WORKFLOW_PLUGIN_UPDATE_DONE:-}" ]; then
-    : >"${DEV_WORKFLOW_PLUGIN_UPDATE_DONE}"
-  fi
-  exit 0
-fi
-
 # 更新の終わり（完了印 $1 ができる）を最大 $2 秒待つ。終わっていれば 0。
 wait_update() {
   local done_file="$1" limit="$2" waited=0
@@ -107,10 +97,10 @@ wait_update() {
   return 0
 }
 
-# このプロセスが読み込んだ版と installPath が違えば、新しい版を読むよう文脈で知らせる。
+# このプロセスが読み込んだ版と installPath が違えば、新しい版を読むよう知らせる文を出す（違わなければ何も出さない）。
 # installPath の引き方は中継の正本 scripts/relays/resolve.bash（`jq-filter`）と同じ。この写しは生成の対象外なので、
 # 一致は tests/test_update_plugins_hook.py が中継を通して実行して確かめる。
-notify_if_stale() {
+stale_notice() {
   local loaded="${CLAUDE_PLUGIN_ROOT:-}" installed root
   [ -n "${loaded}" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
@@ -130,8 +120,46 @@ notify_if_stale() {
   msg+="発動して Skill ツールが示す base directory が ${root}/skills/<名前> でなければ、代わりに ${root}/skills/<名前>/ を"
   msg+="base directory とし、その SKILL.md を読み直して従う（参照ファイルも、スクリプトに渡す --plugin-root もこの base directory から決める）。"
   msg+="古い版の本文が先に読み込まれていても、新しい版の本文を正とする。"
-  jq -n --arg ctx "${msg}" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
+  printf '%s' "${msg}"
 }
+
+# docs/agents/ccw-dispatch.md があるリポだけ、作業の依頼を子セッションへ dispatch する規則を指し示す（#269）。
+# 本文は create-ccw-session/SKILL.md の「親の入口」。ここは短い指し示しにして、毎回の文脈を重くしない。
+# 線引きの正は SKILL.md の表で、この文はその要約（オーナー承認済みの文のまま）。
+dispatch_rule() {
+  [ -f "${CLAUDE_PROJECT_DIR:-$PWD}/docs/agents/ccw-dispatch.md" ] || return 0
+  printf '%s' "このリポは作業を子セッションへ dispatch する運用です（docs/agents/ccw-dispatch.md）。ファイル（コード・文書・設定）を変える依頼は、自分で始めず、create-ccw-session スキルの「親の入口」に従う（issue を確かめ、無ければ起票 → フロー案 → オーナー承認 → dispatch）。質問・調査・issue やラベルの操作、オーナーが「ここでやって」と言った作業は、そのままやってよい。最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」なら、あなたは dispatch された子なので、この規則には従わない。"
+}
+
+# dispatch の規則と、版の食い違いの通知（$1 が "stale" のときだけ）を 1 つの additionalContext にまとめて出す。
+# SessionStart の出力は JSON 1 つでなければならないので、出口はここ 1 か所にする。
+emit_context() {
+  local parts=() text
+  text="$(dispatch_rule)"
+  [ -n "${text}" ] && parts+=("${text}")
+  if [ "${1:-}" = "stale" ]; then
+    text="$(stale_notice)"
+    [ -n "${text}" ] && parts+=("${text}")
+  fi
+  [ "${#parts[@]}" -gt 0 ] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  local joined="" part
+  for part in "${parts[@]}"; do
+    joined+="${joined:+$'\n\n'}${part}"
+  done
+  jq -n --arg ctx "${joined}" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
+}
+
+[ "${DEV_WORKFLOW_SKIP_PLUGIN_UPDATE:-0}" = "1" ] && { emit_context; exit 0; }
+command -v claude >/dev/null 2>&1 || { emit_context; exit 0; }
+
+if [ "${1:-}" = "--run" ]; then
+  # 終わったら、待っている側（下の wait_update）へ知らせる。相手の更新を待ちきれなかったときは知らせない。
+  if run_update && [ -n "${DEV_WORKFLOW_PLUGIN_UPDATE_DONE:-}" ]; then
+    : >"${DEV_WORKFLOW_PLUGIN_UPDATE_DONE}"
+  fi
+  exit 0
+fi
 
 # compact では更新せず、知らせ直すだけ（hook の stdin の `source` で見分ける）。
 hook_source=""
@@ -139,7 +167,7 @@ if command -v jq >/dev/null 2>&1; then
   hook_source="$(jq -r '.source // empty' 2>/dev/null)" || hook_source=""
 fi
 if [ "${hook_source}" = "compact" ]; then
-  notify_if_stale
+  emit_context stale
   exit 0
 fi
 
@@ -150,11 +178,13 @@ if command -v setsid >/dev/null 2>&1; then
   echo "plugin-update: プラグイン更新を背景で起動 (log: ${LOG_FILE})" >&2
   if wait_update "${done_file}" "${DEV_WORKFLOW_PLUGIN_UPDATE_WAIT:-30}"; then
     rm -f "${done_file}"
-    notify_if_stale
+    emit_context stale
   else
     echo "plugin-update: 待ちきれなかったため、更新は背景で続ける（次の claude プロセスから効く）" >&2
+    emit_context
   fi
 else
   echo "WARNING: setsid が無いため、プラグイン更新を起動しません（セッションは続行）。" >&2
+  emit_context
 fi
 exit 0

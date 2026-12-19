@@ -32,7 +32,7 @@
   claude plugin install dev-workflow@hayato || true
   ```
 
-  Setup script は環境のスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れでスナップショットが作り直されたとき）。早く届けるため、プラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、このプロセスが読み込んだ版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、違えば新しい版のスキルを読むよう文脈で知らせる。compact のときも、更新せずに比べて知らせ直す（[判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く。更新は新しい claude プロセスの開始時（`startup`）だけ。`marketplace add` / `install` はしないので、初回の導入は上の Setup script が担う。利用側が止めたいときは環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`。
+  Setup script は環境のスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れでスナップショットが作り直されたとき）。早く届けるため、プラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、このプロセスが読み込んだ版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、違えば新しい版のスキルを読むよう文脈で知らせる。compact のときも、更新せずに比べて知らせ直す（[判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く。更新は新しい claude プロセスの開始時（`startup`）だけ。`marketplace add` / `install` はしないので、初回の導入は上の Setup script が担う。利用側が更新を止めたいときは環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`（版の食い違いの通知も止まる。dispatch の規則は止まらない）。
 - **hook は中継で最新の版の本体を呼ぶ**（#63）。hook のプロセスは起動時の版のまま動き続けるので、スナップショットの古い版で始まったセッションや、起動直後に更新されたセッションは、古い hook で動いてしまう。そこで `hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を信じず、自分の置き場所から周りのファイルを探す。
   - **中継で直らないもの:** `hooks.json` への新しい登録（例: `tdd-seam-policy`）は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は、呼び出しのたびにシェルを起動する重さに見合わないので採らない。例外は `Bash` の PostToolUse（`pr-review-dispatch`、#74）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。重さは、本体が `pulls` を含まない入力を `jq` を起動する前に捨てることで抑える（Bash 呼び出しのたびに走るのは中継と `case` 1 回）。この登録が効くまでの穴は、すでにある `Skill` の登録の本体が保険で埋める。中継を入れる版より前の版で始まったセッションでは、もう 1 回は抜けうる（古い版は変えられない）。
 - ローカルは `/plugin marketplace update hayato` で更新する。
@@ -115,6 +115,15 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 `create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる（`delete_trigger` で 1 件確認。調査 #139）。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
 
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。
+
+## 親が作業を dispatch に回す（SessionStart の差し込み）
+
+`docs/agents/ccw-dispatch.md` があるリポでは、`update-plugins` hook が SessionStart（compact を含む）で、作業の依頼を子セッションへ dispatch する規則を短い文で差し込む。本文は `create-ccw-session` の「親の入口」（[判断 0022](./docs/decisions/0022-parent-routes-work-requests-to-dispatch.md)）。
+
+- **有効になる条件:** `docs/agents/ccw-dispatch.md` がある。各リポで足す設定は無い（プラグインを更新すれば届く）。
+- **dispatch する:** ファイル（コード・文書・設定）を変える依頼。
+- **親が直接やる:** 質問・調査・読み取り、issue・ラベル・コメントの操作、オーナーが「ここでやって」と明示した作業。
+- **例外:** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは dispatch された子で、この規則に従わない。
 
 ## 判断の記録
 

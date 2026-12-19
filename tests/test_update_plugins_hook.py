@@ -120,13 +120,13 @@ def test_lock_fd_is_not_inherited_by_claude(tmp_path: Path) -> None:
     assert "fd9-open" not in calls
 
 
-def test_no_claude_cli_is_a_noop(tmp_path: Path) -> None:
+def test_no_claude_cli_does_not_call_the_update(tmp_path: Path) -> None:
     proc, calls = run(tmp_path, with_claude=False)
     assert proc.returncode == 0
     assert calls == []
 
 
-def test_skip_env_is_a_noop(tmp_path: Path) -> None:
+def test_skip_env_does_not_call_the_update(tmp_path: Path) -> None:
     proc, calls = run(tmp_path, extra_env={"DEV_WORKFLOW_SKIP_PLUGIN_UPDATE": "1"})
     assert proc.returncode == 0
     assert calls == []
@@ -356,3 +356,65 @@ def test_notice_names_the_same_root_the_relay_resolved(tmp_path: Path) -> None:
     assert context is not None
     assert f"{roots['project-version']}/skills/" in context
     assert str(roots["user-version"]) not in context
+
+
+# --- #269: ccw-dispatch.md があるリポでは、作業の依頼を子セッションへ dispatch する規則を差し込む -----------
+
+DISPATCH_RULE_MARK = "create-ccw-session スキルの「親の入口」"
+DISPATCH_RULE = (
+    "このリポは作業を子セッションへ dispatch する運用です（docs/agents/ccw-dispatch.md）。"
+    "ファイル（コード・文書・設定）を変える依頼は、自分で始めず、create-ccw-session スキルの「親の入口」に従う"
+    "（issue を確かめ、無ければ起票 → フロー案 → オーナー承認 → dispatch）。"
+    "質問・調査・issue やラベルの操作、オーナーが「ここでやって」と言った作業は、そのままやってよい。"
+    "最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」なら、あなたは dispatch された子なので、この規則には従わない。"
+)
+
+
+def enable_dispatch(tmp_path: Path) -> None:
+    agents = tmp_path / "project" / "docs" / "agents"
+    agents.mkdir(parents=True, exist_ok=True)
+    (agents / "ccw-dispatch.md").write_text("# CCW 払い出し\n", encoding="utf-8")
+
+
+def test_repo_with_ccw_dispatch_config_gets_the_dispatch_rule(tmp_path: Path) -> None:
+    enable_dispatch(tmp_path)
+    proc, _, _ = run_session_start(tmp_path, update_to=None)
+    assert proc.returncode == 0
+    context = additional_context(proc)
+    assert context is not None
+    assert context == DISPATCH_RULE
+
+
+def test_repo_without_ccw_dispatch_config_gets_no_dispatch_rule(tmp_path: Path) -> None:
+    proc, _, _ = run_session_start(tmp_path, update_to=None)
+    assert additional_context(proc) is None
+
+
+def test_dispatch_rule_is_given_again_after_compact(tmp_path: Path) -> None:
+    enable_dispatch(tmp_path)
+    proc, _, _ = run_session_start(tmp_path, update_to=None, hook_input='{"source":"compact"}')
+    context = additional_context(proc)
+    assert context is not None and DISPATCH_RULE_MARK in context
+
+
+def test_dispatch_rule_and_stale_version_notice_arrive_in_one_context(tmp_path: Path) -> None:
+    enable_dispatch(tmp_path)
+    proc, old_root, new_root = run_session_start(tmp_path, update_to=NEW_ROOT_NAME)
+    context = additional_context(proc)
+    assert context is not None
+    assert DISPATCH_RULE_MARK in context
+    assert str(old_root) in context and f"{new_root}/skills/" in context
+
+
+def test_dispatch_rule_is_given_even_when_the_update_outlasts_the_wait(tmp_path: Path) -> None:
+    enable_dispatch(tmp_path)
+    proc, _, _ = run_session_start(tmp_path, update_to=NEW_ROOT_NAME, wait="1", sleep="3")
+    context = additional_context(proc)
+    assert context is not None and DISPATCH_RULE_MARK in context
+
+
+def test_dispatch_rule_is_given_when_plugin_update_is_skipped(tmp_path: Path) -> None:
+    enable_dispatch(tmp_path)
+    proc, _, _ = run_session_start(tmp_path, update_to=None, extra_env={"DEV_WORKFLOW_SKIP_PLUGIN_UPDATE": "1"})
+    context = additional_context(proc)
+    assert context is not None and DISPATCH_RULE_MARK in context
