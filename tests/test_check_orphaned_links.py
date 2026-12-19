@@ -102,7 +102,7 @@ def test_exits_3_when_the_base_cannot_be_resolved(linked_repo: Path) -> None:
     assert proc.returncode == 3
 
 
-URL = "https://github.com/acme/widgets/blob/main"
+URL = "https://github.com/hayato1980/claude-skills/blob/main"
 
 
 def test_fails_when_deleting_a_section_orphans_a_document_linked_by_repository_blob_url(linked_repo: Path) -> None:
@@ -134,4 +134,12 @@ def test_a_removed_link_to_an_external_site_is_ignored(linked_repo: Path) -> Non
     commit(linked_repo, "external")
     git(linked_repo, "branch", "-f", "base")
     proc = changed(linked_repo, "docs/c.md", "なし\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_removed_blob_url_of_another_repository_is_ignored_even_when_the_path_matches(linked_repo: Path) -> None:
+    write(linked_repo, "docs/d.md", "[記録](https://github.com/other/repo/blob/main/docs/research/measure.md)\n")
+    commit(linked_repo, "other repo")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/d.md", "なし\n")
     assert proc.returncode == 0, proc.stderr

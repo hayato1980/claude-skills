@@ -163,7 +163,7 @@ def test_research_records_may_quote_text_that_is_not_a_heading(tmp_path: Path) -
     assert run(tmp_path).returncode == 0
 
 
-URL = "https://github.com/acme/widgets/blob/main"
+URL = "https://github.com/hayato1980/claude-skills/blob/main"
 
 
 def test_fails_on_a_prose_reference_through_a_repository_blob_url_to_a_missing_heading(tmp_path: Path) -> None:
@@ -197,4 +197,10 @@ def test_fails_on_a_link_followed_by_a_heading_quote_without_no(tmp_path: Path) 
 def test_passes_on_a_link_followed_by_an_existing_heading_quote(tmp_path: Path) -> None:
     write(tmp_path, "docs/a.md", "[runbook](./runbook.md)「1. 相手を引く」\n")
     write(tmp_path, "docs/runbook.md", "### 1. 相手を引く\n")
+    assert run(tmp_path).returncode == 0
+
+
+def test_a_prose_reference_through_another_repositorys_blob_url_is_not_read(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "[SKILL.md](https://github.com/mattpocock/skills/blob/main/docs/SKILL.md) の「見出し」\n")
+    write(tmp_path, "docs/SKILL.md", "## 別の見出し\n")
     assert run(tmp_path).returncode == 0

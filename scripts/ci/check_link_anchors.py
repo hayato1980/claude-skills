@@ -8,7 +8,7 @@
   - リンク先のファイルが無い
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
   - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
-    （リンク先がこのリポの GitHub の blob URL なら、リポ内のパスに読み替える。ほかの外部 URL は見ない）
+    （リンク先がこのリポ `hayato1980/claude-skills` の GitHub の blob URL なら、リポ内のパスに読み替える。ほかの外部 URL は見ない）
     （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
 終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない .md）。
@@ -25,7 +25,7 @@ from urllib.parse import unquote
 LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
 PROSE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s#]*\.md)(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\)\s?の?「([^」]+)」")
 PROSE_NAME = re.compile(r"`([^`\s]+\.md)`\s?の?「([^」]+)」")
-BLOB = re.compile(r"^https://github\.com/[^/]+/[^/]+/blob/[^/]+/([^#?]+)")
+BLOB = re.compile(r"^https://github\.com/hayato1980/claude-skills/blob/[^/]+/([^#?]+)")  # このリポ専用の CI なので固定
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
