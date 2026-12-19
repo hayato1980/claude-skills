@@ -29,12 +29,7 @@
       "optional_headings": [
         "effort 表に足す行",
         "PR を開くフローに足す行"
-      ],
-      "former_headings": {
-        "dispatch を止めるラベル": [
-          "払い出しを止めるラベル"
-        ]
-      }
+      ]
     },
     {
       "path": "docs/agents/dev-workflow.md",
