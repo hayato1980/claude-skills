@@ -5,7 +5,7 @@
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。
 
 途中経過の印: 題が `WIP_MARK`（`[WIP]`。大文字・先頭・角括弧つき。印はこの 1 つだけ）で始まる PR は、途中経過の draft として
-`PrCreation.wip` を立てる（#352）。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
+`PrCreation.wip` を立てる。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
 
 規則の経緯（旧 hook `pr-review-dispatch.sh` から引き継いだもの。形はすべて tests/test_pr_creation.py の表で固定してある）:
 

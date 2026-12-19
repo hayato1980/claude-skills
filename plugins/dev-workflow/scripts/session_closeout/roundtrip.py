@@ -85,7 +85,7 @@ def close(results: Results, record: transcript.Record, o: Options | None, pr: in
     if o is None:
         return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, role, 1, now)))
     if role == "fixer" and _first_close(record, pr):
-        # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る（#352）。
+        # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
         return Plan(("none", *_checkin(pr, role, 1, now)))
     gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
