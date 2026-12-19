@@ -172,7 +172,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/comments/<comment_id>/resolve   # 値は literal で書く。thread ごとに 1 回
 ```
 
-thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` が返す（GraphQL は通らない）。**resolve はレビュー側の専権**（取り下げた指摘も含めて全件）。修正側が自分で閉じると、レビュー側の確認を通らずに合意が成立してしまう。
+thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` が返す。**resolve はレビュー側の専権**（取り下げた指摘も含めて全件）。修正側が自分で閉じると、レビュー側の確認を通らずに合意が成立してしまう。
 
 ### 7. 合意 —— マージまで進める
 
@@ -186,7 +186,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 
 **マージに進む前に、毎回差分を見て判定する。** ラベルが既に付いていればそれに従う。付いていなくても、差分が対象リポの `docs/agents/review-dialogue.md` の `## オーナーマージの基準表` の**行に当たる**なら、**レビュー側が自分で `needs-owner-merge` を付けて**止まる。判定は触ったファイルではなく、**マージで本番の振る舞いや決定が変わるか**で行う。
 
-- **付けるのは、基準表の当たった行と、差分の該当箇所を名指しできるときだけ。** 名指しできないなら付けない（「迷ったら付ける」はしない）。付けたら PR 本体に `[レビュー] needs-owner-merge を付けました: <該当した基準> / <差分の該当箇所>` と 1 行書く。過去の PR に付いていたことは理由にならない。
+- **付けるのは、基準表の当たった行と、差分の該当箇所を名指しできるときだけ。** 付けたら PR 本体に `[レビュー] needs-owner-merge を付けました: <該当した基準> / <差分の該当箇所>` と 1 行書く。過去の PR に付いていたことは理由にならない。
 - **基準表が無い・読めないときは、推測せず、ユーザーに聞いて止まる。**
 - **当たった行が判断の新設・変更なら、[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の承認依頼を出してから 7-2a へ進む。** 基準表の他の行は上の 1 行コメントだけでよい。
 - **ラベルの付与に失敗したら**（リポジトリにラベルが未作成。CCW からは作れない）、PR 本体に `[レビュー] needs-owner-merge 該当（ラベル未作成のため付与できず）: <該当した基準>` と書き、**ラベルが付いているものとして 7-2a へ進む**。
@@ -364,11 +364,12 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 ### 4. CI 赤・マージコンフリクトを自分で直す
 
-**CI が赤になった、またはコンフリクトが出たら、修正側が自分で判断して直す。** PR activity の通知で起きたら、その場で取りかかる（レビュー側は push しないので、待っても誰も直さない）。**ただし PR が ready（draft でない）の間は push しない**（次の段落）。
+**CI が赤になった、またはコンフリクトが出たら、修正側が自分で判断して直す。** PR activity の通知で起きたら、その場で取りかかる（レビュー側は push しないので、待っても誰も直さない）。
 
-CI は push では再実行されず、draft → ready の遷移でしか走り直さないのが普通（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。ready 化はレビュー側だけが行う。**赤のまま ready に残っていたら、修正側が draft に戻してよい**（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`。ゲートを閉じる方向の操作）。
+**push するのは PR が draft のときだけ。** ready の間に push すると head が変わり、レビュー側のマージが 409（`Head branch was modified`）で止まる。ready のときは次のとおりにする。
 
-**PR が ready の間は push しない。直すのは draft に戻ってから。** レビュー側がいまマージを試みているかが見えないので、見える状態（draft かどうか）で決める。ready の間に push すると head が変わり、レビュー側のマージが 409（`Head branch was modified`）で止まる。ready のままコンフリクトに気づいたら、直さずに待つ。**ただし、レビュー側が動いていない ready（7-2a の `--no-merge` で CI green のまま止まりオーナーのマージ待ち、など）なら、待っても誰も動かない。** push せず、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。待っている間に main が動いて衝突した場合は、マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2c の表）。「赤のまま ready に残っていたら draft に戻してよい」は、戻したあとなら push してよい、という意味。
+- **ready で CI が赤:** draft に戻してから直す（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI は push では再実行されず、draft → ready の遷移で走り直すのが普通で（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）、ready 化はレビュー側だけが行う。
+- **ready でコンフリクト:** 直さずに待つ。マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2c の表）。レビュー側が動いていない ready（7-2a の `--no-merge` で CI green のまま止まりオーナーのマージ待ち、など）なら、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。
 
 **CI が赤のとき:**
 
@@ -465,6 +466,4 @@ CI は push では再実行されず、draft → ready の遷移でしか走り�
 - **`ListAgents` / `SendMessage` は兄弟セッションに届かない。** 相手へはポークとチェックインで届ける。
 - **`list_sessions` は `counterpart` の `call` 行の引数のまま呼ぶ。** 件数は `limit` で決まらない。足りなければ `rerun` で呼び足す。
 - **`ready_wait_merge.sh` は直接・単独で叩く**（インタプリタを前置しない。分類器が止めることがある）。
-- **`autoMode` の散文ルールはプロジェクトの settings から読まれない。**
 - **`create_trigger` が出す MCP connector 警告は、既存セッションへの差し込み（ポーク）には当てはまらない。** 無視して進める。
-- **チェックインまで焚かれなくなったら、** レビュー側を常駐させず、往復のたびにオーナーが `review-dialogue` を再度 dispatch する逐次型に落とす。差分の基準点は毎回 merge-base なので、文脈を失っても読み直せる。
