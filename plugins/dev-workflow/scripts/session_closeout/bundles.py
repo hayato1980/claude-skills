@@ -235,11 +235,6 @@ def normalize_session_id(raw: str) -> str:
     return "session_" + raw.removeprefix("cse_").removeprefix("session_")
 
 
-def detail_session(text: str) -> Session:
-    """`get_session` の結果ファイルから、行と同じ形の Session を作る（タグ・状態・リポジトリ・revision を持つ）。"""
-    return session_from(results.read_session(text))
-
-
 def session_from(detail: results.SessionDetail) -> Session:
     body = detail.body
     ref = _source_ref(detail.context)
