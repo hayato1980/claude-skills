@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import results as results_mod
-from .bundles import (ARCHIVED, LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
+from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
                       issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
