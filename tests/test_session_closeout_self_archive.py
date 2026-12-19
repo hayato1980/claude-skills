@@ -73,6 +73,7 @@ def test_missing_self_id_stops_instead_of_guessing(tmp_path: Path, capsys: pytes
     cap = capsys.readouterr()
     assert (rc, cap.out) == (1, "")
     assert "session id" in cap.err
+    assert cap.err.strip().endswith("判定できないので、自分はアーカイブ対象にしない。")
 
 
 def test_result_wrapped_in_the_saved_envelope_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from session_closeout.__main__ import main
+from session_closeout.counterpart import Target
 from session_closeout.loop import EXIT_CALL
 from session_closeout.bundles import LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 
@@ -507,3 +508,20 @@ def test_reviewer_lookup_asks_for_my_session_and_the_children_in_one_output(tmp_
     out = capsys.readouterr().out.splitlines()
     assert rc == EXIT_CALL
     assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"]
+
+
+class TestTarget:
+    """`counterpart` と `roundtrip close` が共有する、対象の組み立て（判断 0008）。"""
+
+    def test_the_branch_defaults_to_the_issue_branch(self) -> None:
+        assert Target.of(49, None, None) == Target(49, None, "claude/issue-49")
+
+    def test_head_overrides_the_issue_branch_and_the_issue_tag_still_finds_the_partner(self) -> None:
+        assert Target.of(49, 95, "feature/x") == Target(49, None, "feature/x")
+
+    def test_a_pr_without_an_issue_is_found_by_its_pr_tag_and_head(self) -> None:
+        assert Target.of(None, 95, "feature/x") == Target(None, 95, "feature/x")
+
+    def test_a_pr_without_an_issue_needs_head(self) -> None:
+        with pytest.raises(ValueError, match="--head"):
+            Target.of(None, 95, None)

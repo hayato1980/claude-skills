@@ -209,8 +209,8 @@ def current_session_id() -> str:
 
 
 def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
-                 triggers: list[Path] | None = None) -> tuple[Results, bool]:
-    """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
+                 triggers: list[Path] | None = None) -> Results:
+    """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口（`FileResults`）、無ければ記録（`TranscriptResults`）。"""
     if pages or sessions or children or triggers:
-        return FileResults(pages, sessions, children, triggers), True
-    return TranscriptResults.from_record(transcript.Record.read(current_session_id()), cursor), False
+        return FileResults(pages, sessions, children, triggers)
+    return TranscriptResults.from_record(transcript.Record.read(current_session_id()), cursor)
