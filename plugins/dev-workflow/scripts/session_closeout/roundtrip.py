@@ -188,15 +188,12 @@ def _sent_confirmation(record: transcript.Record, pr: int, partner: str) -> bool
     return any(c.line > since and c.input.get("session_id") == partner for c in record.calls("send_message"))
 
 
-def hold_owner_merge(record: transcript.Record, pr: int) -> Plan:
+def _hold_owner_merge(record: transcript.Record, pr: int) -> Plan:
     """オーナーのマージ待ち: 次の段を張らず、自分の最後のチェックインを消して待機を示す（起きるのは購読の merged イベント）。"""
     return Plan((*_delete_own_checkin(record, pr), "hold owner-merge"))
 
 
-def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: int = 0,
-         owner_merge_pending: bool = False) -> Plan:
-    if owner_merge_pending:
-        return hold_owner_merge(record, pr)
+def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: int = 0) -> Plan:
     step = _last_checkin_step(record.calls("send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
@@ -250,7 +247,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--open-threads", type=int, default=0, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）")
-    ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。PR に `needs-owner-merge` が付き全スレッドが解決済みのとき付ける。次の段を張らず、最後のチェックインを消して待つ")
+    ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。PR に `needs-owner-merge` が付き、未対応のスレッドが無い（承認依頼スレッドを除く）とき付ける。次の段を張らず、最後のチェックインを消して待つ")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     declare_common(ap)
@@ -264,7 +261,7 @@ def run(argv: list[str]) -> int:
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads):
-            raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（全スレッドが解決済みのとき）")
+            raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（未対応のスレッドが無い、承認依頼スレッドを除く）")
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, record, None, args.pr, args.role, now)
         if args.action == "close":
@@ -273,6 +270,8 @@ def run(argv: list[str]) -> int:
             return results, lambda r: close(r, record, o, args.pr, args.role, now)
         if args.action == "end":
             return results, lambda r: end(record, args.pr, now)
-        return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads, args.owner_merge_pending)
+        if args.owner_merge_pending:
+            return results, lambda r: _hold_owner_merge(record, args.pr)
+        return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
 
     return launch(args, setup, with_next_steps=True)
