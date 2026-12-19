@@ -52,7 +52,7 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。`## effort 表に足す行` の見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、共通の表だけで引き、表の書き損じとして承認表の下に 1 行添える。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
 
 ## 手順
 
