@@ -11,14 +11,13 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 from . import results as results_mod
 from .bundles import LIST_TRIGGERS_LIMIT
-from .environment import default_self_id
 from .triggers import is_roundtrip
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, open_results, require_self_id
+from .launch import Env, declare_common, launch
+from .loop import Ask, Need, Results, Solve, Verdict, open_results
 
 
 def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
@@ -54,13 +53,11 @@ def run(argv: list[str]) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pages", nargs="*", type=Path, help="list_triggers の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--pr", type=int, required=True, help="いま締める PR の番号")
-    ap.add_argument("--self-id", default=default_self_id(), help="自分の session id（既定は環境変数から）")
-    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
+    declare_common(ap, repo=False)
     args = ap.parse_args(argv)
-    try:
-        self_id = require_self_id(args.self_id)
+
+    def setup(env: Env) -> tuple[Results, Solve]:
         results, _ = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
-    except (ValueError, Handoff) as e:
-        print(f"{e}。判定できないので、自分はアーカイブ対象にしない。", file=sys.stderr)
-        return EXIT_HANDOFF
-    return drive(lambda r: solve(r, args.pr, self_id), results)
+        return results, lambda r: solve(r, args.pr, str(env.self_id))
+
+    return launch(args, setup, self_id="required", note="。判定できないので、自分はアーカイブ対象にしない。")

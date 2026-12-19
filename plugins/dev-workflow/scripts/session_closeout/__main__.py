@@ -18,7 +18,6 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from .environment import default_repo as _default_repo, default_self_id as _default_self_id
 from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
                       fill_session_context, group, is_truncated, load_pages, next_after_id, validate_buckets)
 from . import github
@@ -26,7 +25,8 @@ from .dispatch_record import Post
 from .github import Fetch, FetchPr
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
-from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
+from .launch import Env, declare_common, launch
+from .loop import Report, Results, Solve, open_results
 
 
 def _issue_fetcher(repo: str) -> Fetch:
@@ -135,24 +135,21 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
     ap.add_argument("--pr", type=int, action="append", help="対象を絞る PR 番号（issue を持たない PR の `pr-<番号>` タグ。複数可）")
-    ap.add_argument("--self-id", default=_default_self_id(), help="除外する自分の session id（既定は環境変数から）")
-    ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[],
                     help="get_session の結果ファイル（予備。要補完の id ごとに 1 つ。複数可）")
-    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
     ap.add_argument("--format", choices=["table", "json"], default="table")
+    declare_common(ap)
     args = ap.parse_args(args_in)
 
-    try:
-        repo = args.repo or _default_repo()
+    def setup(env: Env) -> tuple[Results, Solve]:
+        repo = env.repo
         if args.pages:
             next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
         results, _ = open_results(args.pages, args.session, None, args.cursor)
-    except (OSError, ValueError, Handoff) as e:
-        print(e, file=sys.stderr)
-        return EXIT_HANDOFF
-    render = _render_json if args.format == "json" else _render_table
-    return drive(lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render)), results)
+        render = _render_json if args.format == "json" else _render_table
+        return results, lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render))
+
+    return launch(args, setup)
 
 
 def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetch | None,

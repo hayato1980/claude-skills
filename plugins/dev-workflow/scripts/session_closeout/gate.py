@@ -11,17 +11,16 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, validate_buckets
-from .environment import default_repo, default_self_id
 from .listing import read_details, read_pages, read_statuses
 from .judge import DispatchRecord, IssueState
-from .loop import EXIT_HANDOFF, Handoff, Results, Stop, Verdict, drive, open_results, require_self_id
+from .launch import Env, declare_common, launch
+from .loop import Results, Solve, Stop, Verdict, open_results
 
 # 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
@@ -131,8 +130,6 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, required=True, help="dispatch する issue 番号")
     ap.add_argument("--flow", required=True, help="フロー語（プラグイン名の接頭辞なし）")
-    ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
-    ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--allow-spec", action="store_true",
                     help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま dispatch する」と明示したとき")
     ap.add_argument("--allow-duplicate", action="store_true",
@@ -140,21 +137,19 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル（予備）")
     ap.add_argument("--since", help="dispatch する issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
                     "読んだ最も古い行がこれより前に届いたら、続きのページを読まずに判定する（重複セッションは issue より前には作られない）")
-    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
+    declare_common(ap)
     args = ap.parse_args(argv)
-    try:
-        repo = args.repo or default_repo()
-        self_id = require_self_id(args.self_id)
+
+    def setup(env: Env) -> tuple[Results, Solve]:
         since = parse_timestamp(args.since) if args.since else None
         # issue の dispatch の記録（コメント）も同じ取得で読むので、`--since` があっても取る。
-        state = make_fetch(repo)(args.issue)
+        state = make_fetch(env.repo)(args.issue)
         if since is None and state.created_at:
             since = parse_timestamp(state.created_at)
         results, _ = open_results(args.pages, args.session, None, args.cursor)
-    except (ValueError, Handoff) as e:
-        print(e, file=sys.stderr)
-        return EXIT_HANDOFF
-    # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
-    spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-    o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
-    return drive(lambda r: solve(r, o), results)
+        # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
+        spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
+        o = Options(args.issue, args.flow, env.repo, str(env.self_id), since, args.allow_duplicate, spec_state, state.records)
+        return results, lambda r: solve(r, o)
+
+    return launch(args, setup, self_id="required")

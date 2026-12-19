@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
@@ -22,11 +21,10 @@ from typing import Any
 
 from . import results as results_mod
 from . import transcript
-from .bundles import issue_branch
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
-from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, TranscriptResults, current_session_id, drive, gather, require_self_id
+from .launch import Env, declare_common, launch
+from .loop import Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather
 from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -193,32 +191,26 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割")
     ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
-    ap.add_argument("--self-id", default=default_self_id())
-    ap.add_argument("--repo")
     ap.add_argument("--open-threads", type=int, default=0, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
-    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` の値）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
+    declare_common(ap)
     args = ap.parse_args(argv)
-    try:
-        self_id = require_self_id(args.self_id)
+
+    def setup(env: Env) -> tuple[Results, Solve]:
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         record = transcript.Record.read(current_session_id())
         results = TranscriptResults.from_record(record, args.cursor)
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.action == "close" and args.no_poke:
-            return drive(lambda r: close(r, record, None, args.pr, args.role, now), results)
+            return results, lambda r: close(r, record, None, args.pr, args.role, now)
         if args.action == "close":
-            if args.issue is None and not args.head:
-                raise ValueError("close には --issue か --head が要る")
-            target = Target(args.issue, None if args.issue is not None else args.pr, args.head or issue_branch(args.issue))  # `counterpart` と同じ規則
-            o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=target, repo=args.repo or default_repo(),
-                        self_id=self_id, since=None, parent=None, child=None, auto=True)
-            return drive(lambda r: close(r, record, o, args.pr, args.role, now), results)
+            o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=Target.of(args.issue, args.pr, args.head),
+                        repo=env.repo, self_id=str(env.self_id), auto=True)
+            return results, lambda r: close(r, record, o, args.pr, args.role, now)
         if args.action == "end":
-            return drive(lambda r: end(record, args.pr), results)
-        return drive(lambda r: wait(r, record, args.pr, args.role, now, args.open_threads), results)
-    except (ValueError, Handoff) as e:
-        print(e, file=sys.stderr)
-        return EXIT_HANDOFF
+            return results, lambda r: end(record, args.pr)
+        return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
+
+    return launch(args, setup, self_id="required")

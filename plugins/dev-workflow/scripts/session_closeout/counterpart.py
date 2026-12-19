@@ -18,9 +18,9 @@ from pathlib import Path
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
                       issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
-from .environment import default_repo, default_self_id
 from .listing import read_details, read_pages
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, Verdict, drive, gather, open_results, require_self_id
+from .launch import Env, declare_common, launch
+from .loop import Ask, Need, Results, Solve, Verdict, gather, open_results
 
 
 @dataclass(frozen=True)
@@ -32,11 +32,12 @@ class Target:
     branch: str
 
     @classmethod
-    def from_args(cls, args: argparse.Namespace) -> Target:
-        if args.pr is not None and not args.head:
-            raise ValueError("--pr には --head（PR の head ブランチ）が要る")
-        # --head があれば対象ブランチはそれ。無ければ issue のブランチ（claude/issue-<番号>）。
-        return cls(args.issue, args.pr, args.head or issue_branch(args.issue))
+    def of(cls, issue: int | None, pr: int | None, head: str | None) -> Target:
+        """`counterpart` と `roundtrip close` が共有する組み立て。--head があれば対象ブランチはそれ、無ければ issue のブランチ（claude/issue-<番号>）。
+        issue があればタグは issue で引く（PR タグは使わない）。issue が無いときだけ PR のタグで引くので、--head が要る。"""
+        if issue is None and not head:
+            raise ValueError("--issue が無いときは --head（PR の head ブランチ）が要る")
+        return cls(issue, None if issue is not None else pr, head or issue_branch(issue))
 
     def bundle(self, grouping: Grouping) -> list[Session]:
         return grouping.bundles.get(self.issue, []) if self.issue is not None else grouping.pr_bundles.get(self.pr, [])
@@ -48,10 +49,10 @@ class Options:
     target: Target
     repo: str
     self_id: str
-    since: datetime | None
-    parent: str | None
-    child: str | None
     auto: bool  # 記録モード: 自分の get_session と children を自分で頼む。ファイル渡しでは引数で渡されたものだけ使う
+    since: datetime | None = None
+    parent: str | None = None
+    child: str | None = None
 
 
 def _detail(results: Results, session_id: str, *, required: bool) -> Session | None:
@@ -193,20 +194,16 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--children", type=Path, help="list_sessions(children=true) の結果ファイル。`--child` が無いとき、`--want reviewer` の候補を引く。各候補は `--child` と同じ条件で"
                     "`get_session` の結果（--session）から確かめ、全候補の詳細があり、ちょうど 1 件が満たせば、ページを読まずに `found <子>` を返す。"
                     "空・data 無し・詳細の無い候補がある・満たすのが 0 件か 2 件以上のときは通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
-    ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
-    ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
-    ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
+    declare_common(ap)
     args = ap.parse_args(argv)
-    try:
-        target = Target.from_args(args)
-        repo = args.repo or default_repo()
+
+    def setup(env: Env) -> tuple[Results, Solve]:
+        target = Target.of(args.issue, args.pr, args.head)
         since = parse_timestamp(args.since) if args.since else None
-        self_id = require_self_id(args.self_id)
         results, from_files = open_results(args.pages, args.session, args.children, args.cursor)
-    except (ValueError, Handoff) as e:
-        print(e, file=sys.stderr)
-        return EXIT_HANDOFF
-    o = Options(want=args.want, target=target, repo=repo, self_id=self_id, since=since,
-                parent=args.parent, child=args.child, auto=not from_files)
-    return drive(lambda r: solve(r, o), results)
+        o = Options(want=args.want, target=target, repo=env.repo, self_id=str(env.self_id), auto=not from_files,
+                    since=since, parent=args.parent, child=args.child)
+        return results, lambda r: solve(r, o)
+
+    return launch(args, setup, self_id="required")
