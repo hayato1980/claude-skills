@@ -2,7 +2,7 @@
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
+`hold owner-merge`（`wait --owner-merge-pending`。オーナーのマージ待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 `wait --open-threads <数>` は修正側用: 段を使い切って未対応スレッドが残れば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
@@ -188,7 +188,15 @@ def _sent_confirmation(record: transcript.Record, pr: int, partner: str) -> bool
     return any(c.line > since and c.input.get("session_id") == partner for c in record.calls("send_message"))
 
 
-def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: int = 0) -> Plan:
+def hold_owner_merge(record: transcript.Record, pr: int) -> Plan:
+    """オーナーのマージ待ち: 次の段を張らず、自分の最後のチェックインを消して待機を示す（起きるのは購読の merged イベント）。"""
+    return Plan((*_delete_own_checkin(record, pr), "hold owner-merge"))
+
+
+def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: int = 0,
+         owner_merge_pending: bool = False) -> Plan:
+    if owner_merge_pending:
+        return hold_owner_merge(record, pr)
     step = _last_checkin_step(record.calls("send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
@@ -242,6 +250,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--open-threads", type=int, default=0, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）")
+    ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。PR に `needs-owner-merge` が付き全スレッドが解決済みのとき付ける。次の段を張らず、最後のチェックインを消して待つ")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     declare_common(ap)
@@ -254,6 +263,8 @@ def run(argv: list[str]) -> int:
         results = TranscriptResults.from_record(record, args.cursor)
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
+        if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads):
+            raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（全スレッドが解決済みのとき）")
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, record, None, args.pr, args.role, now)
         if args.action == "close":
@@ -262,6 +273,6 @@ def run(argv: list[str]) -> int:
             return results, lambda r: close(r, record, o, args.pr, args.role, now)
         if args.action == "end":
             return results, lambda r: end(record, args.pr, now)
-        return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
+        return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads, args.owner_merge_pending)
 
     return launch(args, setup, with_next_steps=True)

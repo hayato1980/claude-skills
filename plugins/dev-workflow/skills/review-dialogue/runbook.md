@@ -120,6 +120,7 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 - `do …`（`create_trigger` / `send_later` / `send_message`）→ そのまま呼ぶ。配送された（`SUCCEEDED`。相手が動いたことまでは意味しない）なら次の段のチェックインだけ。`FAILED` が 1 回なら**ポークを撃ち直して**次の段。
 - `give-up partner-gone`（相手セッションが消えている）→ **即「打ち切り」**。残りのチェックインは空振りする。
 - `give-up delivery-failed`（`FAILED` が 2 回続いた）/ `give-up exhausted`（4 段使い切った）/ `give-up unanswered`（未対応スレッドが残ったまま 4 段使い切り、確認にも答えが無い）→ **「打ち切り」**。修正側で未対応スレッドがある場合は `--role fixer --open-threads <数>` を付ける（レビュー側では付けない。[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）。
+- 修正側で PR に `needs-owner-merge` が付き全スレッドが解決済み（待つ相手がオーナー）なら `--owner-merge-pending` を付ける。`do delete_trigger …` と `hold owner-merge` が出る。次のチェックインは張らず、merged イベントで起きる。
 
 ## レビュー側の手順
 
