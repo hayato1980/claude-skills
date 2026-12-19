@@ -15,6 +15,31 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 **フローはオーナーの承認が必須。** フロー語が明示されたらそれに従い、無ければ親が案を出す。どちらも承認表で OK を得るまで `create_session` を呼ばない（→ [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)・[0013](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0013-parent-proposes-flow-and-owner-decides.md)）。
 
+## 親の入口
+
+作業の依頼を受けた親は、自分で始めず、まずこのスキルに入る。SessionStart の差し込み文（`docs/agents/ccw-dispatch.md` があるリポだけ）が、ここを指す（→ [判断 0022](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0022-parent-routes-work-requests-to-dispatch.md)）。
+
+**dispatch する依頼と、親が直接やる依頼:**
+
+| 依頼 | 扱い |
+|---|---|
+| ファイル（コード・文書・設定）を変える | dispatch する。変更の大小では線を引かない |
+| 質問・調査・読み取り | 親が直接やる |
+| issue・ラベル・コメントの操作 | 親が直接やる |
+| オーナーが「ここでやって」と明示した作業 | 親が直接やる |
+
+**dispatch する依頼の流れ:**
+
+1. 依頼に issue があればそれを使う。無ければ、依頼文を逐語に近く起票する。範囲を足さない。
+2. [払い出す前の門](#払い出す前の門)と [`gate`](#フロー語の実在確認)を通す。
+3. [フロー案](#フロー案の出し方)を[承認表](#承認)でオーナーに出し、承認を取る。
+4. 承認されたら [`create_session`](#create_session-の引数) で dispatch する。
+5. dispatch のあとは [`after-dispatch.md`](./after-dispatch.md) に従う。親は実装しない。
+
+**dispatch された子には、この節は当てはまらない。** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは子で、頼まれたフローをそのまま実行する。
+
+**親が自分で作業を始めてしまったとき:** 気づいた時点で止める。変更は捨てず PR にし、[`pr-without-issue.md`](./pr-without-issue.md) でレビューを dispatch する。「親が自分で始めた」という観察を issue に 1 件起票する。
+
 ## このスキルが読む、リポ固有の設定
 
 **まず次を読む。**

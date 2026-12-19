@@ -115,6 +115,15 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 無ければ、スキルは `git remote -v` などから推測するか、ユーザーに聞いて止まる。
 
+## 親が作業を dispatch に回す（SessionStart の差し込み）
+
+`docs/agents/ccw-dispatch.md` があるリポでは、`update-plugins` hook が SessionStart（compact を含む）で、作業の依頼を子セッションへ dispatch する規則を 2〜3 行で差し込む。本文は `create-ccw-session` の「親の入口」（[判断 0022](./docs/decisions/0022-parent-routes-work-requests-to-dispatch.md)）。
+
+- **有効になる条件:** `docs/agents/ccw-dispatch.md` がある。各リポで足す設定は無い（プラグインを更新すれば届く）。
+- **dispatch する:** ファイル（コード・文書・設定）を変える依頼。
+- **親が直接やる:** 質問・調査・読み取り、issue・ラベル・コメントの操作、オーナーが「ここでやって」と明示した作業。
+- **例外:** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは dispatch された子で、この規則に従わない。
+
 ## 判断の記録
 
 手順として今も効いている判断は [`docs/decisions/`](./docs/decisions/)。
