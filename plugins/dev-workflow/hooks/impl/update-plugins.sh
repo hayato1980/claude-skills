@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# SessionStart hook: 共有プラグイン自身を最新にし、このプロセスが古い版を読んでいれば知らせる（fail-soft）。
+# SessionStart hook: 共有プラグイン自身を最新にし、このプロセスが古い版を読んでいれば知らせる。あわせて、
+# docs/agents/ccw-dispatch.md があるリポでは、作業の依頼を子セッションへ dispatch する規則を差し込む（#269。fail-soft）。
 #
 # クラウド環境の Setup script の結果はキャッシュされるので、セッションは古い版で起動しうる（#234）。
 # 起動時に `marketplace update` → `plugin update` を走らせ、終わるのを待ってから、このプロセスが
@@ -20,12 +21,12 @@
 # - hook の時点で版を決めてしまったプロセス（#234 の CCW の親）は、更新してもスキルの base directory が
 #   古い版のまま。`claude -p` は hook を待ってから版を決めるので、待つだけで新しい版になる。
 #   そのため通知は「base directory が新しい版でなければ」という条件付きの文言にしてある。
-# - 待ちきれなければ何も出さない（更新は背景で続き、次のプロセスから効く）。待ちきれなかった回の
+# - 待ちきれなければ、版の食い違いは知らせない（更新は背景で続き、次のプロセスから効く）。dispatch の規則は出す。待ちきれなかった回の
 #   完了印（DEV_WORKFLOW_PLUGIN_UPDATE_DONE の空ファイル）は ${TMPDIR:-/tmp} に残る。
 # - どこで失敗しても exit 0。プラグインが古くてもセッションは動くべきため。
 #
 # 環境変数:
-#   DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1     何もしない（利用側が更新を止めたいとき）
+#   DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1     更新と版の食い違いの通知を止める（利用側が更新を止めたいとき）。dispatch の規則は出す
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOG        ログ（既定 /tmp/dev-workflow-plugin-update.log。追記）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_LOCK       ロックファイル（既定 /tmp/dev-workflow-plugin-update.lock）
 #   DEV_WORKFLOW_PLUGIN_UPDATE_WAIT       更新を待つ秒数（既定 30。0 で待たない）
@@ -123,7 +124,8 @@ stale_notice() {
 }
 
 # docs/agents/ccw-dispatch.md があるリポだけ、作業の依頼を子セッションへ dispatch する規則を指し示す（#269）。
-# 本文は create-ccw-session/SKILL.md の「親の入口」。ここは指し示すだけにして、毎回の文脈を重くしない。
+# 本文は create-ccw-session/SKILL.md の「親の入口」。ここは短い指し示しにして、毎回の文脈を重くしない。
+# 線引きの正は SKILL.md の表で、この文はその要約（オーナー承認済みの文のまま）。
 dispatch_rule() {
   [ -f "${CLAUDE_PROJECT_DIR:-$PWD}/docs/agents/ccw-dispatch.md" ] || return 0
   printf '%s' "このリポは作業を子セッションへ dispatch する運用です（docs/agents/ccw-dispatch.md）。ファイル（コード・文書・設定）を変える依頼は、自分で始めず、create-ccw-session スキルの「親の入口」に従う（issue を確かめ、無ければ起票 → フロー案 → オーナー承認 → dispatch）。質問・調査・issue やラベルの操作、オーナーが「ここでやって」と言った作業は、そのままやってよい。最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」なら、あなたは dispatch された子なので、この規則には従わない。"
