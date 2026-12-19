@@ -28,7 +28,7 @@
 
 **既定は `claude-opus-5-5`。** 次の語だけ `claude-sonnet-5-5`（→ [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)）:
 
-`tdd` / `wizard` / `research` / `prototype` / `resolving-merge-conflicts`
+`tdd` / `wizard` / `research` / `prototype`
 
 リポ固有スキルは、`## モデル表に足す行` に行があればそこに書いたモデル（実験を回すだけのスキルを sonnet にする等）、無ければ既定の opus。
 
