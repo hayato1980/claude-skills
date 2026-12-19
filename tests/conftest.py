@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -14,6 +15,18 @@ PLUGIN = REPO_ROOT / "plugins" / "dev-workflow"
 SCRIPTS = PLUGIN / "scripts"
 HOOKS = PLUGIN / "hooks"
 TEMPLATES = PLUGIN / "templates"
+
+
+# check_all.sh が読む環境変数。ここに足せば、check_all.sh を流すテストの env から全部外れる。
+CHECK_ALL_ENV_VARS = ("CHECK_HISTORY_BASE", "CHECK_DIFF_BASE", "CHECK_PR_NUMBER", "CHECK_GITHUB_TOKEN", "GITHUB_TOKEN")
+
+
+def check_all_env(bin_dir: Path) -> dict[str, str]:
+    """偽ツールの置き場を PATH の先頭に置き、check_all.sh が読む変数を外した環境。"""
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    for name in CHECK_ALL_ENV_VARS:
+        env.pop(name, None)
+    return env
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
