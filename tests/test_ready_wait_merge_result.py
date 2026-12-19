@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_github import DRAFT_RUNS, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
+from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
     lines = [line for line in proc.stdout.splitlines() if line.startswith("result:")]
@@ -131,6 +131,19 @@ class TestMergeResponse:
         assert outcome(proc, github) == ("result: api-error", 1, 1)
 
 
+    def test_a_dropped_connection_on_the_merge_put_is_merge_unconfirmed(self, repo: Path) -> None:
+        github = FakeGitHub(merge=(DROP, None))
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merge-unconfirmed", 1, 1)
+
+    def test_a_dropped_connection_before_the_merge_is_still_api_error(self, repo: Path) -> None:
+        github = FakeGitHub(check_runs_status=DROP)
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: api-error", 1, 0)
+
+
 class TestPrState:
     @pytest.mark.parametrize(
         ("state", "merged", "expected"),
@@ -156,6 +169,18 @@ class TestPrState:
         assert outcome(proc, github) == ("result: api-error", 1, 0)
 
 
+class TestBlankJobNames:
+    """事前確認（既に ready の PR）と judge は、空白だけのジョブ名を同じに扱う。"""
+
+    def test_a_job_named_only_by_a_wide_space_counts_in_both(self, repo: Path) -> None:
+        # C ロケールでは全角空白は「空白」ではない。事前確認が judge と別の規則だと、ここで食い違う。
+        (repo / "docs" / "agents" / "pr-merge-gate.md").write_text("## CI で止めるジョブ\n\n- `\u3000`\n", encoding="utf-8")
+        github = FakeGitHub(check_runs=[[run(5, name="\u3000")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env={**FAST, "LC_ALL": "C"})
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+
+
 class TestUsage:
     @pytest.mark.parametrize(
         "args",
@@ -166,6 +191,13 @@ class TestUsage:
         with serve(github) as api:
             proc = run_script(repo, api, *args, extra_env=FAST)
         assert outcome(proc, github) == ("result: usage-error", 1, 0)
+        assert github.requests == []
+
+    def test_plugin_root_passed_through_by_a_stale_relay_is_stale_relay_with_no_request(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "--plugin-root", "/some/root", "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: stale-relay", 1, 0)
         assert github.requests == []
 
     def test_usage_error_is_not_hidden_by_a_broken_repo_setting(self, repo: Path) -> None:

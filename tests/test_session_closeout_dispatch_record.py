@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from conftest import SCRIPTS, _call, _result, _transcript
+from conftest import SCRIPTS
+from transcript_fixture import tool_call, tool_result, write_transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -71,7 +72,7 @@ def test_recorded_session_that_is_archived_passes(tmp_path: Path, capsys: pytest
 def test_only_the_recorded_ids_are_checked_with_get_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}, _call("list_events", "t0"), _result("t0", "ok")])
+    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     fetch = _recorded(DispatchRecord("session_A", "tdd", "t"), DispatchRecord("session_B", "review-dialogue", "t"))
     rc, out = _gate(capsys, "tdd", fetch)
     assert rc == 2
@@ -82,7 +83,7 @@ def test_only_the_recorded_ids_are_checked_with_get_session(
 def test_without_records_the_session_list_is_read_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}, _call("list_events", "t0"), _result("t0", "ok")])
+    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     rc, out = _gate(capsys, "tdd", lambda issue: IssueState(state="open", prs=[]))
     assert rc == 2
     assert out[0].startswith("call list_sessions ")

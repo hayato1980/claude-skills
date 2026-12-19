@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS, _call, _envelope, _result, _transcript
+from conftest import SCRIPTS
+from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -295,11 +296,11 @@ def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, fetch: Any = _
 
 
 def _listing(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
-    return _envelope({"data": rows, "has_more": has_more, "last_id": rows[-1]["id"] if rows else None})
+    return envelope({"data": rows, "has_more": has_more, "last_id": rows[-1]["id"] if rows else None})
 
 
 def _exchange(call_id: str, tool: str, args: dict[str, Any], text: str) -> list[dict[str, Any]]:
-    return [_call(tool, call_id, args), _result(call_id, text)]
+    return [tool_call(tool, call_id, args), tool_result(call_id, text)]
 
 
 FIRST_PAGE = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
@@ -309,7 +310,7 @@ def test_record_mode_asks_for_the_first_page_and_names_the_cursor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
-    _transcript(tmp_path, monkeypatch, [START, _call("list_events", "t0"), _result("t0", "ok")])
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     rc, out, _ = _record_gate(capsys)
     assert rc == 2
     assert out == ['call list_sessions {"mine":true,"limit":%d}' % LIST_SESSIONS_LIMIT, "rerun --cursor r-t0"]
@@ -322,12 +323,12 @@ def test_record_mode_asks_for_get_session_of_a_row_without_context_and_then_pass
     row = _row("session_A", ["review-dialogue", "issue-72"])
     del row["session_context"]
     events = [START, *_exchange("p", "list_sessions", FIRST_PAGE, _listing([row]))]
-    _transcript(tmp_path, monkeypatch, events)
+    write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _record_gate(capsys, "--cursor", "start")
     assert (rc, out) == (2, ['call get_session {"session_id":"session_A"}', "rerun --cursor start"])
 
-    detail = _envelope({"id": "session_A", "session_context": {"sources": [{"git_repository": {"url": REPO_URL, "revision": "claude/issue-72"}}]}})
-    _transcript(tmp_path, monkeypatch, [*events, *_exchange("d", "get_session", {"session_id": "session_A"}, detail)])
+    detail = envelope({"id": "session_A", "session_context": {"sources": [{"git_repository": {"url": REPO_URL, "revision": "claude/issue-72"}}]}})
+    write_transcript(tmp_path, monkeypatch, [*events, *_exchange("d", "get_session", {"session_id": "session_A"}, detail)])
     rc, out, _ = _record_gate(capsys, "--cursor", "start")
     assert (rc, out) == (0, ["pass"])
 
@@ -337,7 +338,7 @@ def test_record_mode_stops_on_a_duplicate_found_in_the_recorded_page(
 ) -> None:
     _repo_skill(tmp_path, "tdd")
     events = [START, *_exchange("p", "list_sessions", FIRST_PAGE, _listing([_row("session_A", ["tdd", "issue-72"])]))]
-    _transcript(tmp_path, monkeypatch, events)
+    write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _record_gate(capsys, "--cursor", "start")
     assert rc == EXIT_STOP
     assert out[0].startswith("stop duplicate-session ") and "session_A" in out[0]
