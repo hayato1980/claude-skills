@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# CI（.github/workflows/ci.yml）と、push 前に手元で流す確認（docs/agents/review-dialogue.md）が同じ 1 本を呼ぶ。
+# 検査の一覧はここにだけ置く。1 つ失敗しても残りを流し、最後に失敗した検査の名前を並べて非 0 で終わる。
+#
+# 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx。
+# 環境変数:
+#   CHECK_HISTORY_BASE  経緯の検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
+#   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
+#   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
+
+failed=()
+
+run() {
+  local name="$1"
+  shift
+  echo "::group::${name}"
+  if ! "$@"; then
+    failed+=("${name}")
+    echo "FAILED: ${name}" >&2
+  fi
+  echo "::endgroup::"
+}
+
+no_private_names() {
+  if git grep -nIiE '[k]eiba|[j]rvltsql|[t]erraform|[a]urora'; then
+    echo "公開リポに載せてはいけない語が含まれています" >&2
+    return 1
+  fi
+}
+
+decision_numbers() {
+  local args=(--root .)
+  [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
+  GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_decision_numbers.py "${args[@]}"
+}
+
+history_in_added_lines() {
+  local base="${CHECK_HISTORY_BASE:-origin/main}"
+  [[ "${base}" == skip ]] && return 0
+  python scripts/ci/check_history_in_added_lines.py --root . --base "${base}"
+}
+
+run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
+run ruff ruff check .
+run relays python scripts/relays/gen.py --check
+run pytest python -m pytest tests -q
+run no-private-names no_private_names
+run agent-headings python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
+run link-anchors python scripts/ci/check_link_anchors.py --root .
+run runbook-section-calls-review-dialogue python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+run runbook-section-calls-child-review-dispatch python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+run decision-numbers decision_numbers
+run absolute-paths python scripts/ci/check_absolute_paths.py --root .
+run history-in-added-lines history_in_added_lines
+run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root .
+run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .
+
+if ((${#failed[@]} > 0)); then
+  echo "失敗した検査: ${failed[*]}" >&2
+  exit 1
+fi

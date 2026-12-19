@@ -31,41 +31,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq jq shellcheck
           python -m pip install pytest pyyaml ruff==0.16.9
-      - name: shellcheck
-        run: shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh
-      - name: ruff
-        run: ruff check .
-      - name: Relay scripts match their generator
-        run: python scripts/relays/gen.py --check
-      - name: pytest
-        run: python -m pytest tests -q
-      - name: No private names (public repository)
-        run: |
-          # 文字クラスで組んであり、このステップ自身にはヒットしない。
-          if git grep -nIiE '[k]eiba|[j]rvltsql|[t]erraform|[a]urora'; then
-            echo "公開リポに載せてはいけない語が含まれています" >&2
-            exit 1
-          fi
-      - name: Agent headings agree (list, README, skills)
-        run: python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
-      - name: Relative links and heading anchors resolve
-        run: python scripts/ci/check_link_anchors.py --root .
-      - name: review-dialogue SKILL.md pulls runbook sections instead of reading it through
-        run: python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-      - name: child-review-dispatch.md pulls runbook sections instead of reading it through
-        run: python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-      - name: ready_wait_merge.sh result words agree (list, script, runbook 7-2c)
-        run: python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-      - name: Decision numbers are unique and indexed
-        run: python scripts/ci/check_decision_numbers.py --root . ${{ github.event.pull_request.number && format('--pr {0}', github.event.pull_request.number) || '' }}
+      # 検査の一覧は scripts/ci/check_all.sh にだけ置く（docs/agents/review-dialogue.md の push 前確認も同じ 1 本を呼ぶ）。
+      - name: Run all checks
+        run: bash scripts/ci/check_all.sh
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - name: No environment-specific absolute paths in docs
-        run: python scripts/ci/check_absolute_paths.py --root .
-      - name: Skill docs and hook text carry no history in added lines (decision 0021)
-        if: ${{ github.event_name == 'pull_request' }}
-        run: python scripts/ci/check_history_in_added_lines.py --root . --base origin/${{ github.base_ref }}
-      - name: CI does not run on draft PRs (same check the consumers run)
-        run: python .github/actions/check-agent-headings/check_draft_ci.py --root .
-      - name: Validate plugin
-        run: npx --yes @anthropic-ai/claude-code plugin validate .
+          # 経緯の検査は PR の差分だけを見る。main への push では外す。
+          CHECK_HISTORY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'skip' }}
+          CHECK_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHECK_GITHUB_TOKEN: ${{ github.token }} # 番号検査だけが読む
