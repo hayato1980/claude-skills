@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import results as results_mod
-from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
+from .bundles import (ARCHIVED, LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
                       issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
@@ -72,6 +72,14 @@ def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, p
         return False
     grouping = group([Page([candidate], False, None)], o.self_id, issues, o.repo, prs=prs)
     return any(is_counterpart(s) for s in o.target.bundle(grouping))
+
+
+def _untagged_fixer(candidate: Session | None, o: Options) -> bool:
+    """レビュー側の親（`--parent`）で、タグを持たない手元セッションは、レビュー側でなければ修正側と認める（#353）。
+    タグを求めるのはページの行から束ねるときの規則で、親子の手がかりがあるときは要らない。別の issue / PR のタグを持つ親は認めない。"""
+    return bool(candidate and candidate.status != ARCHIVED and candidate.id != o.self_id
+                and not candidate.issue_numbers() and not candidate.pr_numbers()
+                and candidate.in_repo(o.repo) and not candidate.reviews(o.target.branch))
 
 
 def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] | None, prs: set[int] | None, *, required: bool) -> bool:
@@ -133,7 +141,7 @@ def solve(results: Results, o: Options) -> Verdict:
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent:
         candidate = _detail(results, parent, required=o.auto)
-        if _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch)):
+        if _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch)) or _untagged_fixer(candidate, o):
             return Verdict("found", (parent,))
     if o.want == "reviewer":
         if o.child and _own_reviewer(results, o, o.child, issues, prs, required=o.auto):

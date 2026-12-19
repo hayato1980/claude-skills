@@ -525,3 +525,25 @@ class TestTarget:
     def test_a_pr_without_an_issue_needs_head(self) -> None:
         with pytest.raises(ValueError, match="--head"):
             Target.of(None, 95, None)
+
+
+def test_fixer_is_found_from_a_parent_without_any_tag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 手元で開いたセッションが claude/issue-<番号> の PR を作り、タグを持たないとき、レビュー側の親がそのまま修正側（#353）。
+    detail = _parent_detail(tmp_path, "session_hand", tags=[])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand", str(_first_page_without_the_parent(tmp_path)),
+                       detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_hand")
+
+
+@pytest.mark.parametrize("detail_kwargs", [
+    {"tags": [], "revision": ISSUE_BRANCH},  # タグの無い親が、別のレビュー側（対象ブランチ）
+    {"tags": [], "archived": True},          # タグの無い親がアーカイブ済み
+], ids=["untagged-parent-is-a-reviewer", "untagged-parent-is-archived"])
+def test_an_untagged_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], detail_kwargs: dict[str, Any]
+) -> None:
+    detail = _parent_detail(tmp_path, "session_hand", **detail_kwargs)
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand",
+                       str(_first_page_without_the_parent(tmp_path)), detail], capsys)
+    assert rc == EXIT_CALL
+    assert '"after_id":"session_other"' in out
