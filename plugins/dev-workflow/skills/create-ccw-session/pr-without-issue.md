@@ -20,4 +20,4 @@
 mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"], add=["pr-<PR番号>"])
 ```
 
-付けないと、レビュー側が相手を引けず（0 行）、往復が片方向になる。付ければ、往復の「相手を引く」（→ [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）も `session-closeout` の束ねも両側が `pr-<PR番号>` で引ける。払い出したあとは runbook「修正側の手順」に従う。
+付けないと、レビュー側が相手を引けず（0 行）、往復が片方向になる。付ければ、往復の「相手を引く」（→ [runbook](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1）も `session-closeout` の束ねも両側が `pr-<PR番号>` で引ける。払い出したあとは [child-review-dispatch.md](./child-review-dispatch.md) 手順 3 のコードブロックに従い、場面ごとに runbook の節を引く。

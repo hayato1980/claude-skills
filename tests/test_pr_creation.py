@@ -274,7 +274,7 @@ class TestRender:
 
     def test_without_the_rules_only_points_at_the_runbook(self) -> None:
         ctx = render(7, "/p", None)
-        assert "「修正側の手順」" in ctx and "runbook" in ctx
+        assert "手順 3" in ctx and "runbook_section.py" in ctx
         assert "[修正]" not in ctx and "resolve しない" not in ctx  # 規則の写しを持たない
 
     def test_before_the_pr_exists_it_says_when_to_run_not_that_it_ran(self) -> None:
@@ -359,5 +359,5 @@ class TestHookMain:
         payload = json.dumps({"tool_name": "mcp__github__create_pull_request", "tool_input": {"head": "claude/issue-9"}})
         code, out, err = self.run(payload, monkeypatch, capsys, plugin_root=tmp_path)
         ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-        assert code == 0 and "claude/issue-9" in ctx and "修正側の手順" in ctx
+        assert code == 0 and "claude/issue-9" in ctx and "runbook_section.py" in ctx
         assert "runbook" in err
