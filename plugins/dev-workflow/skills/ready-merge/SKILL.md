@@ -19,7 +19,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 みなされ、auto mode に入った時点で無効になる）。CI 待ちは最大 40 分で、Bash の前面実行の上限（10 分）を超える。
 **必ずバックグラウンドで起動し、終了通知で起きる。**
 
-スクリプトの標準出力・標準エラーをそのままユーザーに見せる。結果は stdout の最後の `^result: ` で始まる行の語で読む（無ければ中断、または本体が旧版。runbook 7-2b の表の「`result:` で始まる行が stdout に無い」の行に従う）。非ゼロ終了なら「マージしていない」ことと、
+スクリプトの標準出力・標準エラーをそのままユーザーに見せる。結果は stdout の最後の `^result: ` で始まる行の語で読む（無ければ中断、または本体が旧版。runbook 7-2c の表の「`result:` で始まる行が stdout に無い」の行に従う）。非ゼロ終了なら「マージしていない」ことと、
 出力に含まれる失敗ジョブ・ログ URL（あるいはエラー内容）をそのまま伝える。
 
 ## このスキルが前提にするもの
@@ -52,7 +52,7 @@ Use this skill when: the owner types `/ready-merge [--no-merge] [--skip-local-ga
 
 ## 誰が叩くか
 
-- `review-dialogue` で合意に至ったレビュー側（モデル）が、runbook の手順 7-2a / 7-2b に従って叩く。`needs-owner-merge`
+- `review-dialogue` で合意に至ったレビュー側（モデル）が、runbook の手順 7-2a / 7-2b（`merged` 以外は 7-2c）に従って叩く。`needs-owner-merge`
   ラベル付きの PR には `--no-merge` を付けて叩き、ready 化して CI を見届けたところで止める（マージはオーナー）。
 - オーナーが手元で `/ready-merge` と打つ。このスキルは `disable-model-invocation: true` なので、
   モデルが自分で `Skill(ready-merge)` を呼ぶことはない（モデルはスクリプトを直接叩く）。
