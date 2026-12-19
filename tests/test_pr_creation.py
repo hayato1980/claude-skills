@@ -219,6 +219,17 @@ class TestHeadSources:
         cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls?head=o:claude/issue-9'])\nEOF2"
         assert bash(cmd, response) is None
 
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "gh api repos/o/r/pulls --jq '.[0]'",
+            "gh api 'repos/o/r/pulls?head=o:claude/issue-9' -X GET --jq '.[0]'",
+            "x=$(gh api repos/o/r/pulls --jq '.[0]')",
+        ],
+    )
+    def test_a_get_the_command_line_reads_is_not_a_creation_even_when_the_response_is_one_pr(self, cmd: str) -> None:
+        assert bash(cmd, {"stdout": self.PR_JSON}) is None
+
     def test_another_command_that_prints_a_pr_is_not_a_creation(self) -> None:
         cmd = "cat > n.md <<'E'\ngh api repos/o/r/pulls -f head=claude/issue-9\nE\ngh pr view 5 --json number,headRefName"
         assert bash(cmd, {"stdout": json.dumps({"number": 5, "headRefName": "claude/issue-9"})}) is None

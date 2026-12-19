@@ -34,7 +34,7 @@ from session_closeout import results
 MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
-_ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls")
+_ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 _BODY_HEAD = re.compile(r'"head"\s*:\s*"([^"]+)"')
@@ -77,7 +77,7 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         return None if _failed(tool_response) or head is None else PrCreation(head=head)
     if creation is None:
         return _creation_in_unparsed_command(command, tool_response)
-    if _failed(tool_response):
+    if not creation.is_creation or _failed(tool_response):
         return None
     head = _head_from_command(creation, cwd, read_file)
     return PrCreation(head=head if head else _head_from_response(tool_response))
@@ -154,7 +154,8 @@ def _simple_commands(line: str) -> list[list[str]]:
 
 
 def _creation_in(command: str) -> _Creation | None:
-    """`gh api …/pulls` の作成の呼び出しのうち最初のもの。無ければ None。引用が閉じていなければ ValueError。"""
+    """`gh api …/pulls` の呼び出しのうち、作成の最初のもの。作成が無く、作成でない呼び出しだけ読めたときはその 1 件（`is_creation` が偽）。読めなければ None。引用が閉じていなければ ValueError。"""
+    seen: _Creation | None = None  # 読めたが作成でない呼び出し（GET・`--jq` 付きなど）
     for line, bodies in _logical_lines(command):
         for tokens in _simple_commands(line):
             i = 0
@@ -163,9 +164,11 @@ def _creation_in(command: str) -> _Creation | None:
             if tokens[i : i + 2] != ["gh", "api"]:
                 continue
             args = [t for t in tokens[i + 2 :] if not set(t) <= set("<>")]
-            if creation := _read_call(args, bodies):
-                return creation
-    return None
+            if call := _read_call(args, bodies):
+                if call.is_creation:
+                    return call
+                seen = seen or call
+    return seen
 
 
 def _flag(arg: str) -> tuple[str, str | None]:
@@ -175,7 +178,7 @@ def _flag(arg: str) -> tuple[str, str | None]:
 
 
 def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
-    """1 回の走査で endpoint・method・field・input をまとめて読み、作成なら `_Creation`、そうでなければ None。"""
+    """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
     endpoint = method = head_field = input_target = None
     has_field = False
     i = 0
@@ -200,7 +203,7 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, head_field, input_target, bodies) if created else None
+    return _Creation(created, head_field, input_target, bodies)
 
 
 def _readable(head: str | None) -> str | None:
