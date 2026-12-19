@@ -57,7 +57,8 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[Results, Solve]:
+        self_id = env.required_self_id  # 決まらないときの handoff に `note` が付くよう、`setup` の中で読む
         results = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
-        return results, lambda r: solve(r, args.pr, env.required_self_id)
+        return results, lambda r: solve(r, args.pr, self_id)
 
     return launch(args, setup, note="。判定できないので、自分はアーカイブ対象にしない。")
