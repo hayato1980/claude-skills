@@ -55,7 +55,7 @@
 scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|fixer> --issue <番号> [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
-`--want` は**探す側**: 自分がレビュー側なら `fixer`、修正側なら `reviewer`。対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head`。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。自分の除外は環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（`cse_` / `session_` の違いも吸収する）。`list_sessions` の `limit` の正本は `bundles.py` の `LIST_SESSIONS_LIMIT`（`call` 行が出す値。根拠は [`review-dialogue-environment-facts.md`](../../../../docs/research/review-dialogue-environment-facts.md) 表 10 番）。
+`--want` は**探す側**: 自分がレビュー側なら `fixer`、修正側なら `reviewer`。対象ブランチは既定で `claude/issue-<番号>`。PR の head がそれと違うとき（オーナーの直接セッションが作った PR など）は `--head`。issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`。`bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。自分の除外は環境変数 `CLAUDE_CODE_REMOTE_SESSION_ID` から行う（`cse_` / `session_` の違いも吸収する）。`list_sessions` の `limit` の正本は `bundles.py` の `LIST_SESSIONS_LIMIT`（`call` 行が出す値。根拠は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md) 表 10 番）。
 
 標準出力の行頭の語は `call <tool> <json>` / `rerun --cursor <uuid>` / `found <id>` / `none` / `ambiguous <id>,<id>`。終了コードで次を決める。
 
@@ -477,7 +477,7 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 
 ## 環境の前提
 
-実測の記録は [`review-dialogue-environment-facts.md`](../../../../docs/research/review-dialogue-environment-facts.md)（手順を進めるのには引かなくてよい。手順を変える前に読む）。手順に効く結論:
+実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を進めるのには引かなくてよい。手順を変える前に読む）。手順に効く結論:
 
 - **`fire_trigger` は使わない。** 相手に届かない。ポークは `create_trigger`（`persistent_session_id` ＋ `run_once_at`）で張る。
 - **`ListAgents` / `SendMessage` は兄弟セッションに届かない。** 相手へはポークとチェックインで届ける。
