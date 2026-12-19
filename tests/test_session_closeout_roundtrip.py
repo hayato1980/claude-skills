@@ -432,14 +432,15 @@ def _other_send_later(call_id: str, tid: str, name: str | None) -> list[dict[str
 def test_end_ignores_a_later_send_later_that_is_not_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                               capsys: pytest.CaptureFixture[str], name: str | None) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *_other_send_later("o1", "trig_wait", name)])
-    assert _roundtrip(capsys, "end", "--role", "fixer")[:2] == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and all(line.startswith("warn trig_wait ") for line in out[1:])
 
 
 def test_end_says_nothing_when_the_only_send_later_is_not_a_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                    capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
     rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
-    assert rc == 0 and len(out) == 1 and out[0].split()[0] == "nothing"
+    assert rc == 0 and out[0].split()[0] == "nothing" and all(line.startswith("warn trig_wait ") for line in out[1:])
 
 
 # --- send_later の結果は、他の予約を `other_reminders` に先に並べ、自分の id を末尾の `trigger_id` に置く（#214）---
@@ -487,28 +488,40 @@ def test_end_nothing_names_the_checkin_the_record_already_deleted(tmp_path: Path
 
 
 # --- 規則の外の名前の予約は拾えないので、出力で警告する（#214）---
+# 警告するのは、記録の中で消されていない、名前が規則の外の `send_later` のうち、まだ起動していないもの（アーカイブ後に届くのは起動前の予約だけ）。
 
-def _manual_checkin(call_id: str, tid: str, name: str | None, message: str = "PR #95 の CI を見る") -> list[dict[str, Any]]:
-    args: dict[str, Any] = {"delay_minutes": 20, "message": message}
+def _manual_checkin(call_id: str, tid: str, name: str | None, fire_at: str | None = None) -> list[dict[str, Any]]:
+    args: dict[str, Any] = {"delay_minutes": 20, "message": "CI を見る"}
     if name is not None:
         args["name"] = name
-    return _x(call_id, "send_later", args, envelope({"trigger_id": tid}))
+    result: dict[str, Any] = {"trigger_id": tid}
+    if fire_at:
+        result["fire_at"] = fire_at
+    return _x(call_id, "send_later", args, envelope(result))
 
 
 @pytest.mark.parametrize("name", ["チェックイン（CI 待ちの保険）", None])
-def test_end_warns_about_a_reminder_for_this_pr_whose_name_is_outside_the_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                               capsys: pytest.CaptureFixture[str], name: str | None) -> None:
-    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *_manual_checkin("m1", "trig_manual", name)])
+@pytest.mark.parametrize("fire_at", [None, "2026-12-12T10:20:00Z"])
+def test_end_warns_about_a_pending_reminder_whose_name_is_outside_the_rule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                           capsys: pytest.CaptureFixture[str], name: str | None, fire_at: str | None) -> None:
+    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *_manual_checkin("m1", "trig_manual", name, fire_at)])
     rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
     assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}'
-    assert len(out) == 2 and out[1].startswith("warn ") and "trig_manual" in out[1] and "delete_trigger" in out[1]
+    assert len(out) == 2 and out[1].startswith("warn trig_manual ") and "delete_trigger" in out[1]
+
+
+def test_end_does_not_warn_about_an_outside_reminder_that_has_already_fired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START, *_manual_checkin("m1", "trig_manual", "保険", "2026-12-12T09:59:00Z")])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and len(out) == 1 and out[0].startswith("nothing ")
 
 
 def test_end_warns_even_when_it_has_no_checkin_of_its_own_to_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                     capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_manual_checkin("m1", "trig_manual", "保険")])
     rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
-    assert rc == 0 and out[0].startswith("nothing ") and out[1].startswith("warn ") and "trig_manual" in out[1]
+    assert rc == 0 and len(out) == 2 and out[0].startswith("nothing ") and out[1].startswith("warn trig_manual ")
 
 
 def test_end_does_not_warn_about_an_outside_reminder_the_record_already_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -517,3 +530,11 @@ def test_end_does_not_warn_about_an_outside_reminder_the_record_already_deleted(
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
     assert rc == 0 and len(out) == 1 and out[0].startswith("nothing ")
+
+
+def test_end_warns_without_failing_when_an_outside_reminders_saved_result_was_truncated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    truncated = _x("m1", "send_later", {"delay_minutes": 20, "message": "m", "name": "保険"}, "persist limit; only the first 100 bytes are shown")
+    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *truncated])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")

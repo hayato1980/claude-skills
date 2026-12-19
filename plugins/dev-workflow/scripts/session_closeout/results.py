@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 _TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
@@ -237,6 +238,15 @@ def read_trigger_id(text: str) -> str | None:
         return None
     found = _TRIGGER_ID.search(text)
     return found.group(0) if found else None
+
+
+def read_fire_at(text: str) -> datetime | None:
+    """`send_later` の結果の起動時刻（`fire_at`、UTC）。読めなければ None。"""
+    try:
+        value = payload(text).get("fire_at")
+        return datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 Body = SessionsPage | SessionDetail | EventsPage | TriggersPage | TriggerDetail
