@@ -4,7 +4,7 @@
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx。
 # 環境変数:
-#   CHECK_DIFF_BASE     経緯の検査とテストの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
+#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。
 #   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
 #   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
@@ -71,7 +71,8 @@ run agent-headings python scripts/ci/check_heading_references.py --spec plugins/
 run link-anchors python scripts/ci/check_link_anchors.py --root .
 run runbook-section-calls-review-dialogue python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run runbook-section-calls-child-review-dispatch python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-run runbook-uncalled-sections python scripts/ci/check_runbook_section_calls.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md --reached-by plugins/dev-workflow/skills/review-dialogue/SKILL.md --reached-by plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --reached-by plugins/dev-workflow/skills/review-dialogue/runbook.md
+run runbook-uncalled-sections python scripts/ci/check_runbook_uncalled_sections.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md --reached-by plugins/dev-workflow/skills/review-dialogue/SKILL.md --reached-by plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --reached-by plugins/dev-workflow/skills/review-dialogue/runbook.md
+run injected-rules python scripts/ci/check_injected_rules.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run decision-numbers decision_numbers
 run absolute-paths python scripts/ci/check_absolute_paths.py --root .

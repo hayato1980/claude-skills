@@ -15,10 +15,9 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 
 
-def read_section(path: Path, heading: str) -> str:
-    """`heading` と文言が一致する最初の見出しの次の行から、同階層以上の次の見出しの手前までを返す。無ければ空文字。"""
-    body: list[str] = []
-    level = 0
+def sections(path: Path) -> list[tuple[int, str, str, list[str]]]:
+    """(階層, 見出しの文言, 見出しの行, 本文の行)。本文は次の見出し（階層を問わない）の手前まで。フェンス内の行は見出しにしない。"""
+    out: list[tuple[int, str, str, list[str]]] = []
     fence = ""
     for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
         fenced = FENCE.match(line)
@@ -27,16 +26,27 @@ def read_section(path: Path, heading: str) -> str:
                 fence = ""
         elif fenced:
             fence = fenced.group(1)
-        else:
-            m = HEADING.match(line)
-            if m and level and len(m.group(1)) <= level:
+        elif (m := HEADING.match(line)):
+            out.append((len(m.group(1)), m.group(2), line, []))
+            continue
+        if out:
+            out[-1][3].append(line)
+    return out
+
+
+def read_section(path: Path, heading: str) -> str:
+    """`heading` と文言が一致する最初の見出しの次の行から、同階層以上の次の見出しの手前までを返す。無ければ空文字。"""
+    found = sections(path)
+    for i, (level, title, _line, body) in enumerate(found):
+        if title != heading:
+            continue
+        text = list(body)
+        for sub_level, _sub_title, sub_line, sub_body in found[i + 1 :]:
+            if sub_level <= level:
                 break
-            if m and not level and m.group(2) == heading:
-                level = len(m.group(1))
-                continue
-        if level:
-            body.append(line)
-    return "".join(body)
+            text += [sub_line, *sub_body]
+        return "".join(text)
+    return ""
 
 
 def main(argv: list[str]) -> int:

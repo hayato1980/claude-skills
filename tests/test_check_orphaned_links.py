@@ -100,3 +100,38 @@ def test_does_not_report_a_document_that_was_already_orphaned(linked_repo: Path)
 def test_exits_3_when_the_base_cannot_be_resolved(linked_repo: Path) -> None:
     proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(linked_repo), "--base", "nope"], capture_output=True, text=True, check=False)
     assert proc.returncode == 3
+
+
+URL = "https://github.com/acme/widgets/blob/main"
+
+
+def test_fails_when_deleting_a_section_orphans_a_document_linked_by_repository_blob_url(linked_repo: Path) -> None:
+    write(linked_repo, RUNBOOK, f"## 節\n\n実測は [記録]({URL}/docs/research/measure.md) にある。\n\n## 残る節\n本文\n")
+    commit(linked_repo, "absolute link")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n本文\n")
+    assert proc.returncode == 1
+    assert RESEARCH in proc.stderr
+
+
+def test_a_blob_url_link_elsewhere_keeps_the_document_referenced(linked_repo: Path) -> None:
+    write(linked_repo, "docs/moved.md", f"[記録]({URL}/docs/research/measure.md)\n")
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n本文\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_removing_the_relative_link_is_not_an_orphan_when_only_a_blob_url_link_remains(linked_repo: Path) -> None:
+    write(linked_repo, "docs/moved.md", f"[記録]({URL}/plugins/p/skills/s/runbook.md)\n")
+    write(linked_repo, "docs/b.md", "[r](../plugins/p/skills/s/runbook.md)\n")
+    commit(linked_repo, "links to runbook")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/b.md", "なし\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_removed_link_to_an_external_site_is_ignored(linked_repo: Path) -> None:
+    write(linked_repo, "docs/c.md", "[w](https://example.com/docs/research/measure.md)\n")
+    commit(linked_repo, "external")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/c.md", "なし\n")
+    assert proc.returncode == 0, proc.stderr

@@ -17,11 +17,12 @@ import argparse
 import ast
 import re
 import shlex
-import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+
+from git_diff import diff_against
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?")
 HINT = "対象を実行した出力か、パーサ・ツールに評価させた値を見る（判断 0007）"
@@ -513,19 +514,6 @@ def shell_grep_word(script: str, path_in_command: bool) -> str | None:
     return None
 
 
-def diff_against(root: Path, base: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD", "--", "tests"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise OSError(result.stderr.strip() or f"git diff が失敗しました（{base}）")
-    return result.stdout
-
-
 def findings_for(root: Path, diff: str) -> list[str]:
     analyzer = Analyzer(root)
     problems: list[str] = []
@@ -543,7 +531,7 @@ def main(argv: list[str]) -> int:
         print(f"読めません: {args.root} はディレクトリではありません", file=sys.stderr)
         return 3
     try:
-        problems = findings_for(args.root, diff_against(args.root, args.base))
+        problems = findings_for(args.root, diff_against(args.root, args.base, "tests"))
     except (OSError, UnicodeDecodeError, SyntaxError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3

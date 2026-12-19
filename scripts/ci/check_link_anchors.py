@@ -7,7 +7,8 @@
 切れ方の種類:
   - リンク先のファイルが無い
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
-  - 散文の参照 `<ファイル>.md の「見出し」`（ファイル名はバッククォートかリンクの文字列）が、実在しないファイルや、その見出しを含まない文書を指す
+  - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
+    （リンク先がこのリポの GitHub の blob URL なら、リポ内のパスに読み替える。ほかの外部 URL は見ない）
     （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
 終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない .md）。
@@ -22,7 +23,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
-PROSE = re.compile(r"(?:\[`?([^\]`]+?\.md)`?\]\(([^)\s]*?)(?:#[^)\s]*)?\)|`([^`\s]+?\.md)`)\s?の「([^」]+)」")
+PROSE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s#]*\.md)(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\)\s?の?「([^」]+)」")
+PROSE_NAME = re.compile(r"`([^`\s]+\.md)`\s?の?「([^」]+)」")
+BLOB = re.compile(r"^https://github\.com/[^/]+/[^/]+/blob/[^/]+/([^#?]+)")
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
@@ -45,16 +48,6 @@ def outside_fences(text: str) -> str:
     return "\n".join(kept)
 
 
-def heading_slugs(path: Path) -> set[str]:
-    """GitHub が見出しから作るアンカー（小文字・空白は -・句読点は除く）を集める。"""
-    slugs = set()
-    for line in outside_fences(path.read_text(encoding="utf-8")).splitlines():
-        m = re.match(r"#{1,6}\s+(.*?)\s*$", line)
-        if m:
-            slugs.add(re.sub(r"[^\w\- ]", "", m.group(1).lower()).replace(" ", "-"))
-    return slugs
-
-
 def heading_texts(path: Path) -> list[str]:
     out = []
     for line in outside_fences(path.read_text(encoding="utf-8")).splitlines():
@@ -62,6 +55,11 @@ def heading_texts(path: Path) -> list[str]:
         if m:
             out.append(m.group(1))
     return out
+
+
+def heading_slugs(path: Path) -> set[str]:
+    """GitHub が見出しから作るアンカー（小文字・空白は -・句読点は除く）を集める。"""
+    return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heading_texts(path)}
 
 
 def documents(root: Path, names: tuple[str, ...] = SCANNED) -> list[Path]:
@@ -99,15 +97,29 @@ def resolve_named(root: Path, doc: Path, name: str) -> Path | None:
     return same_name[0] if len(same_name) == 1 else None
 
 
+def repo_path(target: str) -> str | None:
+    """このリポの GitHub の blob URL（`https://github.com/<owner>/<repo>/blob/<branch>/<パス>`）のパス。それ以外は None。"""
+    m = BLOB.match(target)
+    return unquote(m.group(1)) if m else None
+
+
 def broken_prose_references(root: Path) -> list[str]:
     problems = []
     for doc in documents(root):
         if doc.relative_to(root).parts[:2] == RECORDS:
             continue
-        for linked_name, target, bare_name, quoted in PROSE.findall(outside_fences(doc.read_text(encoding="utf-8"))):
-            name = bare_name or linked_name
-            dest = (doc.parent / target).resolve() if target else resolve_named(root, doc, name)
-            label = f"{doc.relative_to(root)} -> {name} の「{quoted}」"
+        text = outside_fences(doc.read_text(encoding="utf-8"))
+        for target, quoted in PROSE_LINK.findall(text) + [(name, quote) for name, quote in PROSE_NAME.findall(text)]:
+            if SCHEME.match(target):
+                inside = repo_path(target)
+                if inside is None:
+                    continue
+                dest: Path | None = (root / inside).resolve()
+            elif target.startswith("."):
+                dest = (doc.parent / target).resolve()
+            else:
+                dest = resolve_named(root, doc, target)
+            label = f"{doc.relative_to(root)} -> {target} の「{quoted}」"
             if dest is None or not dest.is_file():
                 problems.append(f"{label}（ファイルが無い）")
             elif dest.suffix == ".md" and not any(quoted in h for h in heading_texts(dest)):

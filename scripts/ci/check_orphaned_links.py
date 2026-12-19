@@ -4,7 +4,7 @@
 このリポ自身の CI 用（利用側リポへは配らない）。
 節や段落を消すと、その中にあった外向きのリンク（実測記録・判断など）が、唯一の参照ごと消えることがある。
 --base との差分で消えた行のリンク（`check_link_anchors.py` と同じ対象文書・同じリンクの形）のうち、
-先が .md で、差分後の対象文書のどこからも（自分自身を除いて）リンクされていないものを落とす。差分前から孤立していた文書は見ない。
+先が .md（リンクで引かれる文書。スクリプトや設定ファイルは、コードや CI から path で引かれるのでリンクの有無で孤立を決められない）で、差分後の対象文書のどこからも（自分自身を除いて）リンクされていないものを落とす。差分前から孤立していた文書は見ない。
 
 終了コード: 0 = 該当なし / 1 = 孤立あり / 3 = 入力が読めない（--root が無い・--base が引けない）。
 """
@@ -14,12 +14,13 @@ from __future__ import annotations
 import argparse
 import posixpath
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+from git_diff import diff_against
 from urllib.parse import unquote
 
-from check_link_anchors import LINK, SCHEME, documents, outside_fences
+from check_link_anchors import LINK, SCHEME, documents, outside_fences, repo_path
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+")
 HINT = "リンクを残す先（別の節・文書）へ移すか、文書ごと消すかを決める"
@@ -33,9 +34,15 @@ def targets_of(doc: str, text: str) -> list[str]:
     """文書 `doc`（リポ直下からの相対）の本文のリンクを、リポ直下からの相対の .md のパスにして返す。"""
     found = []
     for target, _anchor in LINK.findall(text):
-        if not target or SCHEME.match(target):
+        if not target:
             continue
-        dest = posixpath.normpath(posixpath.join(posixpath.dirname(doc), unquote(target)))
+        if SCHEME.match(target):
+            inside = repo_path(target)  # 手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多い
+            if inside is None:
+                continue
+            dest = posixpath.normpath(inside)
+        else:
+            dest = posixpath.normpath(posixpath.join(posixpath.dirname(doc), unquote(target)))
         if dest.endswith(".md") and dest != doc:
             found.append(dest)
     return found
@@ -58,19 +65,6 @@ def removed_links(diff: str) -> dict[str, set[str]]:
             for dest in targets_of(old_path, raw[1:]):
                 out.setdefault(dest, set()).add(old_path)
     return out
-
-
-def diff_against(root: Path, base: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise OSError(result.stderr.strip() or f"git diff が失敗しました（{base}）")
-    return result.stdout
 
 
 def orphans(root: Path, diff: str) -> list[str]:
