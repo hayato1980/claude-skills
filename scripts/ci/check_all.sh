@@ -4,7 +4,8 @@
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx。
 # 環境変数:
-#   CHECK_HISTORY_BASE  経緯の検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
+#   CHECK_DIFF_BASE     経緯の検査とテストの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
+#                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。
 #   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
 #   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
 set -u
@@ -36,10 +37,22 @@ decision_numbers() {
   GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_decision_numbers.py "${args[@]}"
 }
 
+diff_base() {
+  echo "${CHECK_DIFF_BASE:-${CHECK_HISTORY_BASE:-origin/main}}"
+}
+
 history_in_added_lines() {
-  local base="${CHECK_HISTORY_BASE:-origin/main}"
+  local base
+  base="$(diff_base)"
   [[ "${base}" == skip ]] && return 0
   python scripts/ci/check_history_in_added_lines.py --root . --base "${base}"
+}
+
+test_file_reads() {
+  local base
+  base="$(diff_base)"
+  [[ "${base}" == skip ]] && return 0
+  python scripts/ci/check_test_file_reads.py --root . --base "${base}"
 }
 
 run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
@@ -55,6 +68,7 @@ run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --w
 run decision-numbers decision_numbers
 run absolute-paths python scripts/ci/check_absolute_paths.py --root .
 run history-in-added-lines history_in_added_lines
+run test-file-reads test_file_reads
 run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root .
 run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .
 

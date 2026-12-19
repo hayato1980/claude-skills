@@ -36,6 +36,6 @@ jobs:
         run: bash scripts/ci/check_all.sh
         env:
           # 経緯の検査は PR の差分だけを見る。main への push では外す。
-          CHECK_HISTORY_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'skip' }}
+          CHECK_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'skip' }}
           CHECK_PR_NUMBER: ${{ github.event.pull_request.number }}
           CHECK_GITHUB_TOKEN: ${{ github.token }} # 番号検査だけが読む
