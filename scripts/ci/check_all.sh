@@ -5,7 +5,7 @@
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx。
 # 環境変数:
 #   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
-#                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。
+#                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
 #   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
 #   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
 set -u
@@ -41,6 +41,23 @@ diff_base() {
   echo "${CHECK_DIFF_BASE:-${CHECK_HISTORY_BASE:-origin/main}}"
 }
 
+# 差分の基準が origin/<branch> なら、先に取り直す。古い基準で差分を取ると、触っていないファイルまで差分に見える。
+# 取れなかったときは隠さず、古い可能性を標準エラーに出して続ける。main が進んでいれば、その数も出す。
+refresh_diff_base() {
+  local base
+  base="$(diff_base)"
+  [[ "${base}" == origin/* ]] || return 0
+  if ! git fetch --quiet origin "${base#origin/}"; then
+    echo "警告: git fetch origin ${base#origin/} に失敗した。${base} は古い可能性がある" >&2
+    return 0
+  fi
+  local ahead
+  ahead="$(git rev-list --count "HEAD..${base}" 2>/dev/null)" || return 0
+  if [[ "${ahead}" != 0 ]]; then
+    echo "警告: ${base#origin/} が ${ahead} コミット進んでいる（HEAD に取り込まれていない）" >&2
+  fi
+}
+
 history_in_added_lines() {
   local base
   base="$(diff_base)"
@@ -61,6 +78,8 @@ orphaned_links() {
   [[ "${base}" == skip ]] && return 0
   python scripts/ci/check_orphaned_links.py --root . --base "${base}"
 }
+
+[[ "$(diff_base)" == skip ]] || refresh_diff_base
 
 run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
 run ruff ruff check .
