@@ -89,7 +89,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 
 - `do delete_trigger …` は自分の古いチェックイン、`do create_trigger …` はポーク。`none` の行はポークが無いしるし。`ambiguous` は終了コード 1 の `handoff` で、ポークも張り直しも出さない。人へ渡す。`--issue` / `--head` は `counterpart` と同じ。
 - **ポークの本文に指摘の要約を載せない。** 一次情報は PR にあり、載せるのは PR 番号だけ（情報源が 2 つになると食い違う）。
-- **`fire_trigger` は使わない。** 相手に届かない（→ [環境の前提](#環境の前提)）。
+- **`fire_trigger`・`ListAgents`・`SendMessage` は使わない。** 相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
 - `run_once_at` が拒否されたら、`close` を再実行する。
 
 ### 3. 自己チェックインを張り直す
@@ -436,34 +436,3 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 **push のたびに、PR 本文を push 後の差分に合わせる。** 突き合わせは push の前、直すのは push の直後。指摘への修正・CI 赤の修正・main の取り込みのどれでも、push は差分を広げうる。本文の各行（足した機能・触ったファイル・テスト件数・Test plan・「突き合わせ」表）を `git diff origin/main...HEAD` と突き合わせ、**本文の全行が、push 後の差分で言えること**になったら済み。食い違いは push の直後に `gh api -X PATCH repos/{owner}/{repo}/pulls/<番号> -f body=...` で直す。本文が古いままだと、レビュー側が ready 化の前の確認で指摘し、往復が 1 周増える（→ レビュー側の[手順 7](#7-合意--マージまで進める)）。
 
 **本文を直したら、スレッドに返信する前に、PATCH の応答の `.body`（または `gh api repos/{owner}/{repo}/pulls/<番号> --jq .body`）に直したはずの行が入っているのを確かめる。** 置換が空振りしても PATCH は成功を返し、本文は変わらない。置換をスクリプトで組むなら、元の文言が見つからないときに非 0 で終わるようにする（`assert old in s`）。
-
----
-
-## 使うツール
-
-| やること | ツール |
-|---|---|
-| スレッドを作る | `gh api repos/{owner}/{repo}/pulls/<番号>/reviews`（行に紐づく指摘）／`pulls/<番号>/comments`（`subject_type=file`） |
-| スレッド一覧と comment ID | `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` |
-| スレッドに返信 | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<comment_id>/replies`（**数値の comment ID**） |
-| 解決 / 再オープン | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/comments/<comment_id>/resolve`（再オープンは `.../unresolve`。**数値の comment ID**） |
-| ready 化 → CI 待ち →（マージ） | `scripts/ci/ready_wait_merge.sh --plugin-root <根> [--no-merge] <PR番号>`（起動の形は 7-2b） |
-| draft に戻す（CI 赤） | `gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft` |
-| オーナーマージ対象の印 | `gh api repos/{owner}/{repo}/issues/<番号>/labels -f 'labels[]=needs-owner-merge'` |
-| 購読 / 解除 | `subscribe_pr_activity` / `unsubscribe_pr_activity` |
-| 相手を引く | `scripts/ci/session_closeout.sh --plugin-root <根> counterpart`（手順 1） |
-| 相手を起こす | `create_trigger`（`persistent_session_id` ＋ `run_once_at`） |
-| 自己チェックイン | `send_later` ／ 消すのは `roundtrip end`（出力の `do delete_trigger`） |
-| ポークの結末を見る | `roundtrip wait`（中で `get_trigger` の `last_run` / `ended_reason`） |
-
----
-
-## 環境の前提
-
-実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む。進めるのには引かなくてよい）。手順に効く結論:
-
-- **`fire_trigger` は使わない。** 相手に届かない。ポークは `create_trigger`（`persistent_session_id` ＋ `run_once_at`）で張る。
-- **`ListAgents` / `SendMessage` は兄弟セッションに届かない。** 相手へはポークとチェックインで届ける。
-- **`list_sessions` は `counterpart` の `call` 行の引数のまま呼ぶ。** 件数は `limit` で決まらない。足りなければ `rerun` で呼び足す。
-- **`ready_wait_merge.sh` は直接・単独で叩く**（インタプリタを前置しない。分類器が止めることがある）。
-- **`create_trigger` が出す MCP connector 警告は、既存セッションへの差し込み（ポーク）には当てはまらない。** 無視して進める。
