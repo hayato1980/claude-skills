@@ -448,7 +448,8 @@ def test_close_says_to_call_the_do_lines_in_order_unchanged(tmp_path: Path, monk
     write_transcript(tmp_path, monkeypatch, _fixer_found())
     rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert rc == 0
-    assert len(_next_steps(err)) == 1 and "do" in _next_steps(err)[0] and "引数のまま" in _next_steps(err)[0]
+    steps = _next_steps(err)
+    assert len(steps) == 2 and "引数のまま" in steps[0] and "run_once_at" in steps[0] and "next-checkin" in steps[1] and "要約" in steps[1]
 
 
 def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -457,13 +458,13 @@ def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_c
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 0 and out[0] == "none"
     steps = _next_steps(err)
-    assert len(steps) == 2 and "飛ばす" in steps[0] and "引数のまま" in steps[1]
+    assert len(steps) == 3 and "ポークは飛ばす" in steps[0] and "引数のまま" in steps[1] and "next-checkin" in steps[2]
 
 
 def test_close_asks_say_to_call_and_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_old"), START])
-    rc, _, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
-    assert rc == 2
+    rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 2 and out[-1].startswith("rerun --cursor")
     assert len(_next_steps(err)) == 1 and "rerun" in _next_steps(err)[0]
 
 
@@ -486,7 +487,8 @@ def test_wait_advancing_says_to_call_the_do_lines(tmp_path: Path, monkeypatch: p
     write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert rc == 0 and out[0].startswith("do send_later")
-    assert len(_next_steps(err)) == 1 and "引数のまま" in _next_steps(err)[0]
+    steps = _next_steps(err)
+    assert len(steps) == 2 and "引数のまま" in steps[0] and "next-checkin" in steps[1]
 
 
 def test_end_with_nothing_says_there_is_nothing_to_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -494,3 +496,12 @@ def test_end_with_nothing_says_there_is_nothing_to_delete(tmp_path: Path, monkey
     rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
     assert (rc, out) == (0, ["nothing"])
     assert len(_next_steps(err)) == 1 and "消すもの" in _next_steps(err)[0]
+
+
+def test_wait_without_a_checkin_says_to_start_from_close_not_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out) == (1, [])
+    steps = _next_steps(err)
+    assert len(steps) == 1 and "close" in steps[0] and "人へ渡す" not in steps[0]

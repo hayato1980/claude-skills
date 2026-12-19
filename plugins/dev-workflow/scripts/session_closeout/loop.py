@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -25,9 +25,23 @@ EXIT_VERDICT = 0
 EXIT_HANDOFF = 1
 EXIT_CALL = 2
 EXIT_STOP = 4  # `gate` が止まる（判定の一種。`Stop`）
-STEP = "次:"  # 標準エラーに出す、次の動きの行の先頭。標準出力の行頭の語（`call` / `rerun` / `do` / 判定）とは別
-CALL_STEP = f"{STEP} call 行を引数のまま全部呼び、最後の rerun 行の引数を付けて同じコマンドを再実行する"
-HANDOFF_STEP = f"{STEP} 機械では進められない。上の理由を伝えて人へ渡す"
+STEP_PREFIX = "次:"  # 標準エラーに出す、次の動きの行の先頭。標準出力の行頭の語（`call` / `rerun` / `do` / 判定）とは別
+RERUN_STEP = f"{STEP_PREFIX} call 行を引数のまま全部呼び、最後の rerun 行の引数を付けて同じコマンドを再実行する"
+APPEND_FILE_STEP = f"{STEP_PREFIX} call 行を引数のまま全部呼び、結果を保存したファイルを引数に足して同じコマンドを再実行する"
+HANDOFF_STEP = f"{STEP_PREFIX} 機械では進められない。上の理由を伝えて人へ渡す"
+# 標準出力の行頭の語 → 次の動き。表示の順もこの順。`counterpart` は呼び出し側に依らない意味だけを言い、ポークに固有の指示は `roundtrip` の表だけが持つ。
+COUNTERPART_STEPS = {
+    "found": f"{STEP_PREFIX} 出た session id が相手",
+    "none": f"{STEP_PREFIX} 相手はいない（正常）",
+    "ambiguous": f"{STEP_PREFIX} どれも相手としない。1 本を選ばず、人へ渡す",
+}
+ROUNDTRIP_STEPS = {
+    "none": f"{STEP_PREFIX} 相手はいない（正常）。ポークは飛ばす",
+    "do": f"{STEP_PREFIX} do 行を、出た順に引数のまま呼ぶ（結果を見て再実行はしない。`create_trigger` の `run_once_at` が拒否されたときだけ `close` を再実行する）",
+    "next-checkin": f"{STEP_PREFIX} next-checkin の時刻を、待っている相手（ポーク済みか）と一緒に、そのターンの最後の要約に書く",
+    "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
+    "nothing": f"{STEP_PREFIX} 消すものは無い",
+}
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
@@ -51,14 +65,7 @@ class Verdict:
         return f"{self.kind} {','.join(self.ids)}".strip()
 
     def next_steps(self) -> tuple[str, ...]:
-        return (VERDICT_STEPS[self.kind],) if self.kind in VERDICT_STEPS else ()
-
-
-VERDICT_STEPS = {
-    "found": f"{STEP} 出た session id が相手。ポークの宛先にする",
-    "none": f"{STEP} 相手はいない（正常）。ポークは飛ばす",
-    "ambiguous": f"{STEP} どれも起こさない。1 本を選ばず、人へ渡す",
-}
+        return steps_for(COUNTERPART_STEPS, [self.kind])
 
 
 @dataclass(frozen=True)
@@ -70,6 +77,9 @@ class Stop:
     def line(self) -> str:
         return "\n".join(self.lines)
 
+    def next_steps(self) -> tuple[str, ...]:
+        return ()
+
 
 @dataclass(frozen=True)
 class Report:
@@ -80,6 +90,9 @@ class Report:
     def line(self) -> str:
         return self.text
 
+    def next_steps(self) -> tuple[str, ...]:
+        return ()
+
 
 class Ask(Exception):
     """足りない結果。`solve` の中から投げ、`drive` が `call` 行にして終了コード 2 で返す。"""
@@ -89,7 +102,11 @@ class Ask(Exception):
 
 
 class Handoff(Exception):
-    """機械では進められない。理由を stderr に出し、終了コード 1 で人へ渡す。"""
+    """機械では進められない。理由を stderr に出し、終了コード 1 で人へ渡す。自分で回復できるときは `step` に次の動きを持たせる。"""
+
+    def __init__(self, reason: str, step: str = HANDOFF_STEP) -> None:
+        super().__init__(reason)
+        self.step = step
 
 
 class Results(Protocol):
@@ -100,7 +117,28 @@ class Results(Protocol):
         """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
 
 
-Solve = Callable[[Results], "Verdict | Stop | Report"]  # 足りない結果は `Ask` を投げて頼む
+class Outcome(Protocol):
+    """`solve` の結果。`line()` が標準出力、`next_steps()` が標準エラーの次の動きの行（無ければ空）。"""
+
+    def line(self) -> str: ...
+
+    def next_steps(self) -> tuple[str, ...]: ...
+
+
+Solve = Callable[[Results], Outcome]  # 足りない結果は `Ask` を投げて頼む
+
+
+def steps_for(table: dict[str, str], words: Iterable[str]) -> tuple[str, ...]:
+    """表の順に、出た語（行頭の語）の次の動きだけを返す。"""
+    present = set(words)
+    return tuple(text for word, text in table.items() if word in present)
+
+
+def say_next_steps(enabled: bool, *lines: str) -> None:
+    """次の動きの行を標準エラーに出す（`enabled` のサブコマンドだけ。`counterpart` と `roundtrip`）。"""
+    if enabled:
+        for line in lines:
+            print(line, file=sys.stderr)
 
 
 def gather(results: Results, needs: list[Need]) -> None:
@@ -110,13 +148,8 @@ def gather(results: Results, needs: list[Need]) -> None:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results, *, steps: bool = False) -> int:
-    """`steps` が真なら、出力の状態ごとの次の動きを標準エラーに足す（`counterpart` と `roundtrip`）。"""
-    def say(*lines: str) -> None:
-        if steps:
-            for line in lines:
-                print(line, file=sys.stderr)
-
+def drive(solve: Solve, results: Results, *, with_next_steps: bool = False) -> int:
+    """`with_next_steps` が真なら、出力の状態ごとの次の動きを標準エラーに足す。"""
     try:
         try:
             out = solve(results)
@@ -125,18 +158,18 @@ def drive(solve: Solve, results: Results, *, steps: bool = False) -> int:
             last = results.rerun(needs)
         else:
             print(out.line())
-            say(*getattr(out, "next_steps", lambda: ())())
+            say_next_steps(with_next_steps, *out.next_steps())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
     except Handoff as e:
         print(e, file=sys.stderr)
-        say(HANDOFF_STEP)
+        say_next_steps(with_next_steps, e.step)
         return EXIT_HANDOFF
     except (OSError, ValueError, KeyError) as e:
         print(f"結果を読めない: {e}", file=sys.stderr)
-        say(HANDOFF_STEP)
+        say_next_steps(with_next_steps, HANDOFF_STEP)
         return EXIT_HANDOFF
     print("\n".join([*(n.line() for n in needs), last]))
-    say(CALL_STEP)
+    say_next_steps(with_next_steps, RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP)
     return EXIT_CALL
 
 

@@ -217,4 +217,4 @@ def run(argv: list[str]) -> int:
                     since=since, parent=args.parent, child=args.child)
         return results, lambda r: solve(r, o)
 
-    return launch(args, setup, steps=True)
+    return launch(args, setup, with_next_steps=True)
