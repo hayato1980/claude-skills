@@ -31,6 +31,7 @@ def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str,
         tool.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     env.pop("CHECK_HISTORY_BASE", None)
+    env.pop("CHECK_DIFF_BASE", None)
     env.pop("CHECK_PR_NUMBER", None)
     env.pop("CHECK_GITHUB_TOKEN", None)
     env.pop("GITHUB_TOKEN", None)
@@ -79,6 +80,17 @@ def test_test_file_reads_check_follows_the_history_checks_base(tmp_path: Path) -
     log.unlink()
     run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
     assert "check_test_file_reads.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
+
+
+def test_diff_base_name_is_taken_from_check_diff_base_and_the_old_name_still_works(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_DIFF_BASE": "origin/develop", "CHECK_HISTORY_BASE": "origin/old"})
+    calls = log.read_text(encoding="utf-8")
+    assert "check_test_file_reads.py --root . --base origin/develop" in calls
+    assert "check_history_in_added_lines.py --root . --base origin/develop" in calls
+    log.unlink()
+    run_check_all({**env, "CHECK_DIFF_BASE": "skip"})
+    assert "check_test_file_reads.py" not in log.read_text(encoding="utf-8")
 
 
 def test_decision_numbers_check_gets_the_pr_number_when_given(tmp_path: Path) -> None:

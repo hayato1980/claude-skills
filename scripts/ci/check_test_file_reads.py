@@ -19,6 +19,7 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -47,8 +48,9 @@ CARRY_FUNCS = {
 PARSERS = {"loads", "load", "safe_load", "safe_load_all", "full_load"}
 SEARCH_METHODS = {"find", "count"}
 GREP_WORDS = {"grep", "egrep", "fgrep", "awk", "gawk", "sed", "rg"}
-EXEC_FUNCS = {"run", "call", "check_call", "check_output", "Popen"}
-SHELL_BREAKS = re.compile(r"&&|\|\||;|\n|\(|\)|\{|\}")
+EXEC_FUNCS = {"run", "call", "check_call", "check_output", "Popen", "system", "popen", "getoutput", "getstatusoutput"}
+SHELL_BREAKS = re.compile(r"&&|\|\||;|\n|\(|\)")
+PATH_MARK = "\ue000"  # シェル文字列に埋め込まれたリポの path の位置
 
 
 @dataclass(frozen=True)
@@ -93,7 +95,8 @@ def added_lines(diff: str) -> dict[str, set[int]]:
 class Module:
     path: Path
     tree: ast.Module
-    imports: dict[str, tuple[str, str]] = field(default_factory=dict)  # 名前 -> (モジュール名, 元の名前)
+    imports: dict[str, tuple[str, str]] = field(default_factory=dict)  # from X import Y [as Z]: Z -> (X, Y)
+    aliases: dict[str, str] = field(default_factory=dict)  # import X [as Z]: Z -> X
     functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = field(default_factory=dict)
     scope: dict[str, Kinds] = field(default_factory=dict)
 
@@ -121,6 +124,9 @@ class Analyzer:
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 for alias in node.names:
                     module.imports[alias.asname or alias.name] = (node.module, alias.name)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    module.aliases[alias.asname or alias.name] = alias.name
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 module.functions[node.name] = node
         self.modules[path] = module
@@ -129,7 +135,7 @@ class Analyzer:
 
     def resolve_module(self, origin: Module, name: str) -> Module | None:
         relative = Path(*name.split("."))
-        for base in (origin.path.parent, self.root / "tests"):
+        for base in (origin.path.parent, self.root / "tests", self.root):
             candidate = base / relative.with_suffix(".py")
             if candidate.is_file() and candidate.resolve().is_relative_to(self.root.resolve()):
                 return self.load(candidate)
@@ -162,12 +168,28 @@ class Analyzer:
             return scope[name]
         if name in module.scope:
             return module.scope[name]
-        if name in module.imports:
-            source, original = module.imports[name]
-            other = self.resolve_module(module, source)
-            if other is not None and original in other.scope:
-                return other.scope[original]
+        imported = self.imported(module, name)
+        if imported is not None and imported[1] in imported[0].scope:
+            return imported[0].scope[imported[1]]
         return NONE
+
+    def imported(self, module: Module, name: str) -> tuple[Module, str] | None:
+        """`from X import Y` で入った名前の、import 先のモジュールと元の名前。"""
+        if name not in module.imports:
+            return None
+        source, original = module.imports[name]
+        other = self.resolve_module(module, source)
+        return (other, original) if other is not None else None
+
+    def imported_module(self, module: Module, name: str) -> Module | None:
+        """`import X [as Y]` で入った名前の、import 先のモジュール。"""
+        return self.resolve_module(module, module.aliases[name]) if name in module.aliases else None
+
+    def union_kinds(self, module: Module, scope: dict[str, Kinds], nodes: list[ast.expr]) -> Kinds:
+        union: Kinds = NONE
+        for node in nodes:
+            union |= self.kinds(module, scope, node)
+        return union
 
     def kinds(self, module: Module, scope: dict[str, Kinds], node: ast.AST | None) -> Kinds:
         if node is None:
@@ -177,30 +199,24 @@ class Analyzer:
                 return frozenset({PATH})
             return self.lookup(module, scope, node.id)
         if isinstance(node, ast.Attribute):
-            inner = self.kinds(module, scope, node.value)
-            return inner & {PATH}
+            if isinstance(node.value, ast.Name):
+                other = self.imported_module(module, node.value.id)
+                if other is not None:
+                    return other.scope.get(node.attr, NONE)
+            return self.kinds(module, scope, node.value) & {PATH}
         if isinstance(node, (ast.Subscript, ast.Starred)):
             return self.kinds(module, scope, node.value) - {PATTERN, HANDLE}
         if isinstance(node, ast.BinOp):
             return (self.kinds(module, scope, node.left) | self.kinds(module, scope, node.right)) - {PATTERN, HANDLE}
         if isinstance(node, ast.JoinedStr):
-            union: Kinds = NONE
-            for value in node.values:
-                if isinstance(value, ast.FormattedValue):
-                    union |= self.kinds(module, scope, value.value)
-            return union - {PATTERN, HANDLE}
+            parts = [v.value for v in node.values if isinstance(v, ast.FormattedValue)]
+            return self.union_kinds(module, scope, parts) - {PATTERN, HANDLE}
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-            union = NONE
-            for element in node.elts:
-                union |= self.kinds(module, scope, element)
-            return union - {PATTERN, HANDLE}
+            return self.union_kinds(module, scope, node.elts) - {PATTERN, HANDLE}
         if isinstance(node, ast.IfExp):
             return self.kinds(module, scope, node.body) | self.kinds(module, scope, node.orelse)
         if isinstance(node, ast.BoolOp):
-            union = NONE
-            for value in node.values:
-                union |= self.kinds(module, scope, value)
-            return union
+            return self.union_kinds(module, scope, node.values)
         if isinstance(node, ast.NamedExpr):
             return self.kinds(module, scope, node.value)
         if isinstance(node, ast.Call):
@@ -209,48 +225,43 @@ class Analyzer:
 
     def call_kinds(self, module: Module, scope: dict[str, Kinds], node: ast.Call) -> Kinds:
         func = node.func
-        arg_kinds: Kinds = NONE
-        for arg in [*node.args, *(kw.value for kw in node.keywords)]:
-            arg_kinds |= self.kinds(module, scope, arg)
+        arg_kinds = self.union_kinds(module, scope, [*node.args, *(kw.value for kw in node.keywords)])
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        receiver = self.kinds(module, scope, func.value) if isinstance(func, ast.Attribute) else NONE
         if isinstance(func, ast.Attribute):
-            receiver = self.kinds(module, scope, func.value)
-            attr = func.attr
-            if attr in READERS and receiver & {PATH, HANDLE}:
+            if name in READERS and receiver & {PATH, HANDLE}:
                 return frozenset({CONTENT})
-            if attr == "open" and receiver & {PATH}:
-                return frozenset({HANDLE})
-            if attr == "open" and isinstance(func.value, ast.Name) and func.value.id == "io" and arg_kinds & {PATH}:
-                return frozenset({HANDLE})
-            if attr == "compile" and isinstance(func.value, ast.Name) and func.value.id == "re":
-                return frozenset({PATTERN})
-            if attr in PARSERS:
+            if name in PARSERS:
                 return NONE
-            if attr in STR_METHODS and (receiver & {CONTENT} or arg_kinds & {CONTENT}):
+            if name in STR_METHODS and (receiver & {CONTENT} or arg_kinds & {CONTENT}):
                 return frozenset({CONTENT})
-            if attr in PATH_METHODS and receiver & {PATH}:
+            if name in PATH_METHODS and receiver & {PATH}:
                 return frozenset({PATH})
-            if attr in CARRY_FUNCS:
-                return arg_kinds & {PATH, CONTENT}
-            if isinstance(func.value, ast.Name):
-                other = self.module_attr(module, func.value.id, attr)
-                if other is not None:
-                    return self.call_function(other[0], other[1], node, module, scope)
-            return NONE
-        if isinstance(func, ast.Name):
-            if func.id == "open" and arg_kinds & {PATH}:
-                return frozenset({HANDLE})
-            if func.id in CARRY_FUNCS:
-                return arg_kinds & {PATH, CONTENT}
-            if func.id in module.functions:
-                return self.call_function(module, module.functions[func.id], node, module, scope)
-            if func.id in module.imports:
-                source, original = module.imports[func.id]
-                other = self.resolve_module(module, source)
-                if other is not None and original in other.functions:
-                    return self.call_function(other, other.functions[original], node, module, scope)
+        if name == "open" and (receiver | arg_kinds) & {PATH}:
+            return frozenset({HANDLE})
+        if re_function(module, func) == "compile":
+            return frozenset({PATTERN})
+        if name in CARRY_FUNCS:
+            return arg_kinds & {PATH, CONTENT}
+        target = self.function_of(module, func)
+        if target is not None:
+            return self.call_function(target[0], target[1], node, module, scope)
         return NONE
 
-    def module_attr(self, module: Module, alias: str, attr: str) -> tuple[Module, ast.FunctionDef | ast.AsyncFunctionDef] | None:
+    def function_of(
+        self, module: Module, func: ast.expr
+    ) -> tuple[Module, ast.FunctionDef | ast.AsyncFunctionDef] | None:
+        """呼ばれる関数の定義。同じファイルの関数と、import 先（`from X import f` / `X.f`）の関数。"""
+        if isinstance(func, ast.Name):
+            if func.id in module.functions:
+                return module, module.functions[func.id]
+            imported = self.imported(module, func.id)
+            if imported is not None and imported[1] in imported[0].functions:
+                return imported[0], imported[0].functions[imported[1]]
+        elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            other = self.imported_module(module, func.value.id)
+            if other is not None and func.attr in other.functions:
+                return other, other.functions[func.attr]
         return None
 
     def call_function(
@@ -284,6 +295,15 @@ class Analyzer:
             return result
         finally:
             self.busy.discard(key)
+
+
+def re_function(module: Module, func: ast.expr) -> str | None:
+    """`re` の関数（`re.search`・`import re as rx` の `rx.search`・`from re import search`）なら、その関数名。"""
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and module.aliases.get(func.value.id) == "re":
+        return func.attr
+    if isinstance(func, ast.Name) and module.imports.get(func.id, ("", ""))[0] == "re":
+        return module.imports[func.id][1]
+    return None
 
 
 def target_names(target: ast.AST) -> list[str]:
@@ -385,7 +405,11 @@ def nested_scope(analyzer: Analyzer, module: Module, unit: ast.AST, scope: dict[
 
 def sites(analyzer: Analyzer, module: Module, scope: dict[str, Kinds], unit: ast.AST):
     """単位の中の「読んだ文字列への照合」と「リポのファイルへの grep 相当」を (行, 何か) で返す。"""
-    texts = string_constants(module.tree, unit)
+
+    def is_path(node: ast.expr) -> bool:
+        return bool(analyzer.kinds(module, scope, node) & {PATH})
+
+    texts = string_constants(module.tree, unit, is_path)
     for node in ast.walk(unit):
         if isinstance(node, ast.Compare):
             operands = [node.left, *node.comparators]
@@ -394,84 +418,98 @@ def sites(analyzer: Analyzer, module: Module, scope: dict[str, Kinds], unit: ast
                     if (analyzer.kinds(module, scope, left) | analyzer.kinds(module, scope, right)) & {CONTENT}:
                         yield node.lineno, "リポのファイルを読んだ文字列に部分文字列の照合（in / not in）を当てている"
         elif isinstance(node, ast.Call):
-            yield from call_sites(analyzer, module, scope, node, texts)
+            yield from call_sites(analyzer, module, scope, node, texts, is_path)
 
 
-def call_sites(analyzer: Analyzer, module: Module, scope: dict[str, Kinds], node: ast.Call, texts: dict[str, str]):
+def call_sites(
+    analyzer: Analyzer,
+    module: Module,
+    scope: dict[str, Kinds],
+    node: ast.Call,
+    texts: dict[str, str],
+    is_path: Callable[[ast.expr], bool],
+):
     func = node.func
     args = [*node.args, *(kw.value for kw in node.keywords)]
-    if isinstance(func, ast.Attribute):
-        receiver = analyzer.kinds(module, scope, func.value)
-        has_content = any(analyzer.kinds(module, scope, arg) & {CONTENT} for arg in args)
-        if func.attr in SEARCH_METHODS and receiver & {CONTENT}:
-            yield node.lineno, f"リポのファイルを読んだ文字列に {func.attr}() を当てている"
-        elif isinstance(func.value, ast.Name) and func.value.id == "re" and func.attr in RE_FUNCS and has_content:
-            yield node.lineno, "リポのファイルを読んだ文字列に正規表現（re）を当てている"
-        elif func.attr in RE_FUNCS and receiver & {PATTERN} and has_content:
-            yield node.lineno, "リポのファイルを読んだ文字列に正規表現（re）を当てている"
-    if is_exec(func) and any(analyzer.kinds(module, scope, arg) & {PATH} for arg in args):
-        word = grep_word(node, texts)
+    if isinstance(func, ast.Attribute) and func.attr in SEARCH_METHODS and analyzer.kinds(module, scope, func.value) & {CONTENT}:
+        yield node.lineno, f"リポのファイルを読んだ文字列に {func.attr}() を当てている"
+    has_content = any(analyzer.kinds(module, scope, arg) & {CONTENT} for arg in args)
+    if has_content and (re_function(module, func) in RE_FUNCS or is_pattern_method(analyzer, module, scope, func)):
+        yield node.lineno, "リポのファイルを読んだ文字列に正規表現（re）を当てている"
+    if is_exec(func):
+        word = grep_word(node, texts, is_path)
         if word:
             yield node.lineno, f"リポのファイルに {word} を実行している"
 
 
+def is_pattern_method(analyzer: Analyzer, module: Module, scope: dict[str, Kinds], func: ast.expr) -> bool:
+    return isinstance(func, ast.Attribute) and func.attr in RE_FUNCS and bool(analyzer.kinds(module, scope, func.value) & {PATTERN})
+
+
 def is_exec(func: ast.expr) -> bool:
-    if isinstance(func, ast.Attribute):
-        return func.attr in EXEC_FUNCS
-    return isinstance(func, ast.Name) and func.id in EXEC_FUNCS
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    return name in EXEC_FUNCS
 
 
-def string_constants(tree: ast.Module, unit: ast.AST) -> dict[str, str]:
-    """名前に 1 度だけ代入された文字列（f-string は埋め込みを `{}` にする）。シェル文字列を変数で渡す形を読むため。"""
+def string_constants(tree: ast.Module, unit: ast.AST, is_path: Callable[[ast.expr], bool]) -> dict[str, str]:
+    """名前に代入された文字列（f-string の埋め込みは、リポの path なら印、それ以外は `{}`）。シェル文字列を変数で渡す形を読むため。"""
     found: dict[str, str] = {}
     for scope_node in (tree, unit):
         for node in ast.walk(scope_node):
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                text = literal_text(node.value, {})
+                text = literal_text(node.value, {}, is_path)
                 if text is not None:
                     found[node.targets[0].id] = text
     return found
 
 
-def literal_text(node: ast.AST, texts: dict[str, str]) -> str | None:
+def literal_text(node: ast.AST, texts: dict[str, str], is_path: Callable[[ast.expr], bool]) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
-        return "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)  # type: ignore[misc]
+        parts = [v.value if isinstance(v, ast.Constant) else PATH_MARK if is_path(v.value) else "{}" for v in node.values]  # type: ignore[union-attr]
+        return "".join(parts)
     if isinstance(node, ast.Name):
         return texts.get(node.id)
     return None
 
 
-def grep_word(call: ast.Call, texts: dict[str, str]) -> str | None:
-    """呼び出しが走らせるコマンドのうち、パイプの後ろでない先頭の語が grep 相当ならその語。"""
+def grep_word(call: ast.Call, texts: dict[str, str], is_path: Callable[[ast.expr], bool]) -> str | None:
+    """コマンドとして渡した引数（位置引数の先頭か `args=`）が走らせる grep 相当の語。
+
+    リポの path がコマンドの引数に入っていなければ None（`cwd=`・`input=` などは見ない）。
+    パイプの後ろのコマンドは、その引数に path が埋め込まれているときだけ数える（無ければ標準入力を読む形）。
+    """
     first = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "args"), None)
     if first is None:
         return None
+    path_in_command = any(is_path(part) for part in ast.walk(first) if isinstance(part, ast.expr))
     if isinstance(first, (ast.List, ast.Tuple)):
-        words = [literal_text(element, texts) for element in first.elts]
+        words = [literal_text(element, texts, is_path) for element in first.elts]
         if words and words[0] is not None:
             head = Path(words[0]).name
             if head in GREP_WORDS:
-                return head
+                return head if path_in_command else None
             if head in {"bash", "sh", "zsh", "dash"} and "-c" in words:
                 index = words.index("-c") + 1
                 if index < len(words) and words[index] is not None:
-                    return shell_grep_word(words[index] or "")
+                    return shell_grep_word(words[index] or "", path_in_command)
         return None
-    text = literal_text(first, texts)
-    return shell_grep_word(text) if text is not None else None
+    text = literal_text(first, texts, is_path)
+    return shell_grep_word(text, path_in_command) if text is not None else None
 
 
-def shell_grep_word(script: str) -> str | None:
+def shell_grep_word(script: str, path_in_command: bool) -> str | None:
     for command_list in SHELL_BREAKS.split(script):
-        head = command_list.split("|", 1)[0]
-        try:
-            words = shlex.split(head)
-        except ValueError:
-            words = head.split()
-        if words and Path(words[0]).name in GREP_WORDS:
-            return Path(words[0]).name
+        for position, command in enumerate(command_list.split("|")):
+            try:
+                words = shlex.split(command)
+            except ValueError:
+                words = command.split()
+            if not words or Path(words[0]).name not in GREP_WORDS:
+                continue
+            if PATH_MARK in command or (position == 0 and path_in_command):
+                return Path(words[0]).name
     return None
 
 
