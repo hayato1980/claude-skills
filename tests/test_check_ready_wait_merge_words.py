@@ -21,7 +21,6 @@ RUNBOOK = """### 7-2c. 結果が merged 以外のとき —— 結果の対応�
 | `result:` の語 | 意味 | やること |
 |---|---|---|
 | `ci-red`（文言） | 赤 | 戻す |
-| `api-error` | 失敗 | 渡す |
 | `result:` で始まる行が無い | 中継 | 渡す |
 
 ### 次の節
@@ -73,11 +72,17 @@ def test_fails_on_a_wrong_exit_code_in_the_vocabulary_line(tmp_path: Path) -> No
 
 
 def test_passes_when_the_table_lacks_a_row_for_a_word(tmp_path: Path) -> None:
-    assert run(tmp_path, runbook=RUNBOOK.replace("| `api-error` | 失敗 | 渡す |\n", "")).returncode == 0
+    assert run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 赤 | 戻す |\n", "")).returncode == 0
+
+
+def test_fails_on_a_table_row_for_a_do_word(tmp_path: Path) -> None:
+    proc = run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 赤 | 戻す |", "| `ci-red`（文言） | 赤 | 戻す |\n| `api-error` | 失敗 | 渡す |"))
+    assert proc.returncode == 1
+    assert "api-error" in proc.stderr
 
 
 def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
-    proc = run(tmp_path, runbook=RUNBOOK.replace("| `api-error` | 失敗 | 渡す |", "| `api-error` | 失敗 | 渡す |\n| `ghost-word` | ? | ? |"))
+    proc = run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 赤 | 戻す |", "| `ci-red`（文言） | 赤 | 戻す |\n| `ghost-word` | ? | ? |"))
     assert proc.returncode == 1
     assert "ghost-word" in proc.stderr
 

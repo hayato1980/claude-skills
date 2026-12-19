@@ -2,9 +2,9 @@
 # 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の「語彙:」行と表は、
 # scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
 # `do` は条件を持たずそのまま行う操作、`judge` は分岐・再実行の可否・中身の判断を含むので文書の基準で決める操作。roundtrip の `do <tool> <json>` 行（呼び手が引数のまま呼ぶ）とは別物（GLOSSARY「次にやること行」）。
-# 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出す。runbook 7-2c の表の「やること」列と同じ手順を二か所に持つ間は、手順を変えるとき両方を直す（表の列は #343 で消す。消すときこの列と突き合わせる）。
+# 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出す。`do` の手順はここだけが持つ。runbook 7-2c の表は `judge` の語の判断の基準だけを持つ。
 merged 0 do 修正側を retro-closeout でポークし（prompt: 「PR #<番号> がマージされた。dev-workflow の retro-closeout スキルを実行せよ。」）、チェックインを消して終わる（roundtrip end）。アーカイブはしない
-merged-post-merge-red 0 do merged と同じく修正側を retro-closeout でポークし、チェックインを消す（roundtrip end）。そのうえで、落ちたコマンド・マージの SHA・直前にマージされた PR を書いた issue を起票する。往復には戻さない
+merged-post-merge-red 0 do merged と同じく修正側を retro-closeout でポークし、チェックインを消す（roundtrip end）。そのうえで、落ちたコマンド・マージの SHA・直前にマージされた PR（標準エラーの「直前のコミット:」の行。squash なら subject の (#番号)）を書いた issue を起票する。往復には戻さない
 merged-post-merge-unverified 0 do merged と同じく修正側を retro-closeout でポークし、チェックインを消す（roundtrip end）。そのうえで、標準エラーの理由とマージの SHA を書き、題に「確認できなかった」と入れた issue を起票する
 green-no-merge 0 do 保留中のチェックインを消す（roundtrip end）。マージはオーナーを待つ
 ci-red 1 judge 失敗の中身を読む。runbook「CI が赤だったとき」に従い、draft に戻して指摘のスレッドを立て、修正側へ返す
