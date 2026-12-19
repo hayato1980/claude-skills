@@ -46,13 +46,13 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 |---|---|---|
 | `docs/agents/ccw-dispatch.md` | `## dispatch を止めるラベル` | dispatch しない・止めて聞くラベル（[門](#dispatch-する前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
-| 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
-| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ `effort` を渡さない） |
+| 同上 | `## モデル表に足す行` | リポ固有のフロー語のモデル（書き方は [`create-session-args.md`](./create-session-args.md#リポ固有の行)） |
+| 同上（任意） | `## effort 表に足す行` | 共通の effort 表に足す・上書きするフロー語の `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ共通の表だけで引く） |
 | 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。子がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー dispatch と push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧だけ） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
 
 ## 手順
 
@@ -101,7 +101,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ## 承認
 
-`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](./create-session-args.md#モデル割り当て)で、`effort` は[引数の規則](./create-session-args.md#create_session-の引数)で引く（渡さないときは `—`）。
+`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](./create-session-args.md#モデル割り当て)で、`effort` は[effort 割り当て](./create-session-args.md#effort-割り当て)で引く（渡さないときは `—`）。
 
 フロー語が明示されたときは理由列を付けない。親が案を出したときだけ理由列を足す:
 

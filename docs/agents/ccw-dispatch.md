@@ -26,18 +26,6 @@
 
 なし（このリポに `.claude/skills/` のリポ固有スキルは無い）。
 
-## effort 表に足す行
-
-- `tdd high`
-- `writing-for-agents high`
-- `domain-modeling high`
-- `diagnosing-bugs high`
-- `grilling high`
-- `review-dialogue high`
-- `research medium`
-- `prototype medium`
-- `wizard medium`
-
 ## source_url
 
 `https://github.com/hayato1980/claude-skills`

@@ -18,7 +18,7 @@ SCRIPT = SCRIPTS / "agent_doc.sh"
 JOBS = "CI で止めるジョブ"  # 必須
 LOCAL = "ready 前に実行するコマンド"  # 任意
 POST = "マージ後に main で流すコマンド"  # 任意
-EFFORT = "effort 表に足す行"  # 任意（無ければ effort を渡さない）
+EFFORT = "effort 表に足す行"  # 任意（無ければ共通の表だけで引く）
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
