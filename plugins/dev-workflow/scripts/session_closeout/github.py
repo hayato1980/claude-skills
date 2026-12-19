@@ -33,6 +33,11 @@ def token_from_env() -> str:
     return token
 
 
+def api_from_env() -> str:
+    """向き先。GitHub Actions が置く `GITHUB_API_URL`（GHES など）があればそれ、無ければ本物の GitHub。"""
+    return os.environ.get("GITHUB_API_URL") or API
+
+
 def _request(api: str, path: str, token: str, data: dict[str, Any] | None = None) -> Any:
     """REST の呼び出し 1 本（`data` があれば POST）。読みも書きもここを通す。"""
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}

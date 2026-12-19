@@ -142,3 +142,16 @@ def test_dispatch_record_without_a_session_id_is_an_input_failure(capsys: pytest
     rc = main(["dispatch-record", "--repo", REPO, "--issue", "72", "--session", "", "--flow", "tdd"],
               post=lambda issue, body: posted.append(body))
     assert (rc, posted) == (1, [])
+
+
+def test_without_an_injected_post_the_real_poster_comments_on_the_issue_through_the_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with serve_routes({("POST", f"/repos/{REPO}/issues/72/comments"): (201, {"id": 1})}) as (api, seen):
+        monkeypatch.setenv("GH_TOKEN", "tok")
+        monkeypatch.setenv("GITHUB_API_URL", api)
+        rc = main(["dispatch-record", "--repo", REPO, "--issue", "72", "--session", "session_A", "--flow", "tdd"])
+
+    assert rc == 0
+    assert [(r.method, r.content_type) for r in seen] == [("POST", "application/json")]
+    assert "session_A" in json.loads(seen[0].body)["body"]

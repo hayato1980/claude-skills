@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from fake_github import serve_routes
+
 from session_closeout.__main__ import main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 from session_closeout.judge import IssueState, PullRequest
@@ -266,3 +268,25 @@ def test_closeout_follow_up_call_uses_the_closeout_limit(tmp_path: Path, capsys:
     rc = main(["--repo", REPO, str(_write(tmp_path, "p1", [], has_more=True, last_id="session_X"))], fetch=_merged)
     assert rc == 2
     assert f'"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},' in capsys.readouterr().out
+
+
+def test_without_injected_fetchers_the_real_adapters_read_github_through_the_environment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pr = {"number": 36, "state": "closed", "merged_at": "2026-12-05T00:00:00Z", "draft": False, "head": {"ref": "claude/x"}}
+    routes = {
+        ("GET", f"/repos/{REPO}/issues/7"): (200, {"state": "open"}),
+        ("GET", f"/repos/{REPO}/pulls"): (200, []),
+        ("GET", f"/repos/{REPO}/issues/7/comments"): (200, []),
+        ("GET", f"/repos/{REPO}/pulls/36"): (200, pr),
+    }
+    page = _write(tmp_path, "p", [_row("a", ["issue-7"]), _row("b", ["pr-36"])], has_more=False, last_id="b")
+    with serve_routes(routes) as (api, seen):
+        monkeypatch.setenv("GH_TOKEN", "tok")
+        monkeypatch.setenv("GITHUB_API_URL", api)
+        rc = main(["--repo", REPO, str(page)])
+
+    assert rc == 0
+    assert {r.path.split("?")[0] for r in seen} >= {f"/repos/{REPO}/issues/7", f"/repos/{REPO}/pulls/36"}
+    assert {r.authorization for r in seen} == {"Bearer tok"}
+    assert "| #7 |" in capsys.readouterr().out

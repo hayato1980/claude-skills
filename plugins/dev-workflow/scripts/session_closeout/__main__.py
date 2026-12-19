@@ -28,16 +28,17 @@ from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
 from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
 
+
 def _issue_fetcher(repo: str) -> Fetch:
-    return _issue_fetcher(repo)
+    return github.issue_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
 def _pr_fetcher(repo: str) -> FetchPr:
-    return _pr_fetcher(repo)
+    return github.pr_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
 def _poster(repo: str) -> Post:
-    return github.poster(repo, github.token_from_env())
+    return github.poster(repo, github.token_from_env(), api=github.api_from_env())
 
 
 def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: dict[int, Verdict],
