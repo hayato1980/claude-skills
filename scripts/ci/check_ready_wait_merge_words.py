@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """ready_wait_merge.sh の結果の語彙が、正本・スクリプト・runbook 7-2c で一致しているか調べる。
 
+このリポ自身の CI 用（利用側リポへは配らない）。テキストを走査すること自体が目的なので、テストではなく CI のステップに置く（判断 0007）。
+
 正本（--words）の各行は `<語> <終了コード>`。次を調べる:
   - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
   - runbook 7-2c の「語彙:」行が、正本と同じ語を同じ終了コードの組で挙げている。
@@ -17,6 +19,11 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
+
+from runbook_section import read_section
+
+SECTION_HEADING = "7-2c. 結果が merged 以外のとき —— 結果の対応表"
 WORD = re.compile(r"^[a-z]+(?:-[a-z]+)*$")
 SCRIPT_WORDS = re.compile(r'(?:\bdie\s+|\bRESULT=")([a-z]+(?:-[a-z]+)*)')
 TICKED = re.compile(r"`([^`]+)`")
@@ -32,13 +39,6 @@ def read_words(path: Path) -> dict[str, int]:
         word, code = line.split()
         words[word] = int(code)
     return words
-
-
-def section(text: str, heading_prefix: str) -> str:
-    lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("###") and heading_prefix in line)
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines))
-    return "\n".join(lines[start + 1 : end])
 
 
 def vocabulary_line(body: str) -> dict[str, int]:
@@ -74,7 +74,9 @@ def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
     for w in sorted(canonical.keys() - emitted):
         problems.append(f"{script}: 正本の語を出していない: {w}")
 
-    body = section(runbook.read_text(encoding="utf-8"), "7-2c")
+    body = read_section(runbook, SECTION_HEADING)
+    if not body.strip():
+        raise ValueError(f"runbook に見出し「{SECTION_HEADING}」が無い")
     listed = vocabulary_line(body)
     for w in sorted(canonical.keys() - listed.keys()):
         problems.append(f"{runbook}: 語彙行に無い語: {w}")

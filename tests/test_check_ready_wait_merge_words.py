@@ -14,7 +14,7 @@ from conftest import REPO_ROOT
 CHECK = REPO_ROOT / "scripts" / "ci" / "check_ready_wait_merge_words.py"
 WORDS = "# 正本\nmerged 0\nci-red 1\napi-error 1\n"
 SCRIPT = 'RESULT="merged"\ndie ci-red "x"\ndie api-error "y"\n'
-RUNBOOK = """### 7-2c. 結果が merged 以外のとき
+RUNBOOK = """### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
 語彙: `merged`（終了コード 0）、`ci-red` / `api-error`（終了コード 1）。時間は変えられる。
 
