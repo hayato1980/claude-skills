@@ -22,11 +22,8 @@
 set -euo pipefail
 
 # 結果の語彙。stdout の最終行に `result: <語>` を 1 行出し、呼び出し側（runbook・SKILL）はそこで分岐する。
+# 語と終了コードの一覧は同じディレクトリの ready_wait_merge.words が正本（CI が runbook 7-2c と突き合わせる）。
 # 人向けの日本語の文言はそのまま残すが、分岐の契約ではない。
-#   終了コード 0: merged / merged-post-merge-red / merged-post-merge-unverified / green-no-merge
-#   終了コード 1: それ以外（ci-red / merge-conflict / head-moved / local-gate-failed / local-head-mismatch /
-#     local-dirty / no-ci-run / timeout / already-merged / pr-closed / pr-not-found / ready-failed /
-#     judge-error / skip-comment-failed / api-error / config-error / usage-error / internal-error）
 # `set -e` で落ちた経路は RESULT が空のまま終わるので internal-error になる。
 RESULT=""
 tmp_dir=""
@@ -74,6 +71,10 @@ while [ $# -gt 0 ]; do
       SKIP_LOCAL_GATE_REASON="$2"
       shift 2
       ;;
+    --plugin-root)
+      die stale-relay "リポの scripts/ci/ready_wait_merge.sh（中継）が古く、--plugin-root を本体へそのまま渡しています。" \
+        "plugins/dev-workflow/templates/ready_wait_merge.sh で置き換えてください。"
+      ;;
     -*)
       die usage-error "未知のオプションです: '$1'（使い方: ${USAGE}）"
       ;;
@@ -97,6 +98,8 @@ SCRIPT_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly JUDGE_SCRIPT="${SCRIPT_DIR}/judge_gate_checks.sh"
 readonly AGENT_DOC_SCRIPT="${SCRIPT_DIR}/agent_doc.sh"
+# shellcheck source=/dev/null # 隣のファイル（CI の shellcheck は -x なしで流すので追わない。テストが実行で確かめる）
+source "${SCRIPT_DIR}/blocking_jobs.sh"
 
 if [ -n "${READY_MERGE_REPO_ROOT:-}" ]; then
   REPO_ROOT="$READY_MERGE_REPO_ROOT"
@@ -405,14 +408,14 @@ else
   # この head SHA にブロッキングジョブの run が1件もないことを早期に検知して
   # 即座に終える（total_count だと無関係な check run の存在で素通りしてしまうため、
   # ジョブ名で絞る。この名前は judge_gate_checks.sh に渡す GATE_BLOCKING_JOBS と
-  # 同じ変数から取り、空行・空白だけの行を捨てる規則も judge と揃えてある）。
+  # 同じ変数から取り、空行・空白だけの行を捨てる規則は judge と同じ blocking_jobs.sh を使う）。
   # PR が最初から非 draft で開かれた直後は、opened イベントの check run 登録が
   # 数秒〜数十秒遅れることがある。1回だけ猶予を置いて再確認し、
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
   for _attempt in 1 2; do
     _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
-    precheck_count=$(printf '%s' "$API_BODY" | jq -r --arg jobs "$GATE_BLOCKING_JOBS" '
-      ($jobs | split("\n") | map(select(test("\\S")))) as $jobs
+    precheck_count=$(printf '%s' "$API_BODY" | jq -r --arg jobs "$(blocking_jobs_lines "$GATE_BLOCKING_JOBS")" '
+      ($jobs | split("\n")) as $jobs
       | [.check_runs[] | select(.name as $n | $jobs | index($n))] | length
     ')
     if [ "$precheck_count" -gt 0 ]; then
@@ -485,6 +488,7 @@ case "$API_STATUS" in
   200) ;;
   405) die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}" ;;
   409) die head-moved "マージできません（HTTP 409。判定した head ${pr_head_sha} から head が動きました）: ${merge_resp_body}" ;;
+  000) die merge-unconfirmed "マージの応答を受け取れませんでした（HTTP 000）。GitHub 側でマージが済んでいる可能性があります: ${merge_resp_body}" ;;
   *) die api-error "マージに失敗しました（HTTP ${API_STATUS}）: ${merge_resp_body}" ;;
 esac
 # マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。

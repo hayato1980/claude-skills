@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""ready_wait_merge.sh の結果の語彙が、正本・スクリプト・runbook 7-2c で一致しているか調べる。
+
+正本（--words）の各行は `<語> <終了コード>`。次を調べる:
+  - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
+  - runbook 7-2c の「語彙:」行が、正本と同じ語を同じ終了コードの組で挙げている。
+  - runbook 7-2c の表の第 1 列が、正本の語（`merged` を除く）をすべて引ける。表の第 1 列にある語らしいもの
+    （バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にある。
+
+終了コード: 0=一致 / 1=不一致 / 3=読めない。
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+WORD = re.compile(r"^[a-z]+(?:-[a-z]+)*$")
+SCRIPT_WORDS = re.compile(r'(?:\bdie\s+|\bRESULT=")([a-z]+(?:-[a-z]+)*)')
+TICKED = re.compile(r"`([^`]+)`")
+# 表で引かなくてよい語: 7-2b の本文で扱う。
+HANDLED_ELSEWHERE = {"merged"}
+
+
+def read_words(path: Path) -> dict[str, int]:
+    words: dict[str, int] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        word, code = line.split()
+        words[word] = int(code)
+    return words
+
+
+def section(text: str, heading_prefix: str) -> str:
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("###") and heading_prefix in line)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines))
+    return "\n".join(lines[start + 1 : end])
+
+
+def vocabulary_line(body: str) -> dict[str, int]:
+    line = next((x for x in body.splitlines() if x.startswith("語彙:")), None)
+    if line is None:
+        raise ValueError("7-2c に「語彙:」で始まる行が無い")
+    found: dict[str, int] = {}
+    parts = re.split(r"（終了コード\s*(\d+)）", line.split("。時間は")[0])
+    # parts: [語の並び, コード, 語の並び, コード, ...末尾]
+    for chunk, code in zip(parts[0::2], parts[1::2]):
+        for word in TICKED.findall(chunk):
+            found[word] = int(code)
+    return found
+
+
+def table_first_column_words(body: str) -> set[str]:
+    words: set[str] = set()
+    for line in body.splitlines():
+        if not line.startswith("|") or set(line) <= set("|- "):
+            continue
+        first = line.split("|")[1]
+        words.update(w for w in TICKED.findall(first) if WORD.match(w))
+    return words
+
+
+def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
+    canonical = read_words(words_file)
+    problems: list[str] = []
+
+    emitted = set(SCRIPT_WORDS.findall(script.read_text(encoding="utf-8")))
+    for w in sorted(emitted - canonical.keys()):
+        problems.append(f"{script}: 正本に無い語を出している: {w}")
+    for w in sorted(canonical.keys() - emitted):
+        problems.append(f"{script}: 正本の語を出していない: {w}")
+
+    body = section(runbook.read_text(encoding="utf-8"), "7-2c")
+    listed = vocabulary_line(body)
+    for w in sorted(canonical.keys() - listed.keys()):
+        problems.append(f"{runbook}: 語彙行に無い語: {w}")
+    for w in sorted(listed.keys() - canonical.keys()):
+        problems.append(f"{runbook}: 語彙行にあって正本に無い語: {w}")
+    for w in sorted(canonical.keys() & listed.keys()):
+        if canonical[w] != listed[w]:
+            problems.append(f"{runbook}: 語彙行の終了コードが正本と違う: {w}（正本 {canonical[w]}、語彙行 {listed[w]}）")
+
+    in_table = table_first_column_words(body)
+    for w in sorted(canonical.keys() - in_table - HANDLED_ELSEWHERE):
+        problems.append(f"{runbook}: 表の第 1 列から引けない語: {w}")
+    for w in sorted(in_table - canonical.keys()):
+        problems.append(f"{runbook}: 表の第 1 列にあって正本に無い語: {w}")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--words", required=True, type=Path)
+    parser.add_argument("--script", required=True, type=Path)
+    parser.add_argument("--runbook", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        problems = check(args.words, args.script, args.runbook)
+    except (OSError, UnicodeDecodeError, ValueError, StopIteration) as e:
+        print(f"読めない: {e!r}", file=sys.stderr)
+        return 3
+    for p in problems:
+        print(p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

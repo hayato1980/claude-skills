@@ -30,6 +30,7 @@ def run(run_id: int, conclusion: str | None = "success", name: str = "gate") -> 
 
 
 Response = tuple[int, object]
+DROP = 0  # 応答の status にこれを返すと、偽サーバは応答せず接続を切る
 # draft の PR: 最初の GET は ready 化前の baseline（run 無し）、以後は成功 run。
 DRAFT_RUNS = [[], [run(5)]]
 
@@ -125,6 +126,9 @@ def serve(state: FakeGitHub) -> Iterator[str]:
             body = self.rfile.read(length).decode() if length else ""
             state.requests.append((self.command, self.path, body))
             status, payload = state.respond(self.command, self.path.split("?")[0])
+            if status == DROP:
+                self.close_connection = True  # 応答を返さず切る（curl は接続失敗として HTTP 000 を報告する）
+                return
             data = json.dumps(payload).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")

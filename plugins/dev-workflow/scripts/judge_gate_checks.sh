@@ -29,7 +29,9 @@ fi
 
 # 空のまま走ると「見るジョブが 0 個 = 常に OK」になり、CI を見ずにマージしうる。
 # fail-closed で用法エラーにする。
-mapfile -t BLOCKING_JOBS < <(printf '%s\n' "${GATE_BLOCKING_JOBS:-}" | sed '/^[[:space:]]*$/d')
+# shellcheck source=/dev/null # 隣のファイル（CI の shellcheck は -x なしで流すので追わない。テストが実行で確かめる）
+source "$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)/blocking_jobs.sh"
+mapfile -t BLOCKING_JOBS < <(blocking_jobs_lines "${GATE_BLOCKING_JOBS:-}")
 if [ "${#BLOCKING_JOBS[@]}" -eq 0 ]; then
   echo "GATE_BLOCKING_JOBS が空です（CI で止めるジョブ名を改行区切りで指定してください）" >&2
   exit "$EXIT_USAGE"
