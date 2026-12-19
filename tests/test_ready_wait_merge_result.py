@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import REPO_ROOT
 from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
@@ -340,3 +341,57 @@ class TestHumanMessages:
         lines = proc.stderr.splitlines()
         assert "PR コメントに失敗しました" in lines[0]
         assert "ready にしません" in lines[1]
+
+
+WORDS_FILE = REPO_ROOT / "plugins" / "dev-workflow" / "scripts" / "ready_wait_merge.words"
+
+
+def canonical_words() -> dict[str, tuple[int, str, str]]:
+    words: dict[str, tuple[int, str, str]] = {}
+    for line in WORDS_FILE.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            word, code, kind, text = line.split(maxsplit=3)
+            words[word] = (int(code), kind, text)
+    return words
+
+
+@pytest.mark.parametrize("word", sorted(canonical_words()))
+def test_every_word_in_the_vocabulary_has_a_do_or_judge_line(word: str) -> None:
+    _, kind, text = canonical_words()[word]
+    assert kind in {"do", "judge"}
+    assert text.strip()
+
+
+def next_lines(proc: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line for line in proc.stdout.splitlines() if line.startswith(("do ", "judge "))]
+
+
+class TestNextStep:
+    def test_merged_prints_its_do_line_before_the_result_line(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7")
+        _, kind, text = canonical_words()["merged"]
+        assert proc.stdout.splitlines()[-2:] == [f"{kind} {text}", "result: merged"]
+
+    def test_red_ci_prints_its_line_before_the_result_line(self, repo: Path) -> None:
+        github = FakeGitHub(check_runs=[[run(5, "failure")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        _, kind, text = canonical_words()["ci-red"]
+        assert proc.stdout.splitlines()[-2:] == [f"{kind} {text}", "result: ci-red"]
+        assert (proc.returncode, github.merge_calls) == (1, 0)
+
+    def test_a_failure_before_any_api_call_still_prints_its_line(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "--bogus")
+        _, kind, text = canonical_words()["usage-error"]
+        assert proc.stdout.splitlines()[-2:] == [f"{kind} {text}", "result: usage-error"]
+        assert proc.returncode == 1
+
+    def test_exactly_one_next_line_is_printed(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7")
+        assert len(next_lines(proc)) == 1

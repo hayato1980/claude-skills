@@ -315,7 +315,7 @@ class TestPostMergeCommands:
 
         assert proc.returncode == 0, proc.stderr
         assert fake.merge_calls == 1
-        assert proc.stdout.rstrip().splitlines()[-2] == f"PR #{PR} をマージしました。"
+        assert proc.stdout.rstrip().splitlines()[-3] == f"PR #{PR} をマージしました。"  # その後ろに do 行と result: 行
         assert "マージ後" not in proc.stdout + proc.stderr
 
     def test_green_commands_run_on_the_merge_commit_in_written_order_and_output_is_unchanged(
@@ -331,7 +331,7 @@ class TestPostMergeCommands:
 
         assert proc.returncode == 0, proc.stderr
         assert out.read_text().split() == [MERGED_MARKER, fake.merge_sha]
-        assert proc.stdout.rstrip().splitlines()[-2] == f"PR #{PR} をマージしました。"
+        assert proc.stdout.rstrip().splitlines()[-3] == f"PR #{PR} をマージしました。"  # その後ろに do 行と result: 行
         assert "マージ後" not in proc.stdout + proc.stderr
         assert git(repo, "status", "--porcelain") == ""
 
@@ -347,7 +347,7 @@ class TestPostMergeCommands:
 
         assert proc.returncode == 0, proc.stderr
         assert fake.merge_calls == 1
-        assert proc.stdout.rstrip().splitlines()[-2] == f"PR #{PR} をマージしました。"
+        assert proc.stdout.rstrip().splitlines()[-3] == f"PR #{PR} をマージしました。"  # その後ろに do 行と result: 行
         assert "マージ後の確認が失敗しました" in proc.stderr
         assert "終了コード 9" in proc.stderr
         assert "exit 9" in proc.stderr  # 落ちたコマンドの文字列そのもの
@@ -393,7 +393,7 @@ class TestPostMergeCommands:
         proc = run_script(repo, api, str(PR), extra_env={**env, "READY_MERGE_POST_MERGE_TIMEOUT": "1"})
 
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.rstrip().splitlines()[-2] == f"PR #{PR} をマージしました。"
+        assert proc.stdout.rstrip().splitlines()[-3] == f"PR #{PR} をマージしました。"  # その後ろに do 行と result: 行
         assert "マージ後の確認を実行できませんでした（タイムアウト" in proc.stderr
         assert "sleep 30" in proc.stderr
 
@@ -407,7 +407,7 @@ class TestPostMergeCommands:
         proc = run_script(repo, api, str(PR))
 
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.rstrip().splitlines()[-2] == f"PR #{PR} をマージしました。"
+        assert proc.stdout.rstrip().splitlines()[-3] == f"PR #{PR} をマージしました。"  # その後ろに do 行と result: 行
         assert "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません" in proc.stderr
 
 

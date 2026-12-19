@@ -3,11 +3,11 @@
 
 このリポ自身の CI 用（利用側リポへは配らない）。テキストを走査すること自体が目的なので、テストではなく CI のステップに置く（判断 0007）。
 
-正本（--words）の各行は `<語> <終了コード>`。次を調べる:
+正本（--words）の各行は `<語> <終了コード> <do|judge> <次にやること>`（この検査が見るのは先頭の 2 列）。次を調べる:
   - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
   - runbook 7-2c の「語彙:」行が、正本と同じ語を同じ終了コードの組で挙げている。
-  - runbook 7-2c の表の第 1 列が、正本の語（`merged` を除く）をすべて引ける。表の第 1 列にある語らしいもの
-    （バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にある。
+  - runbook 7-2c の表の第 1 列にある語らしいもの（バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にある。
+    表に全語の行が並ぶことは求めない（文書側は判断の行だけを残してよい）。
 
 終了コード: 0=一致 / 1=不一致 / 3=読めない。
 """
@@ -27,8 +27,6 @@ SECTION_HEADING = "7-2c. 結果が merged 以外のとき —— 結果の対応
 WORD = re.compile(r"^[a-z]+(?:-[a-z]+)*$")
 SCRIPT_WORDS = re.compile(r'(?:\bdie\s+|\bRESULT=")([a-z]+(?:-[a-z]+)*)')
 TICKED = re.compile(r"`([^`]+)`")
-# 表で引かなくてよい語: 7-2b の本文で扱う。
-HANDLED_ELSEWHERE = {"merged"}
 
 
 def read_words(path: Path) -> dict[str, int]:
@@ -36,7 +34,7 @@ def read_words(path: Path) -> dict[str, int]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        word, code = line.split()
+        word, code, *_ = line.split()
         words[word] = int(code)
     return words
 
@@ -87,8 +85,6 @@ def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
             problems.append(f"{runbook}: 語彙行の終了コードが正本と違う: {w}（正本 {canonical[w]}、語彙行 {listed[w]}）")
 
     in_table = table_first_column_words(body)
-    for w in sorted(canonical.keys() - in_table - HANDLED_ELSEWHERE):
-        problems.append(f"{runbook}: 表の第 1 列から引けない語: {w}")
     for w in sorted(in_table - canonical.keys()):
         problems.append(f"{runbook}: 表の第 1 列にあって正本に無い語: {w}")
     return problems

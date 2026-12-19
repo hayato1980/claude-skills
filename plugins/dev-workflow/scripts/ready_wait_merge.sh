@@ -27,15 +27,30 @@ set -euo pipefail
 # `set -e` で落ちた経路は RESULT が空のまま終わるので internal-error になる。
 RESULT=""
 tmp_dir=""
+# `result:` 行の直前に、その語の次にやること（`do <文>` か `judge <文>`）を 1 行出す。語ごとの文は ready_wait_merge.words（第 3・4 列）。
+# 引数の解釈より前に落ちる経路でも出せるよう、自分の隣を直に引く。一覧が読めないときも `judge` で人に知らせる。
+print_next_step() {
+  local words_file word_line="" w kind text
+  words_file="$(dirname "${BASH_SOURCE[0]}")/ready_wait_merge.words"
+  while read -r w _ kind text; do
+    if [ "$w" = "$1" ]; then
+      word_line="${kind} ${text}"
+      break
+    fi
+  done < <(grep -v '^#' "$words_file" 2>/dev/null || true)
+  echo "${word_line:-judge 次にやることの一覧（ready_wait_merge.words）から「$1」の行を読めませんでした。PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す}"
+}
 finish() {
   local rc=$?
   trap - EXIT
   [ -z "$tmp_dir" ] || rm -rf "$tmp_dir"
   if [ "$rc" -ne 0 ] || [ -z "$RESULT" ]; then
     [ -n "$RESULT" ] || RESULT="internal-error"
+    print_next_step "$RESULT"
     echo "result: ${RESULT}"
     exit 1
   fi
+  print_next_step "$RESULT"
   echo "result: ${RESULT}"
   exit 0
 }

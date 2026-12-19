@@ -1,27 +1,29 @@
 # ready_wait_merge.sh の結果の語彙の正本。1 行 1 語: `<語> <終了コード>`。
 # 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の「語彙:」行と表は、
 # scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
-merged 0
-merged-post-merge-red 0
-merged-post-merge-unverified 0
-green-no-merge 0
-ci-red 1
-merge-conflict 1
-head-moved 1
-local-gate-failed 1
-local-head-mismatch 1
-local-dirty 1
-no-ci-run 1
-timeout 1
-already-merged 1
-pr-closed 1
-pr-not-found 1
-ready-failed 1
-judge-error 1
-skip-comment-failed 1
-api-error 1
-merge-unconfirmed 1
-config-error 1
-usage-error 1
-stale-relay 1
-internal-error 1
+# 列: <語> <終了コード> <do|judge> <次にやること>。`do` はそのまま実行する操作、`judge` は文書の基準で判断する操作。
+# 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出す。
+merged 0 do 修正側を retro-closeout でポークし、チェックインを消して終わる（roundtrip end）。アーカイブはしない
+merged-post-merge-red 0 do 修正側をポークして終わる。落ちたコマンド・マージの SHA・直前にマージされた PR を書いた issue を起票する。往復には戻さない
+merged-post-merge-unverified 0 do 修正側をポークして終わる。標準エラーの理由とマージの SHA を書き、題に「確認できなかった」と入れた issue を起票する
+green-no-merge 0 do 保留中のチェックインを消す（roundtrip end）。マージはオーナーを待つ
+ci-red 1 judge 失敗の中身を読む。runbook「CI が赤だったとき」に従い、draft に戻して指摘のスレッドを立て、修正側へ返す
+merge-conflict 1 judge 衝突の中身を読む。runbook「CI が赤だったとき」と同じ手順で、draft に戻して「コンフリクト」のスレッドを立て、修正側へ返す
+head-moved 1 judge PR を取り直し、起動前に控えた head と比べる。変わっていれば draft に戻して増えた差分を読み、問題があれば往復に戻り、無ければ手順 7 をやり直す。変わっていなければ ready-for-human で人へ渡す
+local-gate-failed 1 judge 落ちた手元ゲートのコマンドを読み、draft のまま修正側へ返す（draft に戻す操作は要らない）
+local-head-mismatch 1 do 手元を PR の head に揃え、1 回だけ同じ形で再実行する。2 回続いたら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+local-dirty 1 do 未コミットの変更を退避して手元を PR の head に揃え、1 回だけ同じ形で再実行する。2 回続いたら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+no-ci-run 1 do PR を draft に戻し（ccr/convert_to_draft）、手順 7 をやり直す
+timeout 1 judge mergeable_state を見る。dirty ならコンフリクトとして扱い、そうでなければ 1 回だけ再実行する。2 回続いたら PR 本体に [レビュー] CI 判定不能 と書き、ready-for-human を付けて人へ渡す
+already-merged 1 judge PR を取り直して merged かを確かめる。マージ済みなら merged と同じに扱い、そうでなければ PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+pr-closed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+pr-not-found 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+ready-failed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+judge-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+skip-comment-failed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+api-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+merge-unconfirmed 1 judge マージ済みの可能性がある。先に PR を取り直して merged かを確かめ、マージ済みなら merged と同じに扱い、未マージなら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+config-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+usage-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+stale-relay 1 do 自分で直さず、リポの scripts/ci/ready_wait_merge.sh（中継）を plugins/dev-workflow/templates/ready_wait_merge.sh で置き換えるよう人へ渡す
+internal-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
