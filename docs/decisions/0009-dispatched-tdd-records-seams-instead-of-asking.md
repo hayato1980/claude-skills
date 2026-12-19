@@ -2,10 +2,10 @@
 
 ## 決めたこと
 
-- **`create-ccw-session` がdispatch した修正側（対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション）は、シームを自分で決める。** 上流 `tdd` の「テストを書く前にシームをユーザーと合意する」は、この判断で置き換える。修正側は AskUserQuestion を出さず、返事も待たない。
+- **`create-ccw-session` が dispatch した修正側（対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション）は、シームを自分で決める。** 上流 `tdd` の「テストを書く前にシームをユーザーと合意する」は、この判断で置き換える。修正側は AskUserQuestion を出さず、返事も待たない。
 - **最初のテストを書く前に、決めたシームを issue へコメントで残す。** 見出しは `## シーム` に固定する。シームごとに、何を捉え・何を捉えないか、根拠にした基準文書、検討してやめた案を書く。PR 本文には写さず、コメントへのリンクだけを置く。途中でシームを足す・変えるときも、そのテストを書く前に同じ形のコメントをもう 1 件残す（記録の無いシームでテストを書かない、を途中でも守るため）。
 - **シームを決める前に、レビュー側が Standards に使う基準を読む。** プラグインの `review-dialogue/standards.md` と、対象リポでコードの書き方を定めた文書（上流 `code-review` が Standards の基準として探すもの）。
-- ** dispatch の承認表では、シームを合意しない。** 止める機会は issue コメントで足りる。止めたいときは、オーナーがそのセッションへ直接メッセージを送る。修正側はコメントを監視しない。
+- **dispatch の承認表では、シームを合意しない。** 止める機会は issue コメントで足りる。止めたいときは、オーナーがそのセッションへ直接メッセージを送る。修正側はコメントを監視しない。
 - **手順の本文は `create-ccw-session` の `child-tdd-seam.md`（「dispatch された tdd のシーム」）の 1 か所に置く。** 修正側はこのスキルを発動しないので、プラグインの hook `tdd-seam-policy.sh` が、`tdd` を発動した直後にそのファイルと `standards.md` の絶対パスを差し込む。子だけが読む手順なので、親が読む `SKILL.md` からは分けてある。発火は対象ブランチのときだけ。
 
 ## なぜか
@@ -23,9 +23,9 @@ dispatch された修正側の会話には、合意する相手がいない。�
 - 対象は `tdd` のシーム合意だけ。ほかの上流スキルが持つ「ユーザーに確認する」手順は、事例がそろってから別に決める。
 - 直接作業のセッション（ブランチ名が乱数）は対象外。オーナーが会話にいるので、上流のとおり合意する。
 
-## 追記（#74）: 同じ hook の本体が、レビューdispatch の保険も持つ
+## 追記（#74）: 同じ hook の本体が、レビュー dispatch の保険も持つ
 
-- `hooks.json` に `Bash` の PostToolUse（`pr-review-dispatch`）を足したが、新しい登録はスナップショットが作り直されるまで効かない。**すでに効いている `Skill` の登録（中継 `tdd-seam-policy.sh`）の本体**が、PR を作るフロー（`tdd` / `diagnosing-bugs` / `research` / `prototype` / `wizard` / `domain-modeling`）を `claude/issue-<番号>` で発動したときに、PR 作成後のレビューdispatch を思い出させる。
+- `hooks.json` に `Bash` の PostToolUse（`pr-review-dispatch`）を足したが、新しい登録はスナップショットが作り直されるまで効かない。**すでに効いている `Skill` の登録（中継 `tdd-seam-policy.sh`）の本体**が、PR を作るフロー（`tdd` / `diagnosing-bugs` / `research` / `prototype` / `wizard` / `domain-modeling`）を `claude/issue-<番号>` で発動したときに、PR 作成後のレビュー dispatch を思い出させる。
 - 本来の役目（`tdd` のシーム）は変わらない。`tdd` にはシームの手順に続けて dispatch も差し込む。`code-review` など PR を作らないフローには何も出さない（review-dialogue が呼ぶため）。
 - 本体の名前が役目の 1 つ目のままなのは、中継の名前は変えられず（古い版に残り続ける）、`hooks.json` の登録名ごと変えると、また「新しい登録は効かない」に当たるため。本体の先頭に 2 つの役目を書き分けた。
 

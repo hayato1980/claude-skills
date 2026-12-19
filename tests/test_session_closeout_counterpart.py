@@ -380,7 +380,7 @@ def test_hand_trimmed_rows_without_status_bucket_still_find_the_counterpart(
 
 def _child_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = ISSUE_BRANCH, archived: bool = False,
                   parent: str | None = "cse_unrelated") -> str:
-    # 自分がdispatch したレビュー側: revision が対象ブランチで、parent_session_id が自分（既定）。
+    # 自分が dispatch したレビュー側: revision が対象ブランチで、parent_session_id が自分（既定）。
     return _parent_detail(tmp_path, sid, tags=tags, revision=revision, archived=archived, parent=parent)
 
 
@@ -395,7 +395,7 @@ def test_reviewer_is_found_from_the_child_without_reading_any_page(tmp_path: Pat
     {"tags": ["issue-49"], "revision": "main"},          # 子がレビュー側でない（対象ブランチではない）
     {"tags": ["issue-49"], "archived": True},            # 子がアーカイブ済み
     {"tags": ["issue-7"]},                               # 子が別の issue のセッション
-    {"tags": ["issue-49"], "parent": "cse_someone_else"},  # 自分がdispatch した子ではない
+    {"tags": ["issue-49"], "parent": "cse_someone_else"},  # 自分が dispatch した子ではない
     {"tags": ["issue-49"], "parent": None},              # 親が無い
 ], ids=["child-is-not-the-reviewer", "child-is-archived", "child-has-another-issue-tag", "child-has-another-parent", "child-has-no-parent"])
 def test_a_child_that_does_not_qualify_falls_back_to_reading_the_pages(

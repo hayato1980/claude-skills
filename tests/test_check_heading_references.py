@@ -86,6 +86,17 @@ def test_fails_when_readme_lacks_a_listed_pair(tmp_path: Path) -> None:
     assert "docs/agents/b.md" in proc.stderr
 
 
+def test_former_heading_must_be_read_by_a_skill_and_listed_in_readme(tmp_path: Path) -> None:
+    """移行期間に旧い見出しを受けるなら、スキルも旧い見出しを読み、README もそれを書く（検査だけが受けると、緑なのにスキルが読めない）。"""
+    files = [{**SPEC_FILES[0], "former_headings": {"甲": ["旧甲"]}}, SPEC_FILES[1]]
+    readme_with = README.replace("`## 甲`／", "`## 甲`（旧 `## 旧甲`）／")
+    assert run(make_world(tmp_path / "ok", files=files, readme=readme_with, body=BODY + "無ければ `## 旧甲`。\n")).returncode == 0
+    no_skill = run(make_world(tmp_path / "no-skill", files=files, readme=readme_with))
+    assert no_skill.returncode == 1 and "旧甲" in no_skill.stderr
+    no_readme = run(make_world(tmp_path / "no-readme", files=files, body=BODY + "無ければ `## 旧甲`。\n"))
+    assert no_readme.returncode == 1 and "旧甲" in no_readme.stderr
+
+
 def test_broken_spec_is_a_usage_error_not_a_silent_pass(tmp_path: Path) -> None:
     proc = run(make_world(tmp_path, files=[]))
     assert proc.returncode == 3

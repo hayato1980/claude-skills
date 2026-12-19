@@ -49,7 +49,7 @@
 | `send_message` | 0 件 | 往復の手順書は使わない（下の節 3）。使われた記録も確認していない |
 
 - **分母が出せない。** `tool_result_meta` は結果側にあり、ツール名は `tool_use` 側（assistant の記録）にしか無い。assistant 側は直近 100 件しか読んでいないので、「何回呼んで何回拒否されたか」は出せない。「拒否された率」は計測不能で、確かめられたのは上の件数（分子）だけ。
-- **`create_session` の 2 件目。** 23:39:55 UTC の拒否の `remedy.tool` は `mcp__claude-code-remote__create_session`。約 9 分半後の 23:49:11 に、#125 のレビュー側 `session_015GbAvNiSTyCDjmLerNUDC1` が作られている（dispatch の成否と許可の経緯は、この範囲の記録からは決められない。未確認）。
+- **`create_session` の 2 件目。** 23:39:55 UTC の拒否の `remedy.tool` は `mcp__claude-code-remote__create_session`。約 9 分半後の 23:49:11 に、#125 のレビュー側 `session_015GbAvNiSTyCDjmLerNUDC1` が作られている（払い出しの成否と許可の経緯は、この範囲の記録からは決められない。未確認）。
 
 ### #125 のコメントの `delete_trigger` 事例（原文）
 
@@ -64,7 +64,7 @@
 - 拒否側（23:52:51）: `permission_decision: {decision: reject, reason_type: classifier}`。
 - 通った側（23:58:34）: `{decision: accept, reason_type: rule}`。同じ時刻帯の `list_triggers` も `reason_type: rule` で通っている。`retro-closeout` の `allowed-tools` は `list_triggers` と `delete_trigger` を持つ（[`SKILL.md`](../../plugins/dev-workflow/skills/retro-closeout/SKILL.md) の frontmatter、:5）。`review-dialogue` の `SKILL.md` は `allowed-tools` を持たない。
 - したがって、「`retro-closeout` の発動中は `allowed-tools` が `rule` として効き、分類器を飛ばした」のが最も素直な読み。ただし、公式ドキュメントは skill の `allowed-tools` について「使える道具を、承認を求めずに使える」「分類器は `allowed-tools` に並べた Bash / PowerShell のコマンドを止めうる」と書くだけで、MCP ツールが載るかは書いていない（https://code.claude.com/docs/en/skills 「Pre-approve tools for a skill」。先頭 100,000 字まで）。**実測が、書かれていない部分を補っている。** 記録の `rule` 判定が `allowed-tools` 由来であることまでは、確かめていない（settings の許可ルールのような別の経路は、このセッションの設定では見当たらないが、確認はしていない）。
-- #125 ノートが「`create_session` の拒否は、skill の許可が親（dispatch する側）にしか無い」と推測した根拠と同じ構図が、`delete_trigger` にも出る。
+- #125 ノートが「`create_session` の拒否は、skill の許可が親（払い出す側）にしか無い」と推測した根拠と同じ構図が、`delete_trigger` にも出る。
 
 ## 2. 拒否されるものに許可ルールを置くか
 
@@ -82,7 +82,7 @@
 | `send_later` | **このセッション宛て**に、未来の時刻にメッセージを届ける（内部では 1 回きりの予約）。キャンセルは `delete_trigger` | 自己チェックイン（`[往復] PR #<N> チェックイン`） | 影響は自分に限られる。大量に張ると起床が増え、コストになる。最も害が小さい |
 | `create_trigger` | `persistent_session_id` で**別セッション**へ、または `create_new_session_on_fire` で**新しいセッション**へ、任意の `prompt` を定期・1 回で届ける。`cron_expression` なら繰り返す | 相手を起こすポーク（`persistent_session_id` ＋ `run_once_at`）。runbook は +1 分の 1 回きりしか使わない | 任意のセッションへ任意の指示を、後で、繰り返し送れる。新しいセッションを定期に作れる。`create_session` と同じ「子が孫を作る」型で、予約として残るぶん、`create_session` より追いにくい |
 | `delete_trigger` | 予約を消す。**予約が起こしたセッションも消える**（ツール説明に「Deleting a scheduled task also deletes every session it started」）。`trigger_id` を指す | 古いチェックインの張り替え（消してから張る）、マージ後の後始末 | アカウント上の任意の予約を消せる（引数で自分の予約に絞れない）。分類器が `[Destructive or Unwanted Actions]` で止めた理由と整合する。取り返しがつかない |
-| `send_message` | **別セッション**へ「同僚からのデータ」として届く追加指示（`priority: now` なら今のターンを割り込める） | 往復の手順書は使わない。使うのは dispatch した親の「追加指示を送る」（[`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8） | 任意のセッションへ指示を送れる。受け側は「許可設定を変えるな・新しい破壊的行為を単独でするな」と告げられるが、その歯止めは受け側の実装次第。公式ドキュメントも、他エージェントへの `SendMessage` は分類器が審査すると別扱いにしている（permission-modes）。4 つのうち最も強い |
+| `send_message` | **別セッション**へ「同僚からのデータ」として届く追加指示（`priority: now` なら今のターンを割り込める） | 往復の手順書は使わない。使うのは払い出した親の「追加指示を送る」（[`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8） | 任意のセッションへ指示を送れる。受け側は「許可設定を変えるな・新しい破壊的行為を単独でするな」と告げられるが、その歯止めは受け側の実装次第。公式ドキュメントも、他エージェントへの `SendMessage` は分類器が審査すると別扱いにしている（permission-modes）。4 つのうち最も強い |
 
 ### 判断の材料
 
@@ -106,11 +106,11 @@
 | `create_trigger` | [`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md):102（ポーク。`persistent_session_id` ＋ `run_once_at`） | **往復で毎ラウンド**（レビュー側・修正側とも） |
 | `send_later` | `runbook.md`:120（自己チェックイン、5 → 10 → 20 → 40 分） | **往復で毎ラウンド**（待つ側） |
 | `delete_trigger` | `runbook.md`:119（張り替え）、:271（マージせず止まるとき）、[`retro-closeout/SKILL.md`](../../plugins/dev-workflow/skills/retro-closeout/SKILL.md):29（マージ後の後始末。`allowed-tools` に有り） | 往復で毎ラウンド（張り替え）＋締め |
-| `send_message` | [`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8（dispatch した親が子に追加指示を送る） | **往復では呼ばない**。`runbook.md` にも hook にも、`send_message` は無い（grep の該当は `after-dispatch.md` の 2 行、:8 の表と :14 の「`send_message` で起こさない」で、どちらも往復の手順ではない） |
+| `send_message` | [`after-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/after-dispatch.md):8（払い出した親が子に追加指示を送る） | **往復では呼ばない**。`runbook.md` にも hook にも、`send_message` は無い（grep の該当は `after-dispatch.md` の 2 行、:8 の表と :14 の「`send_message` で起こさない」で、どちらも往復の手順ではない） |
 
-そのほか往復が呼ぶ MCP ツール（今回の 4 つに入らないもの）: `list_sessions` / `get_session`（相手を引く）、`subscribe_pr_activity` / `unsubscribe_pr_activity`、`list_triggers`、`list_events`、`archive_session`、`create_session`（レビューdispatch）。
+そのほか往復が呼ぶ MCP ツール（今回の 4 つに入らないもの）: `list_sessions` / `get_session`（相手を引く）、`subscribe_pr_activity` / `unsubscribe_pr_activity`、`list_triggers`、`list_events`、`archive_session`、`create_session`（レビュー払い出し）。
 
-README 側の現状: 「各リポに置く中継スクリプト」節の、`session_closeout` 中継の段落と、太字の「自動レビューdispatch を使うリポ…」の段落（README.md:109）は、`.claude/settings.json` の `permissions.allow` に `Bash(scripts/ci/session_closeout.sh*)` と、自動レビューdispatch を使うリポは `mcp__claude-code-remote__create_session` を足すよう案内する。「許可は `create_session` 全体に効き、レビューdispatch だけには絞れない」「拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は `child-review-dispatch.md`」とある。`create_trigger` / `delete_trigger` / `send_later` / `send_message` の許可には触れていない。このリポ自身の [`.claude/settings.json`](../../.claude/settings.json) の `permissions.allow` は、`Bash(scripts/ci/ready_wait_merge.sh*)`、`Bash(scripts/ci/session_closeout.sh*)`、`mcp__claude-code-remote__create_session` の 3 件で、4 ツールは無い。
+README 側の現状: 「各リポに置く中継スクリプト」節の、`session_closeout` 中継の段落と、太字の「自動レビュー払い出しを使うリポ…」の段落（README.md:109）は、`.claude/settings.json` の `permissions.allow` に `Bash(scripts/ci/session_closeout.sh*)` と、自動レビュー払い出しを使うリポは `mcp__claude-code-remote__create_session` を足すよう案内する。「許可は `create_session` 全体に効き、レビュー払い出しだけには絞れない」「拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は `child-review-dispatch.md`」とある。`create_trigger` / `delete_trigger` / `send_later` / `send_message` の許可には触れていない。このリポ自身の [`.claude/settings.json`](../../.claude/settings.json) の `permissions.allow` は、`Bash(scripts/ci/ready_wait_merge.sh*)`、`Bash(scripts/ci/session_closeout.sh*)`、`mcp__claude-code-remote__create_session` の 3 件で、4 ツールは無い。
 
 `child-review-dispatch.md`:24 は `create_session` の拒否だけを扱う。`delete_trigger` などが拒否されたときに、往復の手順がどう動くか（迂回しない・PR 本体に書いて人へ渡す、など）を書いた箇所は、読んだ範囲に無い。
 
@@ -151,9 +151,9 @@ jq -r '.. | objects | select(.tool_result_meta?.non_execution_kind == "automode-
 ## 残りの確認
 
 - 件数の計測は、上の 2 セッションの読めた範囲だけ。**他の修正側セッション（#122・#131・#133 の tdd など）は未読**で、4 ツールの拒否が他にあるかは計測不能。数え方はこのノートの「再実行の手順」。assistant の記録も遡れば、ツール別の呼び出し数（分母）が出せる。
-- #125 の修正 PR（#138）で置いた `create_session` の許可ルールが、CCW で効くか（workspace trust が満たされるか）。マージ後の最初の自動 dispatch で確かめる、と #138 の側が述べている（未実施）。
+- #125 の修正 PR（#138）で置いた `create_session` の許可ルールが、CCW で効くか（workspace trust が満たされるか）。マージ後の最初の自動払い出しで確かめる、と #138 の側が述べている（未実施）。
 - skill の `allowed-tools` が MCP ツールに効く条件（発動中のみか、ターンをまたぐか）。
 - `delete_trigger` の `reason_type: rule` が `allowed-tools` 由来か。
-- 23:39:55 の `create_session` 拒否の後、23:49:11 の dispatch が通った経緯（オーナーの許可の有無）。
+- 23:39:55 の `create_session` 拒否の後、23:49:11 の払い出しが通った経緯（オーナーの許可の有無）。
 - `permission-modes` と `skills` と `permissions` のページは先頭 100,000 字までしか読めていない（`permissions` は大きいので、必要な節を検索して読んだ）。残りに、上の主張と食い違う記述がある可能性は排除できていない。
 - 4 ツールが分類器の既定の遮断に当たる理由（`[Destructive or Unwanted Actions]` の中の何か）は、公式ドキュメントに載っていない（`claude auto-mode defaults` は本文の一部を出すが、サーバー側の規則は出さない）。

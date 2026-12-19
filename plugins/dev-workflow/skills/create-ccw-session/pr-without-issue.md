@@ -1,4 +1,4 @@
-# issue を持たない PR のレビューdispatch
+# issue を持たない PR のレビュー dispatch
 
 **読むのは、`/create-ccw-session #<PR番号> review-dialogue` を受けた親。** オーナーが直接作業で作った PR（head が `claude/issue-<番号>` でない）は自動 dispatch の対象外なので、手で dispatch する。手順は [`SKILL.md`](./SKILL.md) と同じで、違うところだけをここに書く。
 

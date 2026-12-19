@@ -9,7 +9,7 @@
 
 ## なぜか
 
-スキルの本文は、セッションを起動した時点の版のまま読まれ続ける。門が本文にあると、修正（#60）より前に起動した親セッションは旧い規則のまま dispatch、`disable-model-invocation` の語を dispatch して子が一度も動かなかった。hook（#63）と `counterpart`（[0008](./0008-counterpart-rule-lives-in-one-script.md)）と同じく、中継が最新の本体を呼ぶ形にすれば、古い親にも修正が届く。
+スキルの本文は、セッションを起動した時点の版のまま読まれ続ける。門が本文にあると、修正（#60）より前に起動した親セッションは旧い規則のまま dispatch し、`disable-model-invocation` の語を dispatch して子が一度も動かなかった。hook（#63）と `counterpart`（[0008](./0008-counterpart-rule-lives-in-one-script.md)）と同じく、中継が最新の本体を呼ぶ形にすれば、古い親にも修正が届く。
 
 ## 手放したもの（#92）
 

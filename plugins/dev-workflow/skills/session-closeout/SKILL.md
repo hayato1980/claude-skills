@@ -1,6 +1,6 @@
 ---
 name: session-closeout
-description: "仕事を終えた CCW セッションを締める。会話にしか無い知見を issue へ着地させ、後続タスクを起票・dispatch、最後にアーカイブする（承認表 1 枚で一括）。「終わったセッションを片付けて」「セッションを締めて」「アーカイブして後続を dispatch して」で発動。"
+description: "仕事を終えた CCW セッションを締める。会話にしか無い知見を issue へ着地させ、後続タスクを起票・dispatch し、最後にアーカイブする（承認表 1 枚で一括）。「終わったセッションを片付けて」「セッションを締めて」「アーカイブして後続を dispatch して」「アーカイブして後続を払い出して」で発動。"
 argument-hint: "[#NNN ...]"
 allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_events, mcp__claude-code-remote__create_session, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__unarchive_session, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(sort:*), Bash(tail:*), Read
 ---
@@ -16,7 +16,7 @@ Use this skill when: dispatch した子セッションが溜まり、終わっ�
 ## 発動トリガー
 
 - 「終わったセッションを片付けて」「セッションを締めて」
-- 「アーカイブして後続を dispatch して」
+- 「アーカイブして後続を dispatch して」「アーカイブして後続を払い出して」
 - スラッシュコマンド `/dev-workflow:session-closeout [#NNN ...]`
 
 **引数の規約（正準はここ）**: 引数は issue 番号に加えて、issue を持たない PR を `PR#<番号>` で取る（スクリプトの `--pr <番号>`）。番号があれば、その `issue-<番号>` / `pr-<番号>` タグを持つセッションだけが対象になる。番号が無ければ、archive されていない dispatch 済みセッションの全件が対象になる。どちらのタグも持たないセッション（オーナーが手で開いたもの）は対象にしない。
@@ -51,7 +51,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN .
 
 - archive 済みを除き（件数だけ数える）、自分自身・別リポのセッション（source の URL が `git remote origin` のリポでない。`issue-<番号>` タグが同じでも束ねない）・`issue-<番号>` / `pr-<番号>` のどちらのタグも持たないセッションを対象外にする
 - `tags` の `issue-<番号>` で束ねる。同じ番号の実装側とレビュー側は**1 つの束**
-- `pr-<番号>` タグ（issue を持たない PR のレビューdispatch）は **PR 束**として別に束ねる。判定は PR の state だけで行う（open / draft は未了、merged と未マージの closed は終了。issue 由来の「残作業の候補」は出さない）。役割は `revision` が PR の head ブランチ名そのものならレビュー側
+- `pr-<番号>` タグ（issue を持たない PR のレビュー dispatch）は **PR 束**として別に束ねる。判定は PR の state だけで行う（open / draft は未了、merged と未マージの closed は終了。issue 由来の「残作業の候補」は出さない）。役割は `revision` が PR の head ブランチ名そのものならレビュー側
 - 役割は `revision`（`claude/issue-<番号>` ならレビュー側）で見分ける。理由はレビュー往復の [`runbook.md`](../review-dialogue/runbook.md)「ラウンドの閉じ方」手順 1
 - PR は head `claude/issue-<番号>`（`state=all`）で引き、下の 2 つの表を当てる
 
@@ -67,7 +67,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN .
 | PR | issue | 判定 | この後 |
 |---|---|---|---|
 | merged | closed | **終了** | 手順 3 へ |
-| merged | open | **終了** | 手順 3 へ。issue そのものを手順 4 の候補に入れる（残作業があれば dispatch、無ければクローズを提案する行を承認表に置く） |
+| merged | open | **終了** | 手順 3 へ。issue そのものを手順 4 の候補に入れる（残作業があれば dispatch し、無ければクローズを提案する行を承認表に置く） |
 | closed（未マージ） | closed | **終了** | 手順 3 へ（見送りや重複で閉じたもの） |
 | closed（未マージ） | open | **要確認** | 作業を捨てたのか、作り直す途中なのかを会話から書き出して判断を仰ぐ |
 | 無し | closed | **終了** | 手順 3 へ（grilling・research などで閉じたもの） |
@@ -104,7 +104,7 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 | 拾ったもの | 着地先 |
 |---|---|
 | 後続タスク（まだ issue が無い） | 下の「起票の基準」を両方満たすときだけ **新規 issue**。満たさなければ、関係する open issue・PR があればそこへコメント、無ければ下の「観察の記録」で観察 issue に記録する。起票案は必ず下の「重複の確認」を通す |
-| 後続タスク（既存の open issue・open PR がある） | その issue・PR へのコメント。issue ならdispatch の候補にする |
+| 後続タスク（既存の open issue・open PR がある） | その issue・PR へのコメント。issue なら dispatch の候補にする |
 | 知見（元の issue の文脈で読むもの） | 元の issue（closed でも可）へのコメント |
 | 知見（SKILL.md・判断記録・runbook・台帳を書き換えるべきもの） | 「起票の基準」を満たせば **新規 issue** にして、それを dispatch の候補にする。満たさなければ関係する issue・PR へのコメント。ファイルの書き換えをこのセッションで始めない |
 | 起票の基準を満たさない改善案・知見（関係する open issue・PR が無く、その文脈だけでは閉じないもの） | 下の「観察の記録」で **観察 issue**（ラベル `observation`）に記録して回数を数える。関係する open issue・PR があるものは、そこへのコメントで閉じる |
@@ -147,7 +147,7 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 後続の issue を dispatch するかどうかと、どのフローで dispatch するかは、dispatch スキル [`create-ccw-session`](../create-ccw-session/SKILL.md) の「フロー案の出し方」で issue ごとに案を出す（フロー語の実在確認も同スキルどおり）。**同じ役割の子**が既に走っていれば、dispatch しない。役割は手順 1〜2 のスクリプトの出力（束ごとのセッションと役割）で見る。束に無い issue なら `--issue <番号>` を付けて再実行する。
 
-- レビュー（review 往復）を dispatch するとき: revision が `claude/issue-<番号>` そのものである、archive されていないセッションがあれば止める（→ `create-ccw-session` の `child-review-dispatch.md`「PR 作成後の自動レビューdispatch」手順 1）
+- レビュー（review 往復）を dispatch するとき: revision が `claude/issue-<番号>` そのものである、archive されていないセッションがあれば止める（→ `create-ccw-session` の `child-review-dispatch.md`「PR 作成後の自動レビュー dispatch」手順 1）
 - それ以外（push するフロー）を dispatch するとき: 同じ `issue-<番号>` を持ち、revision が `claude/issue-<番号>` ではない、archive されていないセッションがあれば止める（同じブランチに push する子を 2 つ走らせない → [判断 0014](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0014-dispatch-arguments-pin-title-source-and-branch.md)）
 
 ### 5. 承認表を 1 枚出す
@@ -175,7 +175,7 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 1. **コメント**（`gh api repos/{owner}/{repo}/issues/<番号>/comments -f body=...`）。**記録**の再発コメントもここで付ける
 2. **起票**（**記録**の新規観察 issue もここ。ラベル `observation` が無ければ、この直前に作ってから付ける）（`gh api repos/{owner}/{repo}/issues -f title=... -f body=...`）。採番された番号を、その issue を指す dispatch 行に入れる
-3. ** dispatch**（`mcp__claude-code-remote__create_session`）。引数（`title` / `tags` / `prompt` / `model` / `source_url` / `outcome_branch`）は`create-ccw-session` の「`create_session` の引数」に従う。ここで書き写さない
+3. **dispatch**（`mcp__claude-code-remote__create_session`）。引数（`title` / `tags` / `prompt` / `model` / `source_url` / `outcome_branch`）は`create-ccw-session` の「`create_session` の引数」に従う。ここで書き写さない
 4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
 アーカイブを最後に回すのは、アーカイブでコンテナが解放されるため。`unarchive_session` で戻せはするが、取りこぼした知見を拾い直す手間が増える。

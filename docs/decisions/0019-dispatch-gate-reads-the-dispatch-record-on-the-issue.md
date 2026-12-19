@@ -2,7 +2,7 @@
 
 ## 背景
 
-`gate` は同じ issue の重複セッションを探すのに `list_sessions` を 20 件ずつ、issue を作った日まで遡って読んでいた。2 週間前の issue では 7〜9 往復かかった（#211）。判断 0016 は一覧を読む場所を「門と棚卸しの 2 か所」としていたが、門が数えるのは `issue-<番号>` タグの付いたセッションだけで、そのタグは `create-ccw-session` と子のレビューdispatch（`child-review-dispatch.md`）の 2 か所の `create_session` でしか付かない。
+`gate` は同じ issue の重複セッションを探すのに `list_sessions` を 20 件ずつ、issue を作った日まで遡って読んでいた。2 週間前の issue では 7〜9 往復かかった（#211）。判断 0016 は一覧を読む場所を「門と棚卸しの 2 か所」としていたが、門が数えるのは `issue-<番号>` タグの付いたセッションだけで、そのタグは `create-ccw-session` と子のレビュー dispatch（`child-review-dispatch.md`）の 2 か所の `create_session` でしか付かない。
 
 ## 決めたこと
 

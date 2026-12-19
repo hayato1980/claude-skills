@@ -47,4 +47,4 @@ draft PR を作る直前に、issue 本文の「完了条件」「反映が必�
 
 表の全行が埋まったら PR を作る。
 
-PR を作ったら、[`child-review-dispatch.md`](./child-review-dispatch.md) の「PR 作成後の自動レビューdispatch」を行う。
+PR を作ったら、[`child-review-dispatch.md`](./child-review-dispatch.md) の「PR 作成後の自動レビュー dispatch」を行う。

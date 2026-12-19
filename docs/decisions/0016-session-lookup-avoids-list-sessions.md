@@ -17,7 +17,7 @@
 
 オーナーが 2026-12-08 に決めた 5 点。
 
-1. **C を最後まで通す。** 往復・`retro-closeout`・レビューdispatch 前の確認は、`list_sessions(children=true)` と `get_session` で相手を引く。`--child` の id を会話の記憶に頼らない。`list_sessions(mine=true)` の一覧を読むのは、`session-closeout` の棚卸しと、dispatch 前の門（`gate`）がdispatch の記録の無い issue を判定するとき（[0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で、記録のある issue は一覧を読まない）、それと自分がdispatch していないレビュー側を探すときだけにする（#127、#128）。
+1. **C を最後まで通す。** 往復・`retro-closeout`・レビュー dispatch 前の確認は、`list_sessions(children=true)` と `get_session` で相手を引く。`--child` の id を会話の記憶に頼らない。`list_sessions(mine=true)` の一覧を読むのは、`session-closeout` の棚卸しと、dispatch 前の門（`gate`）が dispatch の記録の無い issue を判定するとき（[0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で、記録のある issue は一覧を読まない）、それと自分が dispatch していないレビュー側を探すときだけにする（#127、#128）。
 2. **A は `session-closeout`（スキル）と `gate`（スクリプト `session_closeout` のサブコマンド）の 2 か所に限り、本物の `claude-code-remote` で効くことを確かめてから入れる**（#129 が通ったら #130）。効かなければ A を閉じる。hook は項目を落とすだけにし、残す項目の一覧はスクリプトが持つ（規則を hook に写さない）。
 3. **D は採らない。** 固定費（約 4 万トークン）が節約量と同じ桁。
 4. **B は保留する。** MCP 以外の認証の口ができたら見直す。

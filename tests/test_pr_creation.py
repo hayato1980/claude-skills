@@ -260,7 +260,7 @@ class TestRender:
         ctx = render(1429, "/p", self.RULES)
         assert "#1429" in ctx and "claude/issue-1429" in ctx
         assert "/p/skills/create-ccw-session/child-review-dispatch.md" in ctx
-        assert "PR 作成後の自動レビューdispatch" in ctx
+        assert "PR 作成後の自動レビュー dispatch" in ctx
 
     def test_hands_the_lookup_to_the_counterpart_script(self) -> None:
         ctx = render(7, "/p", self.RULES)
@@ -289,7 +289,7 @@ class TestRender:
 
     def test_the_procedure_is_the_same_before_and_after(self) -> None:
         def tail(ctx: str) -> str:
-            return ctx.split("の「PR 作成後の自動レビューdispatch」を", 1)[1].split("、ブランチ", 1)[1]
+            return ctx.split("の「PR 作成後の自動レビュー dispatch」を", 1)[1].split("、ブランチ", 1)[1]
 
         assert tail(render(7, "/p", self.RULES)) == tail(render(7, "/p", self.RULES, pr_created=False))
 

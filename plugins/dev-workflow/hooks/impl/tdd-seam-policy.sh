@@ -6,7 +6,7 @@
 #      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
 #   2. （#74 の保険・判断 0009 の追記）PR を作るフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
 #      「## PR を開くフローに足す行」に挙がったスキル。#235）が claude/issue-<N> で発動されたとき、
-#      PR 作成後のレビューdispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
+#      PR 作成後のレビュー dispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
 #
 # 背景（判断 0009）: dispatch された修正側の会話にはオーナーがいない。合意を求めて止まる・根拠が会話にしか
@@ -16,7 +16,7 @@
 # 判定:
 #   - `tool_input.skill`（先頭の `/` は許す）が FLOWS_THAT_OPEN_A_PR のどれか、または対象リポの
 #     docs/agents/ccw-dispatch.md「## PR を開くフローに足す行」に挙がったスキルのときだけ（見出しが無い・読めないときは
-#     FLOWS_THAT_OPEN_A_PR だけ。#235）。tdd にはシームの手順を足し、全フローに共通でレビューdispatch と
+#     FLOWS_THAT_OPEN_A_PR だけ。#235）。tdd にはシームの手順を足し、全フローに共通でレビュー dispatch と
 #     push 前コマンドの一文を差し込む。code-review のように PR を作らないフロー（review-dialogue が呼ぶ）や、
 #     どちらにも挙がっていないスキルには何も出さない。
 #   - 現在のブランチが `claude/issue-<N>`（対象ブランチ）のときだけ。prompt では判定しない（#35）。
@@ -77,16 +77,16 @@ fi
 msg+="${msg:+ }最初の push の前に、対象リポの docs/agents/review-dialogue.md の「## push 前に流すコマンド」を流す。"
 
 # 保険（#74）: hooks.json への新しい登録は効くまでに時間がかかるので、既存の登録のこの本体からも、
-# PR 作成後のレビューdispatch を思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
+# PR 作成後のレビュー dispatch を思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
 # 既存のレビューの確認（counterpart）があるので 2 本は立たない。
 # dispatch の文面と最低限の規則は pr_creation.render が正本（pr-review-dispatch と同じ）。python3 が無い・失敗したときは
 # 黙らず stderr に出し、手順の場所だけを差し込む。
 if dispatch_msg="$(cd "$root/scripts" && python3 -m pr_creation render --plugin-root "$root" --issue "$issue")"; then
   msg+="${msg:+ }${dispatch_msg}"
 else
-  echo "tdd-seam-policy: dispatch の文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビューdispatch」を読んで実行してください。" >&2
-  msg+="${msg:+ }dispatch の手順は ${dispatch} の「PR 作成後の自動レビューdispatch」（対象 issue: #${issue}）。"
+  echo "tdd-seam-policy: dispatch の文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビュー dispatch」を読んで実行してください。" >&2
+  msg+="${msg:+ }dispatch の手順は ${dispatch} の「PR 作成後の自動レビュー dispatch」（対象 issue: #${issue}）。"
 fi
-msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューがdispatch されないまま止まる）。"
+msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが dispatch されないまま止まる）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'

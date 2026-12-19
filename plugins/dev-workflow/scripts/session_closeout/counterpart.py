@@ -75,7 +75,7 @@ def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, p
 
 def _own_reviewer(results: Results, o: Options, child_id: str, issues: set[int] | None, prs: set[int] | None, *, required: bool) -> bool:
     candidate = _detail(results, child_id, required=required)
-    # 自分がdispatch した子だけ（parent_session_id が自分）。別の親の子は決めない。
+    # 自分が dispatch した子だけ（parent_session_id が自分）。別の親の子は決めない。
     return bool(candidate and candidate.parent_id == o.self_id
                 and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch)))
 
@@ -187,7 +187,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、修正側の条件を満たせば、"
                     "ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
-    ap.add_argument("--child", help="自分（修正側）がdispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
+    ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--children", type=Path, help="list_sessions(children=true) の結果ファイル。`--child` が無いとき、`--want reviewer` の候補を引く。各候補は `--child` と同じ条件で"
