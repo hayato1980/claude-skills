@@ -113,6 +113,6 @@ def test_sourcing_does_not_change_the_callers_shell_options_and_a_failure_does_n
 
 
 def test_effort_rows_are_read_one_per_line(tmp_path: Path) -> None:
-    body = f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high small-diff`（注記は外）\n\n## 次\n"
+    body = f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high`（注記は外）\n\n## 次\n"
     proc = read(tmp_path, body, EFFORT, "ccw-dispatch.md")
-    assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high small-diff\n")
+    assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high\n")

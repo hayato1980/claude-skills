@@ -38,6 +38,7 @@ COUNTERPART_STEPS = {
 ROUNDTRIP_STEPS = {
     "none": f"{STEP_PREFIX} 相手はいない（正常）。ポークは飛ばす",
     "do": f"{STEP_PREFIX} do 行を、出た順に引数のまま呼ぶ（結果を見て再実行はしない。`create_trigger` の `run_once_at` が拒否されたときだけ `close` を再実行する）",
+    "warn": f"{STEP_PREFIX} warn 行の予約は `end` が拾えない。往復の予約なら `delete_trigger` で手で消し、往復と無関係なら無視する",
     "next-checkin": f"{STEP_PREFIX} next-checkin の時刻を、待っている相手（ポーク済みか）と一緒に、そのターンの最後の要約に書く",
     "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
     "nothing": f"{STEP_PREFIX} 消すものは無い",
