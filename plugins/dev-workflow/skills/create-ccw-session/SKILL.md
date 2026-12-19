@@ -49,23 +49,23 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 | `docs/agents/ccw-dispatch.md` | `## dispatch を止めるラベル`（無ければ旧い名前の `## 払い出しを止めるラベル`） | dispatch しない・止めて聞くラベル（[門](#dispatch-する前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
 | 同上 | `## モデル表に足す行` | モデル表に足すリポ固有スキルの行 |
-| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。利用側のリポには無いので、base directory の `../..` から組み立てる。見出しが無ければ `effort` を渡さない） |
-| 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。dispatch された子（`claude/issue-<N>`）がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー dispatch と push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧（`FLOWS_THAT_OPEN_A_PR`）だけ） |
+| 同上（任意） | `## effort 表に足す行` | フロー語ごとの `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ `effort` を渡さない） |
+| 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。子がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー dispatch と push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧だけ） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
 | `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**ただし `## effort 表に足す行` は任意で、止めない。** ファイルにその見出しが無ければ `effort` を渡さずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。見出しはあるのに箇条書きが空のとき（`agent_doc.sh` が終了コード 1）は、`effort` を渡さず、表の書き損じとして承認表の下に 1 行添える。
 
 ## 発動トリガー
 
 - 「#NNN を tdd で dispatch して」「#NNN を tdd で払い出して」「#NNN を review-dialogue に出して」
-- 「この issue を CCW で進めて」「子セッションを立てて」→ フロー語が無いので、親が[フロー案](#フロー案の出し方)を出す
+- 「この issue を CCW で進めて」「子セッションを立てて」→ 親が[フロー案](#フロー案の出し方)を出す
 - `/create-ccw-session #NNN [<フロー語>]`（正式名 `/dev-workflow:create-ccw-session`）
 
 ## 手順
 
 1. **issue を読む**（`gh api repos/{owner}/{repo}/issues/<番号>`）。フロー語が明示されたら `title` と `labels` だけでよい。
-2. **[dispatch する前の門](#dispatch-する前の門)を通す。** フロー案より先に。
+2. **[dispatch する前の門](#dispatch-する前の門)を通す。**（フロー案より先）
 3. **フロー語を取る。** 引数にあればそのまま使う（親は妥当性を判断しない）。無ければ [フロー案](#フロー案の出し方)を issue ごとに出す。既定フローは無い。
 4. **[gate を流す](#フロー語の実在確認)。**
 5. **[承認](#承認)を取る。** 承認後、範囲・方針を足すなら [本文に追記](#範囲方針は本文に追記する)してから次へ。
@@ -77,7 +77,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 
 ## 範囲・方針は本文に追記する
 
-issue の**本文**末尾に足す。コメントにしない（修正側も Spec レビューも本文を基準にする → #90）。既存の本文は書き換えない。
+issue の**本文**末尾に足す。コメントにしない（修正側も Spec レビューも本文を基準にする）。既存の本文は書き換えない。
 
 ```bash
 gh api repos/{owner}/{repo}/issues/<番号> --jq .body > body.md
@@ -101,7 +101,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ラベル以外の門（フロー語の実在・Skill ツールから呼べるか・重複セッション・spec）は **`gate` の 1 か所**が判定する。規則はここに写さない（→ [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。指定語も親の案も同じ門を通す。
 
-1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を叩く。出た `call <tool> <json>` 行をすべて呼び、最後の `rerun --cursor <uuid>` 行の引数を付けて同じコマンドを再実行する（2 が出なくなるまで。ページの続きも `get_session` もこの形で頼まれる）。`--since` は GitHub の issue（PR なら PR）の `created_at` から自動で決まるので渡さない（上書きしたいときだけ渡す）。
+1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を叩く。`call` / `rerun` の扱いは [runbook](../review-dialogue/runbook.md)「1. 相手を引く」に従う。`--since` は自動で決まるので渡さない。
 2. 結果:
    - `pass`（0）→ 手順 5 へ。
    - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返す。指定語は聞き返し、親の案は語を選び直す。**近い語に読み替えない。** `spec-issue` はオーナーが「このまま dispatch する」と明示したときだけ `--allow-spec`、`duplicate-session` はそのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞き、「そのまま進める」のときだけ `--allow-duplicate` で流し直す。
@@ -201,4 +201,4 @@ create_session(
 )
 ```
 
-実装を dispatch した子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](./child-review-dispatch.md)）。
+実装の子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](./child-review-dispatch.md)）。

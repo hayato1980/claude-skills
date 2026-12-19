@@ -24,11 +24,9 @@ CI の自動 code review を置かない構成では、レビューは対話セ�
 8. **head が `claude/issue-<番号>` の PR を作ったセッション（dispatch された子）は、PR を作ったらレビュー dispatch を
    実装セッション自身が行う。** 禁止しているのは自己レビュー（`/review-dialogue` を自分の会話内で実行すること。上流 `code-review` を包む器でも、
    読むのは同じセッション・同じモデルになる）であって、レビューを行う別セッションを起動することは別の操作。手順は `create-ccw-session` の `child-review-dispatch.md`。hook（`pr-review-dispatch`）が PR 作成直後にこれを
-   思い出させる。当初は `tdd` だけを対象にしていたが、hook は PR 作成時にしか動かないので「PR を作るとは限らない」は
-   絞る理由にならず、`diagnosing-bugs` 等の PR がレビューされないまま止まった。判定は prompt ではなく PR の head ブランチ
-   （`claude/issue-<番号>`）で行う: `create_session` は `/` で始まる prompt を拒むので dispatch した子の prompt は文章形になり、
-   先頭のスラッシュコマンドを見る判定は常に外れる。接頭辞の無いリポ固有スキルも同様に漏れた。`dev-workflow:*` の
-   除外処理は持たない。仮にレビュー側が反応すると dispatch し直しで相手が 2 件になるが、レビュー側は push せず
+   思い出させる。対象はフローで絞らない（hook は PR 作成時にしか動かないので、「PR を作るとは限らない」は絞る理由にならない）。
+   判定は prompt ではなく PR の head ブランチ（`claude/issue-<番号>`）で行う: dispatch した子の prompt は文章形で、
+   先頭のスラッシュコマンドを見る判定は外れるため。`dev-workflow:*` の除外処理は持たない。仮にレビュー側が反応すると dispatch し直しで相手が 2 件になるが、レビュー側は push せず
    PR を作らないので起きない。
 9. **オーナーマージ対象（`needs-owner-merge`）は、基準表の行と差分の該当箇所を名指しできるときだけ付ける。**
    「迷ったら付ける」にすると、付けすぎでオーナーの手が常に要る運用に落ちる。基準表はリポ固有なので

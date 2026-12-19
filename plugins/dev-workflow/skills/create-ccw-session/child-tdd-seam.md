@@ -1,6 +1,6 @@
 # dispatch された tdd のシーム
 
-**読むのは、対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション**（dispatch された修正側）。hook `tdd-seam-policy.sh` が、このファイルと `standards.md` の絶対パスを差し込む。直接作業（ブランチ名が乱数）では読まない —— 上流のとおり、会話にいるオーナーと合意する。
+**読むのは、対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション**（dispatch された修正側）。hook `tdd-seam-policy.sh` が、このファイルと `standards.md` の絶対パスを差し込む。直接作業（ブランチ名が乱数）では読まない（上流のとおりオーナーと合意する）。
 
 上流 `tdd` の「シームを書き出してユーザーと合意する」を、次の手順で置き換える。会話にオーナーはいない。**AskUserQuestion を出さない。返事を待たない**（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。シームの意味・選び方・テストの書き方は上流 `tdd` のとおり。
 
@@ -41,7 +41,7 @@ draft PR を作る直前に、issue 本文の「完了条件」「反映が必�
 | <項目をそのまま写す> | <ファイルと節> |
 ```
 
-- 各行には、その項目を満たした差分の場所（ファイルと節）を書く。項目は 1 行ずつ、差分を開いて確かめる。grep の当たりは、散文の節（runbook の §、references/ の段落）の見落としを拾わない。
+- 各行には、その項目を満たした差分の場所（ファイルと節）を書く。項目は 1 行ずつ、差分を開いて確かめる（grep の当たりだけで済ませない）。
 - 調べる系の項目（「〜との関係も確かめる」など）は、場所の代わりに結論を 1〜2 文で書く。
 - 満たしていない項目は、その理由を書く。
 
