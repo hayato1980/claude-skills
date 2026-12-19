@@ -256,7 +256,7 @@ scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>   # Bash の run_i
 
 ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)。止めるジョブ名は対象リポの `docs/agents/pr-merge-gate.md`）。**上の形のまま（`<根>` は[上](#1-相手を引く)のとおり）、1 回の Bash 呼び出しで単独に叩く。`--plugin-root` は先頭に置く。** 先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。`.claude/settings.json` の許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器に回り、`[Merge Without Review]` として拒否されうる。`bash …*` の形の許可ルールは「ワイルドカード付きのインタプリタ」とみなされ、auto mode に入った時点で無効になる。ブランチの準備が要るなら、その前に別の呼び出しで済ませる。**CI 待ちは最大 40 分**で、Bash の前面実行の上限（10 分）を超えるので**必ずバックグラウンドで起動し、終了通知で起きる**。
 
-結果は **stdout の最後の `^result: ` で始まる行**で分岐する（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」。日本語の文言は人向けで、分岐の契約ではない）。`result:` の行が無ければ、7-2c の「`result:` で始まる行が stdout に無い」の行に従う。終了コードは成功が 0、失敗は常に 1。
+結果は **stdout の最後の `^result: ` で始まる行**で分岐する（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」。日本語の文言は人向けで、分岐の契約ではない）。終了コードは成功が 0、失敗は常に 1。
 
 - **`merged`**（`PR #N をマージしました。`）: 修正側を[ポーク](#2-相手を起こすポーク)で起こし（`prompt`: 「PR #<PR 番号> がマージされた。dev-workflow の retro-closeout スキルを実行せよ。」）、チェックインを消して終わる（`roundtrip end`）。アーカイブはしない（→ [`retro-closeout`](../retro-closeout/SKILL.md)）。
 - **それ以外**（`merged` 以外の語、`result:` の行が無い、ツール結果が権限判定の拒否）: 結果ごとの扱いは次の 7-2c にそろえてある。`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その行に従う（`<根>` と `<base>` は[上](#1-相手を引く)のとおり）。
@@ -266,14 +266,12 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 - **ready 化・マージに進めるのはレビュー側だけ。** 修正側はどちらも行わない。draft 状態がマージゲート（required status check を設定できないリポでは唯一のゲート）で、合意を判定した側だけがゲートを開けることで第三者性を保つ。
 - **CI の緑は ready の条件にしない。** 対象リポの CI は ready 化（と opened）でしか回らない設定が多い（`docs/agents/review-dialogue.md` の `## CI が走る条件`）。**ready 後の push では再実行されない**ので、緑はマージの条件であって ready の条件ではない。`ready_wait_merge.sh` が ready 化のあとに待つ。
 
-#### 7-2c. 結果が merged 以外のとき —— 結果の対応表
+### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
-7-2b のスクリプトの結果が `merged` でないときだけ引く。`merged` の扱いは 7-2b。
+7-2a・7-2b のスクリプトの結果が `merged` でないときだけ引く（独立の `###` 節なので、「7.」節を引いても入らない）。`merged` の扱いは 7-2b。
 
 語彙: `merged` / `merged-post-merge-red` / `merged-post-merge-unverified` / `green-no-merge`（終了コード 0）、`ci-red` / `merge-conflict` / `head-moved` / `local-gate-failed` / `local-head-mismatch` / `local-dirty` / `no-ci-run` / `timeout` / `already-merged` / `pr-closed` / `pr-not-found` / `ready-failed` / `judge-error` / `skip-comment-failed` / `api-error` / `config-error` / `usage-error` / `internal-error`（終了コード 1）。時間は環境変数 `READY_MERGE_POLL_INTERVAL`（既定 30 秒）・`READY_MERGE_TIMEOUT`（既定 2400 秒）・`READY_MERGE_PRECHECK_DELAY`（既定 5 秒）で変えられる（テスト用）。
 
-| `result:` の語（と補足の文言） | 意味 | やること |
-|---|---|---|
 | `result:` の語（と補足の文言） | 意味 | やること |
 |---|---|---|
 | `merged-post-merge-red`（`マージ後の確認が失敗しました` が標準エラーに出ている。`PR #N をマージしました。` も出ており、終了コードは 0） | マージは完了しているが、マージ直後の main で高速テストが赤（別々に green だった PR の組み合わせ） | [7-2b の `merged`](#7-2b-それ以外--ready_wait_mergesh-でマージまで) と同じく修正側をポークして終わる。そのうえで、レビュー側が**落ちたコマンド・マージのコミット SHA・直前にマージされた PR（stderr の `直前のコミット:` の行。squash なら subject の `(#NN)`）を書いた issue を `gh api` で起票する**。PR はマージ済みなので往復には戻さない |

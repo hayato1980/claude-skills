@@ -109,7 +109,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
-全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を `<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b・7-2c もこの節に含まれる）。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
+全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、runbook の[「7. 合意 —— マージまで進める」](./runbook.md#7-合意--マージまで進める)を `<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b もこの節に含まれる。結果が `merged` 以外のときの対応表 7-2c は独立の節で、`"7-2c. 結果が merged 以外のとき —— 結果の対応表"` を同じ形で引く）。分岐の要点だけ書く（基準表・失敗時の扱いの正本は runbook）。
 
 - **マージ前に毎回、差分を見てオーナーマージ対象かを判定する。** 触ったファイルではなく、マージで本番の振る舞いや決定が変わるかで判定し、`docs/agents/review-dialogue.md` の基準表の行と差分の該当箇所を**名指しできるときだけ** `needs-owner-merge` を付ける（「迷ったら付ける」はしない。前例もたどらない）。外すことはしない（外せるのはオーナーだけ）。
 - **当たった行が判断の新設・変更なら**、承認依頼スレッドを立ててから 7-2a へ進む（runbook 7-1a）。
