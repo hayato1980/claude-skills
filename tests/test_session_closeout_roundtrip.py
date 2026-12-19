@@ -358,10 +358,27 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
 def test_close_asks_for_my_session_and_the_children_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
     """修正側が最初に頼むのは、自分の `get_session` と dispatch した子の一覧。互いに独立なので 1 回の出力にまとめる（#204）。"""
-    write_transcript(tmp_path, monkeypatch, [START])
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_old"), START])  # 前のラウンドがある
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 2
     assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"]
+
+
+def test_the_fixers_first_close_on_a_pr_does_not_poke_a_reviewer_that_has_only_just_started(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """記録にこの PR の段 1 の send_later が無い修正側の `close` は、相手を探さずポークを張らない（#352）。チェックインだけ張る。"""
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 0
+    assert out[0] == "none" and _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4"
+    assert not any(line.startswith(("call ", "do create_trigger")) for line in out)
+
+
+def test_a_first_close_on_another_pr_does_not_count_as_this_prs_earlier_round(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_other", pr=9), START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert (rc, out[0]) == (0, "none")
 
 
 def test_close_asks_for_the_parent_as_soon_as_my_own_session_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

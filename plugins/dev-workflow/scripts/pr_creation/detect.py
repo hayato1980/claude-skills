@@ -4,6 +4,9 @@
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。
 
+途中経過の印: 題が `WIP_MARK`（`[WIP]`。大文字・先頭・角括弧つき。印はこの 1 つだけ）で始まる PR は、途中経過の draft として
+`PrCreation.wip` を立てる。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
+
 規則の経緯（旧 hook `pr-review-dispatch.sh` から引き継いだもの。形はすべて tests/test_pr_creation.py の表で固定してある）:
 
 - #74: GitHub MCP が使えない環境では PR を `gh api` で作る。Bash の入力でも作成を拾う。
@@ -37,7 +40,7 @@ _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "-
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
-_BODY_HEAD = re.compile(r'"head"\s*:\s*"([^"]+)"')
+WIP_MARK = "[WIP]"
 _ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 
@@ -45,6 +48,7 @@ _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 @dataclass(frozen=True)
 class PrCreation:
     head: str | None  # None = 作成はしたが head が読めない
+    wip: bool = False  # 題が `WIP_MARK` で始まる（途中経過の draft）
 
 
 ReadFile = Callable[[str], "str | None"]
@@ -62,8 +66,8 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     """PR の作成なら `PrCreation`。作成でない・失敗した呼び出しなら None。`read_file` は `--input` のファイルを読む（読めなければ None）。"""
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if tool_name == MCP_CREATE:
-        head = tool_input.get("head")
-        return PrCreation(head=head if isinstance(head, str) and head else _head_from_response(tool_response))
+        head, title = tool_input.get("head"), tool_input.get("title")
+        return _created(head if isinstance(head, str) else None, title if isinstance(title, str) else None, tool_response)
     if tool_name != "Bash":
         return None
     command = tool_input.get("command")
@@ -73,14 +77,18 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         creation = _creation_in(command)
     except ValueError:
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
-        head = _head_from_response(tool_response)
-        return None if _failed(tool_response) or head is None else PrCreation(head=head)
+        return None if _failed(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
     if creation is None:
         return _creation_in_unparsed_command(command, tool_response)
     if not creation.is_creation or _failed(tool_response):
         return None
-    head = _head_from_command(creation, cwd, read_file)
-    return PrCreation(head=head if head else _head_from_response(tool_response))
+    return _created(_readable(_from_command(creation, "head", _head_ref, cwd, read_file)),
+                    _from_command(creation, "title", _title_text, cwd, read_file), tool_response)
+
+
+def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
+    """コマンド（または MCP の入力）から読めた head・題を優先し、空・読めなければ応答で補う。head・題の空の扱いはここで 1 つにそろえる。"""
+    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)))
 
 
 # --- コマンドの読み取り ---
@@ -91,7 +99,7 @@ def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | N
     if _failed(response) or not _ENDPOINT_IN_TEXT.search(command):
         return None
     head = _created_pr_head(response)
-    return PrCreation(head=head) if head else None
+    return _created(head, None, response) if head else None
 
 
 @dataclass(frozen=True)
@@ -99,7 +107,7 @@ class _Creation:
     """`gh api …/pulls` の 1 回の呼び出しを、引数の 1 回の走査で読んだ結果。"""
 
     is_creation: bool
-    head_field: str | None  # -f head=… の値
+    fields: dict[str, str]  # -f head=… / -f title=… の値（最初のもの）
     input_target: str | None  # --input の値（`-` は標準入力）
     bodies: list[str]  # その行が開いた heredoc の本文
 
@@ -179,7 +187,8 @@ def _flag(arg: str) -> tuple[str, str | None]:
 
 def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
-    endpoint = method = head_field = input_target = None
+    endpoint = method = input_target = None
+    fields: dict[str, str] = {}
     has_field = False
     i = 0
     while i < len(args):
@@ -194,8 +203,9 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
                 has_field, input_target = True, input_target or value
             elif name in _FIELD_FLAGS:
                 has_field = True
-                if value.startswith("head=") and head_field is None:
-                    head_field = value[len("head="):]
+                key, eq, field_value = value.partition("=")
+                if eq and key in ("head", "title"):
+                    fields.setdefault(key, field_value)
         else:
             if endpoint is None and _ENDPOINT.fullmatch(args[i]):
                 endpoint = args[i]
@@ -203,7 +213,7 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, head_field, input_target, bodies)
+    return _Creation(created, fields, input_target, bodies)
 
 
 def _readable(head: str | None) -> str | None:
@@ -211,16 +221,22 @@ def _readable(head: str | None) -> str | None:
     return None if not head or "$" in head or "`" in head else head
 
 
-def _head_from_command(creation: _Creation, cwd: str, read_file: ReadFile) -> str | None:
-    if creation.head_field is not None:
-        return _readable(creation.head_field)
+def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str | None], cwd: str, read_file: ReadFile) -> str | None:
+    """コマンドから `name`（head・title）の値を読む。`-f name=…`、`--input -` の heredoc 本文、`--input` のファイルの順。`extract` はファイルの JSON から値を取り出す。"""
+    if name in creation.fields:
+        return creation.fields[name]
     target = creation.input_target
     if target is None:
         return None
     if target == "-":
-        return _readable(next((m.group(1) for body in creation.bodies if (m := _BODY_HEAD.search(body))), None))
+        pattern = re.compile(rf'"{name}"\s*:\s*"((?:[^"\\]|\\.)*)"')
+        return next((_loads(f'"{m.group(1)}"') or m.group(1) for body in creation.bodies if (m := pattern.search(body))), None)
     text = read_file(target if posixpath.isabs(target) else posixpath.join(cwd, target))
-    return _readable(_head_ref(_loads(text))) if text is not None else None
+    return extract(_loads(text)) if text is not None else None
+
+
+def _marked(title: str | None) -> bool:
+    return bool(title) and title.startswith(WIP_MARK)
 
 
 # --- 応答の読み取り ---
@@ -240,6 +256,11 @@ def _head_ref(body: Any) -> str | None:
     return head if isinstance(head, str) and head else None
 
 
+def _title_text(body: Any) -> str | None:
+    title = body.get("title") if isinstance(body, dict) else None
+    return title if isinstance(title, str) and title else None
+
+
 def _response_text(response: Any) -> str | None:
     if response is None:
         return None
@@ -256,6 +277,17 @@ def _head_from_response(response: Any) -> str | None:
         return _head_ref(results.payload(text))
     except ValueError:
         return None
+
+
+def _title_from_response(response: Any) -> str | None:
+    text = _response_text(response)
+    if text is None:
+        return None
+    try:
+        body = results.payload(text)
+    except ValueError:
+        return None
+    return _title_text(body)
 
 
 def _created_pr_head(response: Any) -> str | None:
