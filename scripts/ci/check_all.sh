@@ -55,6 +55,13 @@ test_file_reads() {
   python scripts/ci/check_test_file_reads.py --root . --base "${base}"
 }
 
+orphaned_links() {
+  local base
+  base="$(diff_base)"
+  [[ "${base}" == skip ]] && return 0
+  python scripts/ci/check_orphaned_links.py --root . --base "${base}"
+}
+
 run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
 run ruff ruff check .
 run relays python scripts/relays/gen.py --check
@@ -64,11 +71,13 @@ run agent-headings python scripts/ci/check_heading_references.py --spec plugins/
 run link-anchors python scripts/ci/check_link_anchors.py --root .
 run runbook-section-calls-review-dialogue python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run runbook-section-calls-child-review-dispatch python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+run runbook-uncalled-sections python scripts/ci/check_runbook_section_calls.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md --reached-by plugins/dev-workflow/skills/review-dialogue/SKILL.md --reached-by plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --reached-by plugins/dev-workflow/skills/review-dialogue/runbook.md
 run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run decision-numbers decision_numbers
 run absolute-paths python scripts/ci/check_absolute_paths.py --root .
 run history-in-added-lines history_in_added_lines
 run test-file-reads test_file_reads
+run orphaned-links orphaned_links
 run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root .
 run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .
 

@@ -1,0 +1,102 @@
+"""check_orphaned_links.py: 差分で消えたリポ内リンクの先が、差分後に孤立していないか（#348）。
+
+テストは一時 git リポに base と変更をコミットしてスクリプトを実行し、終了コードと出力だけを見る（判断 0007）。
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import REPO_ROOT
+from fake_github import git
+
+SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_orphaned_links.py"
+RUNBOOK = "plugins/p/skills/s/runbook.md"
+RESEARCH = "docs/research/measure.md"
+
+
+def commit(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
+
+
+def write(repo: Path, rel: str, text: str) -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def linked_repo(tmp_path: Path) -> Path:
+    """手順書の「節」から実測記録へ、README から別の文書へリンクがある base。"""
+    path = tmp_path / "repo"
+    git(tmp_path, "init", "-q", "-b", "main", str(path))
+    write(path, RUNBOOK, "## 節\n\n実測は [記録](../../../../docs/research/measure.md) にある。\n\n## 残る節\n本文\n")
+    write(path, RESEARCH, "# 実測\n")
+    write(path, "README.md", "[文書](docs/other.md)\n")
+    write(path, "docs/other.md", "# 他\n")
+    commit(path, "base")
+    git(path, "branch", "base")
+    return path
+
+
+def run(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(repo), "--base", "base"], capture_output=True, text=True, check=False)
+
+
+def changed(repo: Path, rel: str, text: str) -> subprocess.CompletedProcess[str]:
+    write(repo, rel, text)
+    commit(repo, "change")
+    return run(repo)
+
+
+def test_passes_when_nothing_changed(linked_repo: Path) -> None:
+    assert run(linked_repo).returncode == 0
+
+
+def test_fails_when_deleting_a_section_orphans_the_document_it_linked_to(linked_repo: Path) -> None:
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n本文\n")
+    assert proc.returncode == 1
+    assert RUNBOOK in proc.stderr and RESEARCH in proc.stderr
+
+
+def test_passes_when_the_link_moved_to_another_document(linked_repo: Path) -> None:
+    write(linked_repo, "docs/moved.md", "実測は [記録](./research/measure.md)\n")
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n本文\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_passes_when_another_link_to_it_remains_in_the_same_file(linked_repo: Path) -> None:
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n\n[記録](../../../../docs/research/measure.md)\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_passes_when_the_linked_document_is_deleted_too(linked_repo: Path) -> None:
+    (linked_repo / RESEARCH).unlink()
+    proc = changed(linked_repo, RUNBOOK, "## 残る節\n本文\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_ignores_external_links_and_links_to_non_documents(linked_repo: Path) -> None:
+    write(linked_repo, "docs/a.md", "[w](https://example.com/x) [s](run.sh)\n")
+    write(linked_repo, "docs/run.sh", "echo\n")
+    commit(linked_repo, "more")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/a.md", "なし\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_does_not_report_a_document_that_was_already_orphaned(linked_repo: Path) -> None:
+    write(linked_repo, "docs/lonely.md", "# 誰からも引かれない\n")
+    commit(linked_repo, "lonely")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/other.md", "# 他 2\n")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_exits_3_when_the_base_cannot_be_resolved(linked_repo: Path) -> None:
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(linked_repo), "--base", "nope"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 3

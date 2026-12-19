@@ -7,6 +7,8 @@
 切れ方の種類:
   - リンク先のファイルが無い
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
+  - 散文の参照 `<ファイル>.md の「見出し」`（ファイル名はバッククォートかリンクの文字列）が、実在しないファイルや、その見出しを含まない文書を指す
+    （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
 終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない .md）。
 """
@@ -20,8 +22,10 @@ from pathlib import Path
 from urllib.parse import unquote
 
 LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
+PROSE = re.compile(r"(?:\[`?([^\]`]+?\.md)`?\]\(([^)\s]*?)(?:#[^)\s]*)?\)|`([^`\s]+?\.md)`)\s?の「([^」]+)」")
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
 SCANNED = ("README.md", "docs", "plugins")
 
 
@@ -51,6 +55,15 @@ def heading_slugs(path: Path) -> set[str]:
     return slugs
 
 
+def heading_texts(path: Path) -> list[str]:
+    out = []
+    for line in outside_fences(path.read_text(encoding="utf-8")).splitlines():
+        m = re.match(r"#{1,6}\s+(.*?)\s*$", line)
+        if m:
+            out.append(m.group(1))
+    return out
+
+
 def documents(root: Path, names: tuple[str, ...] = SCANNED) -> list[Path]:
     found: list[Path] = []
     for name in names:
@@ -76,6 +89,32 @@ def broken_links(root: Path) -> list[str]:
     return problems
 
 
+def resolve_named(root: Path, doc: Path, name: str) -> Path | None:
+    """散文の参照のファイル名を、文書からの相対 → リポ直下からの相対 → 名前が一意なファイルの順に探す。"""
+    for base in (doc.parent, root):
+        if (base / name).is_file():
+            return (base / name).resolve()
+    tail = "/" + name
+    same_name = [p for p in documents(root) if ("/" + p.relative_to(root).as_posix()).endswith(tail)]
+    return same_name[0] if len(same_name) == 1 else None
+
+
+def broken_prose_references(root: Path) -> list[str]:
+    problems = []
+    for doc in documents(root):
+        if doc.relative_to(root).parts[:2] == RECORDS:
+            continue
+        for linked_name, target, bare_name, quoted in PROSE.findall(outside_fences(doc.read_text(encoding="utf-8"))):
+            name = bare_name or linked_name
+            dest = (doc.parent / target).resolve() if target else resolve_named(root, doc, name)
+            label = f"{doc.relative_to(root)} -> {name} の「{quoted}」"
+            if dest is None or not dest.is_file():
+                problems.append(f"{label}（ファイルが無い）")
+            elif dest.suffix == ".md" and not any(quoted in h for h in heading_texts(dest)):
+                problems.append(f"{label}（その見出しが無い）")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -84,7 +123,7 @@ def main(argv: list[str]) -> int:
         print(f"読めません: {args.root} はディレクトリではありません", file=sys.stderr)
         return 3
     try:
-        problems = broken_links(args.root)
+        problems = broken_links(args.root) + broken_prose_references(args.root)
     except (OSError, UnicodeDecodeError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3

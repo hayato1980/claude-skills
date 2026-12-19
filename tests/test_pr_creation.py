@@ -402,3 +402,41 @@ class TestHookMain:
         ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         assert code == 0 and "claude/issue-9" in ctx and "runbook_section.py" in ctx
         assert "runbook" in err
+
+
+class TestInjectedRulesAreSelfContained:
+    """差し込まれる節は、runbook を読む前の別セッションへ平文で渡る。「手順 N」「→ 参照」は、受け手にどの文書か分からない（#250）。"""
+
+    @staticmethod
+    def rules_of(tmp_path: Path, section_body: str) -> str | None:
+        from pr_creation.__main__ import RULES_HEADING, _rules
+
+        runbook = tmp_path / "skills" / "review-dialogue" / "runbook.md"
+        runbook.parent.mkdir(parents=True)
+        runbook.write_text(f"### {RULES_HEADING}\n\n{section_body}\n\n### 1. 次の節\n本文\n", encoding="utf-8")
+        return _rules(tmp_path)
+
+    @staticmethod
+    def relative_references(rules: str) -> list[str]:
+        import re
+
+        return re.findall(r"手順\s*\d+|(?:→|->)\s*(?:\[|`?[\w./-]+\.md|#\d|手順|\d)|\]\(", rules)
+
+    def test_detects_a_step_number_reference(self, tmp_path: Path) -> None:
+        rules = self.rules_of(tmp_path, "1. 閉じる（→ 手順 9）。")
+        assert rules is not None and self.relative_references(rules)
+
+    def test_detects_an_arrow_link_and_a_markdown_link(self, tmp_path: Path) -> None:
+        rules = self.rules_of(tmp_path, "1. 閉じる（→ [ラウンドの閉じ方](#a)）。\n2. [x](./y.md) を見る。")
+        assert rules is not None and len(self.relative_references(rules)) >= 2
+
+    def test_a_flow_of_arrows_between_actions_is_not_a_reference(self, tmp_path: Path) -> None:
+        rules = self.rules_of(tmp_path, "1. 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じる。")
+        assert rules is not None and self.relative_references(rules) == []
+
+    def test_the_real_runbook_section_has_no_relative_reference(self) -> None:
+        from pr_creation.__main__ import _rules
+
+        rules = _rules(PLUGIN)
+        assert rules is not None
+        assert self.relative_references(rules) == []
