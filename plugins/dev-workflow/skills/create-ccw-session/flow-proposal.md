@@ -1,6 +1,6 @@
 # フロー案と並行 PR の重なり
 
-読むのは [`create-ccw-session`](./SKILL.md) の親。「フロー案の出し方」はフロー語が無いときだけ、「並行 PR との重なり」は承認表を出すたびに使う。
+読むのは [`create-ccw-session`](./SKILL.md) の親と、後続の dispatch 案を出す [`session-closeout`](../session-closeout/SKILL.md)。「フロー案の出し方」はフロー語が無いときだけ、「並行 PR との重なり」は承認表を出すたびに使う。
 
 ## フロー案の出し方
 
