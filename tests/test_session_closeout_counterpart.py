@@ -552,3 +552,42 @@ class TestTarget:
         with pytest.raises(ValueError, match="--head"):
             Target.of(None, 95, None)
 
+
+
+def _next_steps(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("次:")]
+
+
+def test_found_says_the_session_is_the_partner_without_assuming_the_caller(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, err = _ask(tmp_path, capsys, [_row("session_rev", ["issue-49"])], {"session_rev": ISSUE_BRANCH}, "--want", "reviewer", "--issue", "49")
+    assert (rc, out.strip()) == (0, "found session_rev")
+    assert len(_next_steps(err)) == 1 and "相手" in _next_steps(err)[0] and "ポーク" not in _next_steps(err)[0]
+
+
+def test_none_says_there_is_no_partner_without_assuming_the_caller(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    page = _page(tmp_path, "p1", [_row("session_other", ["issue-7"])])
+    rc, out, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
+    assert (rc, out.strip()) == (0, "none")
+    assert len(_next_steps(err)) == 1 and "正常" in _next_steps(err)[0] and "ポーク" not in _next_steps(err)[0]
+
+
+def test_ambiguous_says_to_pick_none_and_hand_off(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rows = [_row("session_r1", ["issue-49"]), _row("session_r2", ["issue-49"])]
+    rc, out, err = _ask(tmp_path, capsys, rows, {"session_r1": ISSUE_BRANCH, "session_r2": ISSUE_BRANCH}, "--want", "reviewer", "--issue", "49")
+    assert (rc, out.strip()) == (0, "ambiguous session_r1,session_r2")
+    assert len(_next_steps(err)) == 1 and "選ばず" in _next_steps(err)[0] and "人へ渡す" in _next_steps(err)[0]
+
+
+def test_call_lines_from_files_say_to_save_the_results_and_add_them_to_the_arguments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # ファイル渡しの出力に rerun 行は無い（最後の行は append-file）ので、rerun の引数を付けろとは言わない。
+    page = _page(tmp_path, "p1", [_row("session_a", ["issue-49"])])
+    rc, out, err = _run(["--want", "reviewer", "--issue", "49", str(page)], capsys)
+    assert rc == EXIT_CALL and out.startswith("call get_session") and out.splitlines()[-1] == "append-file"
+    assert len(_next_steps(err)) == 1 and "引数のまま" in _next_steps(err)[0] and "ファイル" in _next_steps(err)[0] and "rerun" not in _next_steps(err)[0]
+
+
+def test_a_failure_says_to_hand_off_after_the_reason(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, err = _ask(tmp_path, capsys, [], {}, "--want", "reviewer", "--pr", "12")
+    assert (rc, out) == (1, "")
+    lines = err.splitlines()
+    assert "--head" in lines[0] and len(_next_steps(err)) == 1 and "人へ渡す" in lines[-1]

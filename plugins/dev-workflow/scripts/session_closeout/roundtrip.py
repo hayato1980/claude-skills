@@ -8,6 +8,7 @@
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
+標準エラーに、状態ごとの次の動きを `次:` で始まる行で出す（標準出力の行頭の語・終了コードとは独立）。
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from . import transcript
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
 from .launch import Env, declare_common, launch
-from .loop import Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather
+from .loop import ROUNDTRIP_STEPS, STEP_PREFIX, Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather, steps_for
 from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -39,6 +40,9 @@ class Plan:
 
     def line(self) -> str:
         return "\n".join(self.lines)
+
+    def next_steps(self) -> tuple[str, ...]:
+        return steps_for(ROUNDTRIP_STEPS, (line.split(" ", 1)[0] for line in self.lines))
 
 
 def _do(tool: str, args: dict[str, Any]) -> str:
@@ -147,7 +151,7 @@ def _last_checkin_step(sends: list[transcript.Call], pr: int) -> int:
         parsed = _name(call)
         if parsed and parsed.pr == pr and parsed.kind == "checkin" and parsed.step:
             return parsed.step
-    raise Handoff("記録に自分のチェックイン（send_later の名前の段）が無い。`close` から始める")
+    raise Handoff("記録に自分のチェックイン（send_later の名前の段）が無い", step=f"{STEP_PREFIX} `roundtrip close` から始める（人へは渡さない）")
 
 
 def _round_start(record: transcript.Record, pr: int) -> int:
@@ -260,4 +264,4 @@ def run(argv: list[str]) -> int:
             return results, lambda r: end(record, args.pr, now)
         return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
 
-    return launch(args, setup)
+    return launch(args, setup, with_next_steps=True)

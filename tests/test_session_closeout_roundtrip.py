@@ -443,6 +443,78 @@ def test_end_says_nothing_when_the_only_send_later_is_not_a_checkin(tmp_path: Pa
     assert rc == 0 and out[0].split()[0] == "nothing" and all(line.startswith("warn trig_wait ") for line in out[1:])
 
 
+def _next_steps(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("次:")]
+
+
+def test_close_says_to_call_the_do_lines_in_order_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    steps = _next_steps(err)
+    assert len(steps) == 2 and "引数のまま" in steps[0] and "run_once_at" in steps[0] and "next-checkin" in steps[1] and "要約" in steps[1]
+
+
+def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _no_counterpart([], {}))
+    rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 0 and out[0] == "none"
+    steps = _next_steps(err)
+    assert len(steps) == 3 and "ポークは飛ばす" in steps[0] and "引数のまま" in steps[1] and "next-checkin" in steps[2]
+
+
+def test_close_asks_say_to_call_and_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_old"), START])
+    rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert rc == 2 and out[-1].startswith("rerun --cursor")
+    assert len(_next_steps(err)) == 1 and "rerun" in _next_steps(err)[0]
+
+
+def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
+    write_transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}))
+    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 1
+    assert len(_next_steps(err)) == 1 and "人へ渡す" in err.splitlines()[-1]
+
+
+def test_wait_give_up_says_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out) == (0, ["give-up exhausted"])
+    assert len(_next_steps(err)) == 1 and "人へ渡す" in _next_steps(err)[0]
+
+
+def test_wait_advancing_says_to_call_the_do_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0 and out[0].startswith("do send_later")
+    steps = _next_steps(err)
+    assert len(steps) == 2 and "引数のまま" in steps[0] and "next-checkin" in steps[1]
+
+
+def test_end_with_nothing_says_there_is_nothing_to_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and len(out) == 1 and out[0].split()[0] == "nothing"
+    assert len(_next_steps(err)) == 1 and "消すもの" in _next_steps(err)[0]
+
+
+def test_wait_without_a_checkin_says_to_start_from_close_not_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out) == (1, [])
+    steps = _next_steps(err)
+    assert len(steps) == 1 and "close" in steps[0] and "人へ渡す" not in steps[0]
+
+
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0].split()[0] == "nothing" and all(line.startswith("warn trig_wait ") for line in out[1:])
+
+
 # --- send_later の結果は、他の予約を `other_reminders` に先に並べ、自分の id を末尾の `trigger_id` に置く（#214）---
 
 def _sent_among_others(call_id: str, step: int, own: str, *others: str) -> list[dict[str, Any]]:
@@ -538,3 +610,12 @@ def test_end_warns_without_failing_when_an_outside_reminders_saved_result_was_tr
     write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *truncated])
     rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
     assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")
+
+
+def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                          capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
+    rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0].split()[0] == "nothing" and out[1].startswith("warn trig_wait ")
+    steps = _next_steps(err)
+    assert len(steps) == 2 and "拾えない" in steps[0] and "消すものは無い" in steps[1]
