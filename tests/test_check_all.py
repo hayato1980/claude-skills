@@ -72,6 +72,15 @@ def test_history_check_is_skipped_on_request_and_otherwise_diffs_against_the_giv
     assert "check_history_in_added_lines.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
 
 
+def test_test_file_reads_check_follows_the_history_checks_base(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
+    assert "check_test_file_reads.py" not in log.read_text(encoding="utf-8")
+    log.unlink()
+    run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
+    assert "check_test_file_reads.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
+
+
 def test_decision_numbers_check_gets_the_pr_number_when_given(tmp_path: Path) -> None:
     env, log = fake_tools(tmp_path)
     run_check_all({**env, "CHECK_PR_NUMBER": "42"})

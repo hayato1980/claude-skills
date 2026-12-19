@@ -28,4 +28,4 @@
 bash scripts/ci/check_all.sh
 ```
 
-経緯の検査は `origin/main` との差分を見る（`CHECK_HISTORY_BASE` で変える）。判断の番号検査に PR 番号を渡すときは `CHECK_PR_NUMBER`。
+経緯の検査とテストの検査は `origin/main` との差分を見る（`CHECK_HISTORY_BASE` で変える）。判断の番号検査に PR 番号を渡すときは `CHECK_PR_NUMBER`。
