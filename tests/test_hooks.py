@@ -1,6 +1,6 @@
 """プラグインの hook 3 本と hooks.json の検証。
 
-- pr-review-dispatch.sh: 作成した PR の head が claude/issue-<N> のときだけ、PR 作成直後にレビュー払い出しを促す。
+- pr-review-dispatch.sh: 作成した PR の head が claude/issue-<N> のときだけ、PR 作成直後にレビューdispatch を促す。
 - tdd-seam-policy.sh: claude/issue-<N> で mattpocock-skills:tdd を発動したときだけ、シームを記録して進む手順へ導く。
 - deny-mattpocock-implement.sh: 対象リポの docs/agents/dev-workflow.md で有効にしたときだけ /implement を止める。
 """
@@ -73,7 +73,7 @@ class TestPrReviewDispatchHook:
 
     def test_mcp_creation_of_an_issue_branch_gets_the_dispatch_reminder(self) -> None:
         ctx = dispatch_context(run_dispatch(mcp_payload("claude/issue-1429")))
-        assert "PR 作成後の自動レビュー払い出し" in ctx
+        assert "PR 作成後の自動レビューdispatch" in ctx
         assert "#1429" in ctx and "claude/issue-1429" in ctx
         path = HOOKS.parent / "skills" / "create-ccw-session" / "child-review-dispatch.md"
         assert str(path) in ctx and path.is_file()
@@ -115,7 +115,7 @@ class TestPrReviewDispatchHook:
         assert "head" in proc.stderr
 
     def test_missing_python3_is_loud_not_silent(self, tmp_path: Path) -> None:
-        # python3 が無いのに黙って成功すると、この hook が防ぎたい「レビューが払い出されないまま止まる」が起きる。
+        # python3 が無いのに黙って成功すると、この hook が防ぎたい「レビューがdispatch されないまま止まる」が起きる。
         bindir = tmp_path / "bin"
         bindir.mkdir()
         for tool in ("bash", "cat", "dirname"):
@@ -232,7 +232,7 @@ class TestTddSeamPolicy:
         ctx = out["additionalContext"]
         assert "AskUserQuestion を出さない" in ctx and "返事を待たない" in ctx
         assert "claude/issue-54" in ctx
-        assert "払い出された tdd のシーム" in ctx
+        assert "dispatch された tdd のシーム" in ctx
 
     def test_paths_in_the_policy_point_at_real_plugin_files(self, tmp_path: Path) -> None:
         # 修正側が読む先（child-tdd-seam.md・standards.md）は、プラグインの実ファイルの絶対パスで渡す。
@@ -288,13 +288,13 @@ class TestTddSeamPolicy:
 
 
 class TestTddSeamPolicyReviewDispatchReminder:
-    """#74 の保険: hooks.json の新しい登録が効く前でも、既存の Skill 登録の本体から払い出しを思い出させる。"""
+    """#74 の保険: hooks.json の新しい登録が効く前でも、既存の Skill 登録の本体からdispatch を思い出させる。"""
 
     @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs", "mattpocock-skills:prototype"])
     def test_flows_on_an_issue_branch_are_reminded_of_the_review_dispatch(self, tmp_path: Path, skill: str) -> None:
         proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "PR 作成後の自動レビュー払い出し" in ctx
+        assert "PR 作成後の自動レビューdispatch" in ctx
         assert "claude/issue-74" in ctx
 
     @pytest.mark.parametrize(
@@ -313,7 +313,7 @@ class TestTddSeamPolicyReviewDispatchReminder:
     def test_tdd_keeps_the_seam_policy_and_also_gets_the_reminder(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "払い出された tdd のシーム" in ctx and "PR 作成後の自動レビュー払い出し" in ctx
+        assert "dispatch された tdd のシーム" in ctx and "PR 作成後の自動レビューdispatch" in ctx
 
 
 class TestTddSeamPolicyRepoSpecificFlows:
@@ -334,8 +334,8 @@ class TestTddSeamPolicyRepoSpecificFlows:
         repo = self._repo_with_flows(tmp_path / "r", "- `dl-ab-cycle`\n- `other-flow`")
         proc = run_seam("dl-ab-cycle", cwd=repo)
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "PR 作成後の自動レビュー払い出し" in ctx
-        assert "払い出された tdd のシーム" not in ctx
+        assert "PR 作成後の自動レビューdispatch" in ctx
+        assert "dispatch された tdd のシーム" not in ctx
         assert "push 前に流すコマンド" in ctx and self.PUSH_LINE in ctx
 
     @pytest.mark.parametrize("skill", ["unlisted-flow", "dev-workflow:review-dialogue", "mattpocock-skills:code-review"])
@@ -347,7 +347,7 @@ class TestTddSeamPolicyRepoSpecificFlows:
     def test_without_the_heading_only_the_builtin_flows_count(self, tmp_path: Path) -> None:
         repo = self._repo_with_flows(tmp_path / "r", None)
         assert run_seam("dl-ab-cycle", cwd=repo).stdout == ""
-        assert "払い出し" in run_seam("mattpocock-skills:prototype", cwd=repo).stdout
+        assert "dispatch" in run_seam("mattpocock-skills:prototype", cwd=repo).stdout
 
     @pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:diagnosing-bugs"])
     def test_builtin_flows_also_get_the_push_command_line(self, tmp_path: Path, skill: str) -> None:
@@ -360,14 +360,14 @@ RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
 
 
 def rendered_reminder(issue: int) -> str:
-    """tdd-seam-policy が差し込むはずの払い出し文。正本（pr_creation の render サブコマンド）に直接聞く。"""
+    """tdd-seam-policy が差し込むはずの dispatch 文。正本（pr_creation の render サブコマンド）に直接聞く。"""
     proc = subprocess.run([sys.executable, "-m", "pr_creation", "render", "--plugin-root", str(PLUGIN), "--issue", str(issue)],
                           cwd=SCRIPTS, capture_output=True, text=True, check=True)
     return proc.stdout.strip()
 
 
 class TestTddSeamPolicyReusesTheDispatchRendering:
-    """#161: 払い出しの差し込み文は pr_creation の render が正本。tdd 側はそれをそのまま 1 回だけ差し込む。"""
+    """#161: dispatch の差し込み文は pr_creation の render が正本。tdd 側はそれをそのまま 1 回だけ差し込む。"""
 
     def test_reminder_is_the_rendering_embedded_once_with_the_runbook_rules(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
@@ -377,7 +377,7 @@ class TestTddSeamPolicyReusesTheDispatchRendering:
         assert rules and rules in expected
         assert expected in ctx
         # 旧文面が shell 側に足し直されると、同じ句が 2 回出る
-        assert ctx.count("PR 作成後の自動レビュー払い出し") == expected.count("PR 作成後の自動レビュー払い出し")
+        assert ctx.count("PR 作成後の自動レビューdispatch") == expected.count("PR 作成後の自動レビューdispatch")
         assert ctx.count("対象 issue: #74") == expected.count("対象 issue: #74")
 
     def test_gh_api_instruction_is_separated_from_the_rules(self, tmp_path: Path) -> None:

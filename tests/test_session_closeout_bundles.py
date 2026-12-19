@@ -293,7 +293,7 @@ class TestIssueFilterWithoutSessionContext:
 
 
 class TestPrTaggedSessions:
-    """issue を持たない PR のレビュー払い出しは `pr-<番号>` タグで束ねる（#25）。"""
+    """issue を持たない PR のレビューdispatch は `pr-<番号>` タグで束ねる（#25）。"""
 
     def test_pr_tag_makes_a_pr_bundle(self) -> None:
         rows = [_row("rev", tags=["review-dialogue", "pr-36"], revision="claude/sweet-hopper-xfhls6")]

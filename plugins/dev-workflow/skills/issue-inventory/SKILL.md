@@ -1,6 +1,6 @@
 ---
 name: issue-inventory
-description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」「open issue を整理したい」「次に払い出す issue を選びたい」で発動。"
+description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」「open issue を整理したい」「次に dispatch する issue を選びたい」で発動。"
 allowed-tools: Bash(gh api:*)
 ---
 
@@ -13,7 +13,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 ## 発動トリガー
 
 - 「issue を棚卸して」「issue の棚卸し」
-- 「次に何を着手すべきか」「次に払い出す issue を選びたい」
+- 「次に何を着手すべきか」「次に dispatch する issue を選びたい」
 - 「open issue を整理したい」
 - スラッシュコマンド `/issue-inventory`（プラグイン名つきの正式名は `/dev-workflow:issue-inventory`）
 
@@ -27,7 +27,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 
 **操作手段（GitHub の場合）**: `issue-tracker.md` の有無や記述に関係なく、実行環境で決める。`gh api`（REST）を使う。クラウドの実行環境では GraphQL が通らず、`gh issue` / `gh pr` などの porcelain も使えない。`gh` が無ければユーザーに伝えて停止する（→ [判断 0012](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0012-github-operations-use-gh-api-rest.md)）。以降の手順の「ラベル取得操作」などは、ここで決めた手段で行う。
 
-対象リポジトリに `docs/agents/triage-labels.md` があれば、ここで一緒に読む。手順 3・4・7 の**リポジトリ固有の扱い**（棚卸しで除外するラベル、払い出せないラベル、評価の補正）はそこに書かれている。
+対象リポジトリに `docs/agents/triage-labels.md` があれば、ここで一緒に読む。手順 3・4・7 の**リポジトリ固有の扱い**（棚卸しで除外するラベル、dispatch できないラベル、評価の補正）はそこに書かれている。
 
 ### 2. ラベルの存在を確認する
 
@@ -49,7 +49,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 - `observation`（観察 issue。着手の対象ではなく、手順 6b で別に扱う）
 - `docs/agents/triage-labels.md` が「棚卸しで除外する」と定めたラベル（例: 外部の上流待ち）
 
-`docs/agents/triage-labels.md` が「子セッションへ払い出せない」と定めたラベル（例: `ready-for-human`）は**除外しない**。人が着手すれば進むので候補に挙げてよいが、手順 7 の `/create-ccw-session` 行は付けない。
+`docs/agents/triage-labels.md` が「子セッションへ dispatch できない」と定めたラベル（例: `ready-for-human`）は**除外しない**。人が着手すれば進むので候補に挙げてよいが、手順 7 の `/create-ccw-session` 行は付けない。
 
 ### 4. 2 軸で評価して 5〜8 件に粗選びする
 
@@ -74,7 +74,7 @@ Use this skill when: open な issue が多く溜まり、どれから着手す�
 - 一部だけ済んでいる場合は、残りが何かを候補の行に注記する。
 - `git` が使えない（リポジトリ内でない・`origin` や `origin/main` が無い等）ときはこの確認を飛ばし、出力に「main のコミット確認を飛ばしました」と 1 行添える（停止しない）。
 
-残った候補を**領域が被らないよう散らして** 3〜5 件に絞る。同じ領域（例: 同じディレクトリ配下）の issue を複数同時に候補へ並べない。候補の段階で領域が被っていると、後で `/create-ccw-session` などで同時に払い出したときに 2 つの子セッションが同じファイルを別々に直して衝突しうる。
+残った候補を**領域が被らないよう散らして** 3〜5 件に絞る。同じ領域（例: 同じディレクトリ配下）の issue を複数同時に候補へ並べない。候補の段階で領域が被っていると、後で `/create-ccw-session` などで同時に dispatch したときに 2 つの子セッションが同じファイルを別々に直して衝突しうる。
 
 ### 6. 陳腐化・重複を拾う
 
@@ -109,7 +109,7 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 ```
 ## 1. 次の候補（3〜5 件）
    番号・タイトル・緊急度と重要度の置き方（各 1 行）・依存の有無
-   末尾: /create-ccw-session #NNN   ← そのスキルが在る repo でのみ。払い出せないラベルの issue には付けない
+   末尾: /create-ccw-session #NNN   ← そのスキルが在る repo でのみ。dispatch できないラベルの issue には付けない
 
 ## 2. 書き込み提案（承認後まとめて実行）
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
@@ -128,5 +128,5 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 - **出力は揮発させ、台帳を作らない。** 別の場所に一覧を書くと、その一覧と issue の実態を同期する仕事が新たに発生し、誰もやらなくなって腐る。判断は issue 自身にラベルとコメントで残す。
 - **見送りは `deferred` ラベル（自動復活しない）。** コメントのみだと手順 3 の浅い舐めでは見えず、次回また同じ issue を候補に挙げてしまう。`wontfix` は「対応しない」であり「今はやらない」より強く意味が違うため流用しない。N 日での自動復活もしない（見送った理由が解決していないのに戻ってきて、また見送るだけになる）。
 - **優先度ラベル（`P0`〜`P2` 等）は導入しない。** 緊急度は時間とともに変わる（例: CI が直れば緊急度は消える）ため、固定ラベルは同じように腐る。毎回その場で評価する。
-- **払い出しは繋がない。** 打てる形のコマンド行を添えるだけで、内部から `/create-ccw-session` を呼ばない。承認が 2 種類になるうえ、誤った払い出しは後始末（`archive_session` 等）が要る。
+- ** dispatch は繋がない。** 打てる形のコマンド行を添えるだけで、内部から `/create-ccw-session` を呼ばない。承認が 2 種類になるうえ、誤った dispatch は後始末（`archive_session` 等）が要る。
 - **repo 非依存。** tracker もラベルも実行時に発見し、無ければ劣化して動く（ラベル無しモードなど）。このスキル本文は特定の issue 番号や `[meta]` のような命名規約に依存しない。共有プラグイン `dev-workflow` として配るので、各 repo はコピーしない。導入はユーザー設定か、クラウド環境の Setup script で行う（リポの `.claude/settings.json` では有効化されない。配布元の README を参照）。

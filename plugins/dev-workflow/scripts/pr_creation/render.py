@@ -1,4 +1,4 @@
-"""レビュー払い出しの差し込み文。"""
+"""レビューdispatch の差し込み文。"""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool 
         else (f"claude/issue-{issue} の PR（draft）を作ったら、subscribe してターンを終える前に、", "自分で")
     )
     msg = lead
-    msg += f"オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の {plugin_root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー払い出し」を"
+    msg += f"オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の {plugin_root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビューdispatch」を"
     msg += f"{verb}実行せよ（対象 issue: #{issue}、ブランチ claude/issue-{issue}）。"
     msg += f"scripts/ci/session_closeout.sh --plugin-root {plugin_root} counterpart --want reviewer --issue {issue} を実行し、出力の call 行を全部呼んで、最後の rerun 行の引数を付けて同じコマンドを再実行する"
-    msg += "（結果と --since・払い出した子はスクリプトが記録と自分の get_session から読む。判定が出るまで繰り返す。"
+    msg += "（結果と --since・dispatch した子はスクリプトが記録と自分の get_session から読む。判定が出るまで繰り返す。"
     msg += "呼び方と終了コードの扱いは review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
-    msg += "found なら既に走っているので払い出さない。none なら create_session を 1 回呼ぶ。"
-    msg += "ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら払い出さずに人へ渡す。判定を自分で書き直さない。"
+    msg += "found なら既に走っているので dispatch しない。none なら create_session を 1 回呼ぶ。"
+    msg += "ambiguous、または中継が無い・失敗・get_session の呼び出し失敗ならdispatch せずに人へ渡す。判定を自分で書き直さない。"
     msg += "create_session が auto モードの分類器に拒否された（automode-blocked）ときは、迂回せず止まり、何をしたいかと要る許可（mcp__claude-code-remote__create_session の許可ルール）をオーナーに伝えて待つ。"
-    msg += "伝え方と許可後の再実行は child-review-dispatch.md「PR 作成後の自動レビュー払い出し」が正本。"
-    msg += "払い出したあと、最初のスレッド返信・push・ポークより前に、child-review-dispatch.md 手順 3 のコードブロックに従い、場面ごとに runbook_section.py で review-dialogue の runbook の節を引く（runbook は通して読まない）。"
+    msg += "伝え方と許可後の再実行は child-review-dispatch.md「PR 作成後の自動レビューdispatch」が正本。"
+    msg += "dispatch したあと、最初のスレッド返信・push・ポークより前に、child-review-dispatch.md 手順 3 のコードブロックに従い、場面ごとに runbook_section.py で review-dialogue の runbook の節を引く（runbook は通して読まない）。"
     # 規則の本文（`/code-review` を回さない旨も含む）は runbook の節が正本。節を読めたときだけ差し込む。
     # 読めないときは、上の「手順 3 に従って節を引く」の案内だけが残る（規則の写しは持たない）。
     if rules:

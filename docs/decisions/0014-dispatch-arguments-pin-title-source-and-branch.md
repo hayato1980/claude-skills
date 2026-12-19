@@ -1,4 +1,4 @@
-# 0014: 払い出しの引数で、title・prompt・source_url・outcome_branch を固定する
+# 0014: dispatch の引数で、title・prompt・source_url・outcome_branch を固定する
 
 ## 決めたこと
 
@@ -12,4 +12,4 @@
 
 ## なぜか
 
-`title`・`outcome_branch` の形は、払い出した後に人と道具が子を探す鍵になる。`session-closeout`・`counterpart`・セッション一覧のどれも、この形を前提に引く。
+`title`・`outcome_branch` の形は、dispatch した後に人と道具が子を探す鍵になる。`session-closeout`・`counterpart`・セッション一覧のどれも、この形を前提に引く。

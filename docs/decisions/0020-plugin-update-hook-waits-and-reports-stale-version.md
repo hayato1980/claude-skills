@@ -2,7 +2,7 @@
 
 ## 背景
 
-クラウド環境の Setup script の結果はキャッシュされる。そのため、セッションは古い版の dev-workflow で起動しうる。SessionStart hook（`update-plugins`）は背景で更新していたが、そのプロセスのスキルの base directory は古い版のままだった。スクリプトの中継も `--plugin-root`（[0010](./0010-dispatch-gate-lives-in-one-script.md)「手放したもの（#92）」）で古い版の本体を呼んだ。その結果、マージ済みの修正が親にも、払い出した子にも届かなかった（#234）。
+クラウド環境の Setup script の結果はキャッシュされる。そのため、セッションは古い版の dev-workflow で起動しうる。SessionStart hook（`update-plugins`）は背景で更新していたが、そのプロセスのスキルの base directory は古い版のままだった。スクリプトの中継も `--plugin-root`（[0010](./0010-dispatch-gate-lives-in-one-script.md)「手放したもの（#92）」）で古い版の本体を呼んだ。その結果、マージ済みの修正が親にも、dispatch した子にも届かなかった（#234）。
 
 再現（設定を複製し、キャッシュを古い版に戻して `claude -p` を起動する）で、決定の根拠になる 2 点が分かった。
 

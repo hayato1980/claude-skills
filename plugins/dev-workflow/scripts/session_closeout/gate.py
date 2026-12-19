@@ -1,4 +1,4 @@
-"""`gate`: issue を子のセッションへ払い出してよいかを判定する（create-ccw-session の払い出す前の門）。
+"""`gate`: issue を子のセッションへ dispatch してよいかを判定する（create-ccw-session の dispatch する前の門）。
 
 既定ではセッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも `get_session` も同じ）。
 結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備。
@@ -24,7 +24,7 @@ from .listing import read_details, read_pages, read_statuses
 from .judge import DispatchRecord, IssueState
 from .loop import EXIT_HANDOFF, Handoff, Results, Stop, Verdict, drive, open_results, require_self_id
 
-# 実装の PR が出たあとに払い出すので、マージ済み PR があっても spec とはみなさない。
+# 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
 REVIEW_FLOW = "review-dialogue"
 
@@ -61,7 +61,7 @@ class Options:
     since: datetime | None
     allow_duplicate: bool
     state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは使わない）
-    records: tuple[DispatchRecord, ...] = ()  # issue に残された払い出しの記録。あれば一覧の代わりに読む
+    records: tuple[DispatchRecord, ...] = ()  # issue に残された dispatch の記録。あれば一覧の代わりに読む
 
 
 def solve(results: Results, o: Options) -> Verdict | Stop:
@@ -69,7 +69,7 @@ def solve(results: Results, o: Options) -> Verdict | Stop:
         # 重複は通すと決まっているので、セッションを確かめる呼び足しも頼まない。
         return _verdict(_stops(o, []))
     if o.records:
-        # 払い出しの記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
+        # dispatch の記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
         return _verdict(_stops(o, _recorded_duplicates(results, o)))
     pages = read_pages(results, o.since)
     validate_buckets(pages)
@@ -87,7 +87,7 @@ def _verdict(stops: list[str]) -> Verdict | Stop:
 
 def _blocks(o: Options, same_flow: bool, other_pusher: bool) -> bool:
     """同じフロー語なら重複。修正側（push する側）は、フロー語が違っても同じ `claude/issue-<番号>` に push するので、他の修正側も重複。
-    レビュー側は push しないので、レビューの払い出しは同じフローの重複だけを見る。"""
+    レビュー側は push しないので、レビューの dispatch は同じフローの重複だけを見る。"""
     return same_flow if o.flow == REVIEW_FLOW else same_flow or other_pusher
 
 
@@ -120,9 +120,9 @@ def _stops(o: Options, duplicates: list[str]) -> list[str]:
     stops += duplicates
     if o.state and o.state.state == "open" and any(p.merged for p in o.state.prs):
         merged = ", ".join(f"#{p.number}" for p in o.state.prs if p.merged)
-        stops.append(f"stop spec-issue open な issue にマージ済み PR（{merged}）がある。spec とみなして払い出さない。"
-                     "残りを `/to-tickets` で割ってから、割ったチケットを払い出す"
-                     "（オーナーが「このまま払い出す」と明示したときだけ --allow-spec で通す）")
+        stops.append(f"stop spec-issue open な issue にマージ済み PR（{merged}）がある。spec とみなして dispatch しない。"
+                     "残りを `/to-tickets` で割ってから、割ったチケットを dispatch する"
+                     "（オーナーが「このまま dispatch する」と明示したときだけ --allow-spec で通す）")
     return stops
 
 
@@ -130,16 +130,16 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     """`make_fetch` は対象リポ（owner/repo）から issue の取得関数を作る（入口が渡す。GitHub に触るのは入口側）。"""
     ap = argparse.ArgumentParser(prog="session_closeout.sh gate", description=__doc__)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
-    ap.add_argument("--issue", type=int, required=True, help="払い出す issue 番号")
+    ap.add_argument("--issue", type=int, required=True, help="dispatch する issue 番号")
     ap.add_argument("--flow", required=True, help="フロー語（プラグイン名の接頭辞なし）")
     ap.add_argument("--self-id", default=default_self_id(), help="除外する自分の session id（既定は環境変数から）")
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--allow-spec", action="store_true",
-                    help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま払い出す」と明示したとき")
+                    help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま dispatch する」と明示したとき")
     ap.add_argument("--allow-duplicate", action="store_true",
                     help="同じ issue の重複セッション（修正側＝push する側、またはレビューの同じフロー）が走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル（予備）")
-    ap.add_argument("--since", help="払い出す issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
+    ap.add_argument("--since", help="dispatch する issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
                     "読んだ最も古い行がこれより前に届いたら、続きのページを読まずに判定する（重複セッションは issue より前には作られない）")
     ap.add_argument("--cursor", help="記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）")
     args = ap.parse_args(argv)
@@ -147,7 +147,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
         repo = args.repo or default_repo()
         self_id = require_self_id(args.self_id)
         since = parse_timestamp(args.since) if args.since else None
-        # issue の払い出しの記録（コメント）も同じ取得で読むので、`--since` があっても取る。
+        # issue の dispatch の記録（コメント）も同じ取得で読むので、`--since` があっても取る。
         try:
             state = make_fetch(repo)(args.issue)
         except (OSError, KeyError, json.JSONDecodeError) as e:
@@ -158,7 +158,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     except (ValueError, Handoff) as e:
         print(e, file=sys.stderr)
         return EXIT_HANDOFF
-    # spec の判定は払い出すフローだけ（レビューは、実装の PR が出たあとに払い出すのでマージ済み PR があっても spec ではない）。
+    # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
     spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
     o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
     return drive(lambda r: solve(r, o), results)

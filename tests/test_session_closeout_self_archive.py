@@ -39,8 +39,8 @@ def _run(tmp_path: Path, capsys: pytest.CaptureFixture[str], triggers: list[dict
 
 
 def test_unrelated_trigger_aimed_at_me_keeps_me(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    rc, out = _run(tmp_path, capsys, [_trigger("来週の払い出し", ME)])
-    assert (rc, out) == (0, "keep-self 来週の払い出し")
+    rc, out = _run(tmp_path, capsys, [_trigger("来週の dispatch", ME)])
+    assert (rc, out) == (0, "keep-self 来週の dispatch")
 
 
 def test_only_this_prs_roundtrip_check_in_does_not_keep_me(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -75,10 +75,10 @@ def test_missing_self_id_stops_instead_of_guessing(tmp_path: Path, capsys: pytes
 
 
 def test_result_wrapped_in_the_saved_envelope_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    body = json.dumps({"ccr": {"data": [_trigger("来週の払い出し", ME)], "has_more": False}})
+    body = json.dumps({"ccr": {"data": [_trigger("来週の dispatch", ME)], "has_more": False}})
     f = _write(tmp_path, "t.json", f'<other-session nonce="x" untrusted="true">\nデータ\n    {body}\n</other-session nonce="x">\n')
     rc = main(["self-archive", "--pr", "95", str(f)])
-    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")
+    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の dispatch")
 
 
 @pytest.mark.parametrize("text", ["これは JSON ではない", json.dumps({"ccr": {"triggers": []}})])
@@ -104,9 +104,9 @@ def test_unfinished_paging_asks_for_the_next_page_with_exit_2(tmp_path: Path, ca
 
 def test_trigger_on_a_later_page_is_not_missed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     p1 = _write(tmp_path, "p1.json", json.dumps({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"}))
-    p2 = _write(tmp_path, "p2.json", json.dumps({"data": [_trigger("来週の払い出し", ME)], "has_more": False}))
+    p2 = _write(tmp_path, "p2.json", json.dumps({"data": [_trigger("来週の dispatch", ME)], "has_more": False}))
     rc = main(["self-archive", "--pr", "95", str(p1), str(p2)])
-    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の払い出し")
+    assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の dispatch")
 
 
 # --- 呼び足し（記録モード）。結果ファイルを渡さず、記録から読む ---
@@ -133,10 +133,10 @@ def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
 def test_rerun_reads_the_result_from_the_record_and_decides(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    result = _envelope({"data": [_trigger("来週の払い出し", ME)], "has_more": False})
+    result = _envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
     _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", result)])
     rc, out, _ = _self_archive(capsys, "--cursor", "start")
-    assert (rc, out) == (0, ["keep-self 来週の払い出し"])
+    assert (rc, out) == (0, ["keep-self 来週の dispatch"])
 
 
 def test_rerun_asks_for_the_next_page_with_the_cursor_and_does_not_decide_early(
@@ -152,11 +152,11 @@ def test_trigger_on_the_second_page_is_found_through_the_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     p1 = _envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
-    p2 = _envelope({"data": [_trigger("来週の払い出し", ME)], "has_more": False})
+    p2 = _envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
     _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", p1),
                                         _call("list_triggers", "t2", {**PAGE_1_ARGS, "cursor": "CUR1"}), _result("t2", p2)])
     rc, out, _ = _self_archive(capsys, "--cursor", "start")
-    assert (rc, out) == (0, ["keep-self 来週の払い出し"])
+    assert (rc, out) == (0, ["keep-self 来週の dispatch"])
 
 
 def test_missing_self_id_in_record_mode_stops_before_asking(

@@ -380,12 +380,12 @@ def test_hand_trimmed_rows_without_status_bucket_still_find_the_counterpart(
 
 def _child_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = ISSUE_BRANCH, archived: bool = False,
                   parent: str | None = "cse_unrelated") -> str:
-    # 自分が払い出したレビュー側: revision が対象ブランチで、parent_session_id が自分（既定）。
+    # 自分がdispatch したレビュー側: revision が対象ブランチで、parent_session_id が自分（既定）。
     return _parent_detail(tmp_path, sid, tags=tags, revision=revision, archived=archived, parent=parent)
 
 
 def test_reviewer_is_found_from_the_child_without_reading_any_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # 払い出したレビュー側の id を渡せば、一覧を遡らずに決まる（#106）。
+    # dispatch したレビュー側の id を渡せば、一覧を遡らずに決まる（#106）。
     detail = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--child", "session_rev", detail], capsys)
     assert (rc, out.strip()) == (0, "found session_rev")
@@ -395,7 +395,7 @@ def test_reviewer_is_found_from_the_child_without_reading_any_page(tmp_path: Pat
     {"tags": ["issue-49"], "revision": "main"},          # 子がレビュー側でない（対象ブランチではない）
     {"tags": ["issue-49"], "archived": True},            # 子がアーカイブ済み
     {"tags": ["issue-7"]},                               # 子が別の issue のセッション
-    {"tags": ["issue-49"], "parent": "cse_someone_else"},  # 自分が払い出した子ではない
+    {"tags": ["issue-49"], "parent": "cse_someone_else"},  # 自分がdispatch した子ではない
     {"tags": ["issue-49"], "parent": None},              # 親が無い
 ], ids=["child-is-not-the-reviewer", "child-is-archived", "child-has-another-issue-tag", "child-has-another-parent", "child-has-no-parent"])
 def test_a_child_that_does_not_qualify_falls_back_to_reading_the_pages(
@@ -500,7 +500,7 @@ def test_children_fall_back_to_the_pages_together_with_since(tmp_path: Path, cap
 
 def test_reviewer_lookup_asks_for_my_session_and_the_children_in_one_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                              capsys: pytest.CaptureFixture[str]) -> None:
-    """記録から読む入口（`auto`）の 1 回目。自分の `get_session` と払い出した子の一覧は独立なので、1 回の出力にまとめる（#204）。"""
+    """記録から読む入口（`auto`）の 1 回目。自分の `get_session` と dispatch した子の一覧は独立なので、1 回の出力にまとめる（#204）。"""
     _transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
     rc = main(["counterpart", "--want", "reviewer", "--issue", "49", "--repo", REPO, "--cursor", "start"])
     out = capsys.readouterr().out.splitlines()

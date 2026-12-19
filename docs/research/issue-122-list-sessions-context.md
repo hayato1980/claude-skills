@@ -8,7 +8,7 @@
 - **問題の大きさは、#100 の時点の約 4 分の 1 になっている。** #100 で測った 1 回約 26k トークン（`limit=100` の時代）は、#98 で `limit=20` になって約 6.5k になった。#92 tdd の残り 19 回の呼び出しに当てはめると、約 50 万から約 12 万に減る（セッションの入力合計の約 1%）。**トークンだけを見れば、もう優先度の高い問題ではない。** この issue の値打ちは、終了コード 2 / 3 の呼び足しや予備の手順をエージェントにさせている構造を軽くすることのほうにある。
 - **A（PostToolUse hook で MCP の出力を差し替える）は、仕組みとしては動く。** この CCW コンテナの中で起こした `claude -p`（Claude Code 2.1.340）で、自作の MCP の出力を `updatedMCPToolOutput` でも `updatedToolOutput` でも差し替えられた。記録 jsonl に残ったのは**差し替えた後**で、元の出力は jsonl のどこにも残らなかった。ただし、**本物の `mcp__claude-code-remote__*` に効くかは未検証**（子の `claude -p` にはこの MCP が無く、このセッション自身の設定は変えなかった）。必要な項目だけに絞ると、20 件で 6.5k → 3.0k、`limit=100` で 25.4k → 11.8k トークン。半分弱にしかならない。
 - **B（スクリプトが API を直接叩く）は、今は不可。** セッションの API（`api.anthropic.com/v1/code/sessions`）は認証なしで 401。コンテナにある認証は、権限ルールで読むのを禁じられた場所のセッション用トークンだけ。
-- **C は大半がもう入っている。** `counterpart` の `--parent`（#83）と `--child`（#106）は、一覧を読まずに `get_session`（約 1.2k トークン）だけで相手を決める。残るのは、払い出し前の門 `gate`、レビュー払い出し前の既存確認、`retro-closeout`、`session-closeout`、それと `--child` の id を忘れたとき。加えて **`list_sessions(children=true)`** が使える。サーバー側で「このセッションが作ったセッション」だけに絞るので、子が無ければ結果は 100 字だった。
+- **C は大半がもう入っている。** `counterpart` の `--parent`（#83）と `--child`（#106）は、一覧を読まずに `get_session`（約 1.2k トークン）だけで相手を決める。残るのは、dispatch 前の門 `gate`、レビューdispatch 前の既存確認、`retro-closeout`、`session-closeout`、それと `--child` の id を忘れたとき。加えて **`list_sessions(children=true)`** が使える。サーバー側で「このセッションが作ったセッション」だけに絞るので、子が無ければ結果は 100 字だった。
 - **推奨:** C を最後まで通す（`--child` の id を会話の記憶に頼らず `children=true` で引けるようにし、`retro-closeout` も `--child` を使う）。A は全件を読む `session-closeout` と `gate` の 2 か所のためだけに入れる。ただし、本物の MCP で効くことを先に 1 回確かめる。D は採らない。B は前提が変わるまで保留。
 
 ## 前提の測り直し（runbook「実測」表 10 番）
@@ -123,7 +123,7 @@
 | 経路 | 中身 | 出典 |
 |---|---|---|
 | レビュー側 → 修正側 | 自分の `get_session()` で `parent_session_id` を読み、親を `get_session` で引いて `--parent` で渡す。修正側と確かめられれば一覧を読まない | runbook.md:52（手順 0）、`counterpart.py:96-100`、#83 |
-| 修正側 → レビュー側 | 自分が払い出したレビュー側の id（`create_session` の戻り値）を `--child` で渡す。`parent_session_id` が自分なら一覧を読まない | runbook.md:53（手順 0'）、`child-review-dispatch.md:23`、`counterpart.py:101-107`、#106 |
+| 修正側 → レビュー側 | 自分がdispatch したレビュー側の id（`create_session` の戻り値）を `--child` で渡す。`parent_session_id` が自分なら一覧を読まない | runbook.md:53（手順 0'）、`child-review-dispatch.md:23`、`counterpart.py:101-107`、#106 |
 
 往復のラウンドごとの「相手を引く」は、両側ともこの経路で `list_sessions` を呼ばずに済む形になっている。issue 本文の「往復のラウンドごとに両側が呼ぶ」は、#83 / #106 の後は**手順 0 / 0' が効かなかったときだけ**になっている。
 
@@ -131,9 +131,9 @@
 
 | 箇所 | 何のために | C で消せるか |
 |---|---|---|
-| `create-ccw-session` の門（`gate`、SKILL.md:76） | 同じ issue の重複セッションが無いか | **消せない。** 知らないセッション（別の親が払い出したもの）を探すので一覧が要る。`--since <issue の created_at>` で多くは 1 ページ |
-| `child-review-dispatch.md:18`（レビュー払い出し前の既存確認） | レビュー側が既に走っていないか | **一部。** 自分が払い出したものは `children=true` で引ける。親やオーナーが払い出したレビュー側は一覧が要る |
-| 手順 0' で id を忘れたとき（会話の圧縮・起こし直し） | 自分が払い出したレビュー側 | **消せる。** `children=true` で引き直せる（下） |
+| `create-ccw-session` の門（`gate`、SKILL.md:76） | 同じ issue の重複セッションが無いか | **消せない。** 知らないセッション（別の親がdispatch したもの）を探すので一覧が要る。`--since <issue の created_at>` で多くは 1 ページ |
+| `child-review-dispatch.md:18`（レビューdispatch 前の既存確認） | レビュー側が既に走っていないか | **一部。** 自分がdispatch したものは `children=true` で引ける。親やオーナーがdispatch したレビュー側は一覧が要る |
+| 手順 0' で id を忘れたとき（会話の圧縮・起こし直し） | 自分がdispatch したレビュー側 | **消せる。** `children=true` で引き直せる（下） |
 | `retro-closeout`（SKILL.md:41） | レビュー側の会話を読むため | **消せる。** 今は `--child` を使っておらず、`--since <issue の created_at>` で一覧を引く。古い issue では何ページも遡る |
 | `session-closeout`（`limit=100`、SKILL.md:30-35） | 全件の棚卸し | **消せない**（本来の用途） |
 | `hooks/impl/pr-review-dispatch.sh:135` の指示文 | 上の既存確認を指示する | 上に合わせて文を直す |
@@ -159,12 +159,12 @@
 
 | 部品 | 行数 | 持っているもの |
 |---|---:|---|
-| `create-ccw-session`（SKILL.md + 4 文書） | 166 + 97 | 払い出しの引数、門（`gate` を呼ぶだけ）、PR 作成後のレビュー払い出し、払い出し後の扱い |
+| `create-ccw-session`（SKILL.md + 4 文書） | 166 + 97 | dispatch の引数、門（`gate` を呼ぶだけ）、PR 作成後のレビューdispatch、dispatch 後の扱い |
 | `review-dialogue`（SKILL.md + runbook） | 97 + 482 | 往復の両側の手順。runbook 手順 1（相手を引く）が `list_sessions` の呼び方・`pull`・予備・終了コードの扱いの**正本**で、他のスキルはここを参照する |
 | `retro-closeout` / `session-closeout` | 67 / 189 | 締め。`session-closeout` は全件の束ねと判定 |
 | `issue-inventory` / `ready-merge` | 121 / 66 | `list_sessions` を使わない |
 | `scripts/session_closeout/`（`pull`・`counterpart`・`gate`・`events`・`self-archive`・束ね） | 1,224（`.py` 計） | 規則（判断 0008 / 0010）と、記録からの取り出し |
-| `hooks/impl/pr-review-dispatch.sh` | 145 | PR 作成直後にレビュー払い出しを思い出させる指示文。指示文の中に `list_sessions` の呼び方と終了コードが書かれている |
+| `hooks/impl/pr-review-dispatch.sh` | 145 | PR 作成直後にレビューdispatch を思い出させる指示文。指示文の中に `list_sessions` の呼び方と終了コードが書かれている |
 
 ### 重複と予備の手順
 
@@ -187,7 +187,7 @@
 
 ## 推奨案
 
-1. **C を最後まで通す。** 往復・retro・レビュー払い出し前の確認では、`list_sessions(mine=true)` の代わりに `list_sessions(children=true)` と `get_session` を使う。`--child` の id を会話の記憶に頼らない。`retro-closeout` も `--child` で引く。これで残る `mine=true` の一覧は `gate` と `session-closeout` の 2 か所、それと「自分が払い出していないレビュー側」を探すときだけになる。
+1. **C を最後まで通す。** 往復・retro・レビューdispatch 前の確認では、`list_sessions(mine=true)` の代わりに `list_sessions(children=true)` と `get_session` を使う。`--child` の id を会話の記憶に頼らない。`retro-closeout` も `--child` で引く。これで残る `mine=true` の一覧は `gate` と `session-closeout` の 2 か所、それと「自分がdispatch していないレビュー側」を探すときだけになる。
 2. **A は 2 か所のために、確かめてから入れる。** 本物の `claude-code-remote` で差し替えが効くことを 1 回確かめてから、`list_sessions` の matcher を `hooks.json` に足す。残す項目の一覧は `session_closeout` が持ち、hook はそれを呼ぶだけにする（規則を hook に写さない）。効果は約半分で、緊急ではない。
 3. **D は採らない。B は保留**（MCP 以外の認証の口ができたら見直す）。
 4. **runbook の記述を今の実測に合わせる。** 表 10 番（2.7KB、`session_context` が乗る、`limit=100` で 100 行）を直し、予備の手順（書き写し・項目の抜き出し）を、C と A の後に残すか決める。

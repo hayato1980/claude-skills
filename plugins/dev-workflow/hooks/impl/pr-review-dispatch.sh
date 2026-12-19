@@ -1,10 +1,10 @@
 #!/bin/bash
 #
 # PostToolUse hook (matcher: mcp__github__create_pull_request と Bash):
-# 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビュー払い出しを思い出させる。
+# 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビューdispatch を思い出させる。
 #
 # 背景: 手順は create-ccw-session の child-review-dispatch.md にあるが、子はこのスキルを発動しない。PR 作成直後は
-# ハーネスの「subscribe してターンを終える」が勝ち、レビューが払い出されないまま止まっていた。
+# ハーネスの「subscribe してターンを終える」が勝ち、レビューがdispatch されないまま止まっていた。
 # モデルが文書を読むかどうかに依存しないよう、PR 作成のタイミングで additionalContext を差し込む。
 #
 # 判定（PR の作成か・head は何か）と差し込み文は scripts/pr_creation/ の Python が持つ（#154）。この本体は
@@ -12,11 +12,11 @@
 #   - python3 を、利用側 cwd の同名モジュールに乗っ取られない形（scripts/ に cd して -m）で呼ぶ
 # だけ。判定の規則と経緯（#74・#116・#146 の B1）は scripts/pr_creation/detect.py の docstring に書く。
 # python3 が無い・Python が例外を出したときは、黙って成功にせず stderr に出して exit 1（non-blocking）。黙ると、この hook が
-# 防ぎたい「レビューが払い出されないまま止まる」がそのまま起きる。入力が読めない・判定対象外は何も出さず exit 0。
+# 防ぎたい「レビューがdispatch されないまま止まる」がそのまま起きる。入力が読めない・判定対象外は何も出さず exit 0。
 set -uo pipefail
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "pr-review-dispatch: python3 が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー払い出し」を手で実行してください。" >&2
+  echo "pr-review-dispatch: python3 が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビューdispatch」を手で実行してください。" >&2
   exit 1
 fi
 

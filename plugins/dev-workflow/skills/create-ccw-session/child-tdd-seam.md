@@ -1,6 +1,6 @@
-# 払い出された tdd のシーム
+# dispatch された tdd のシーム
 
-**読むのは、対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション**（払い出された修正側）。hook `tdd-seam-policy.sh` が、このファイルと `standards.md` の絶対パスを差し込む。直接作業（ブランチ名が乱数）では読まない —— 上流のとおり、会話にいるオーナーと合意する。
+**読むのは、対象ブランチ `claude/issue-<番号>` で `mattpocock-skills:tdd` を実行するセッション**（dispatch された修正側）。hook `tdd-seam-policy.sh` が、このファイルと `standards.md` の絶対パスを差し込む。直接作業（ブランチ名が乱数）では読まない —— 上流のとおり、会話にいるオーナーと合意する。
 
 上流 `tdd` の「シームを書き出してユーザーと合意する」を、次の手順で置き換える。会話にオーナーはいない。**AskUserQuestion を出さない。返事を待たない**（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。シームの意味・選び方・テストの書き方は上流 `tdd` のとおり。
 
@@ -47,4 +47,4 @@ draft PR を作る直前に、issue 本文の「完了条件」「反映が必�
 
 表の全行が埋まったら PR を作る。
 
-PR を作ったら、[`child-review-dispatch.md`](./child-review-dispatch.md) の「PR 作成後の自動レビュー払い出し」を行う。
+PR を作ったら、[`child-review-dispatch.md`](./child-review-dispatch.md) の「PR 作成後の自動レビューdispatch」を行う。

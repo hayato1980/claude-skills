@@ -2,21 +2,21 @@
 #
 # PostToolUse hook (matcher: Skill):
 # この本体は 2 つの役目を持つ。hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
-#   1. （本来の役目・判断 0009）払い出された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
-#      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「払い出された tdd のシーム」）を思い出させる。
+#   1. （本来の役目・判断 0009）dispatch された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
+#      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
 #   2. （#74 の保険・判断 0009 の追記）PR を作るフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
 #      「## PR を開くフローに足す行」に挙がったスキル。#235）が claude/issue-<N> で発動されたとき、
-#      PR 作成後のレビュー払い出しと、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
+#      PR 作成後のレビューdispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
 #
-# 背景（判断 0009）: 払い出された修正側の会話にはオーナーがいない。合意を求めて止まる・根拠が会話にしか
+# 背景（判断 0009）: dispatch された修正側の会話にはオーナーがいない。合意を求めて止まる・根拠が会話にしか
 # 残らない・レビュー基準に反するシームを選ぶ、が起きていた。修正側は create-ccw-session を発動しないので、
 # 文書に書くだけでは届かない。tdd を発動した時点で additionalContext を差し込む。
 #
 # 判定:
 #   - `tool_input.skill`（先頭の `/` は許す）が FLOWS_THAT_OPEN_A_PR のどれか、または対象リポの
 #     docs/agents/ccw-dispatch.md「## PR を開くフローに足す行」に挙がったスキルのときだけ（見出しが無い・読めないときは
-#     FLOWS_THAT_OPEN_A_PR だけ。#235）。tdd にはシームの手順を足し、全フローに共通でレビュー払い出しと
+#     FLOWS_THAT_OPEN_A_PR だけ。#235）。tdd にはシームの手順を足し、全フローに共通でレビューdispatch と
 #     push 前コマンドの一文を差し込む。code-review のように PR を作らないフロー（review-dialogue が呼ぶ）や、
 #     どちらにも挙がっていないスキルには何も出さない。
 #   - 現在のブランチが `claude/issue-<N>`（対象ブランチ）のときだけ。prompt では判定しない（#35）。
@@ -30,14 +30,14 @@
 set -uo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
-  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、create-ccw-session スキルの child-tdd-seam.md「払い出された tdd のシーム」を読んでください。" >&2
+  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、create-ccw-session スキルの child-tdd-seam.md「dispatch された tdd のシーム」を読んでください。" >&2
   exit 1
 fi
 
 input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
-# 払い出された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
+# dispatch された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
 FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling "
 
 dir="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
@@ -66,10 +66,10 @@ standards="${root}/skills/review-dialogue/standards.md"
 
 msg=""
 if [ "$skill" = "mattpocock-skills:tdd" ]; then
-  msg="あなたは claude/issue-${issue} で mattpocock-skills:tdd を実行する、払い出された修正側である。会話にオーナーはいない。"
+  msg="あなたは claude/issue-${issue} で mattpocock-skills:tdd を実行する、dispatch された修正側である。会話にオーナーはいない。"
   msg+="上流 tdd の「シームを書き出してユーザーと合意する」は、この指示で置き換える（上流の本文がこの後に読まれても同じ）。"
   msg+="AskUserQuestion を出さない。返事を待たない。"
-  msg+="最初のテストを書く前に ${section} の「払い出された tdd のシーム」を読み、その手順に従う。"
+  msg+="最初のテストを書く前に ${section} の「dispatch された tdd のシーム」を読み、その手順に従う。"
   msg+="Standards の基準文書 standards.md は ${standards} にある。"
 fi
 
@@ -77,16 +77,16 @@ fi
 msg+="${msg:+ }最初の push の前に、対象リポの docs/agents/review-dialogue.md の「## push 前に流すコマンド」を流す。"
 
 # 保険（#74）: hooks.json への新しい登録は効くまでに時間がかかるので、既存の登録のこの本体からも、
-# PR 作成後のレビュー払い出しを思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
+# PR 作成後のレビューdispatch を思い出させる。pr-review-dispatch 側で拾えたときと重複しても、
 # 既存のレビューの確認（counterpart）があるので 2 本は立たない。
-# 払い出しの文面と最低限の規則は pr_creation.render が正本（pr-review-dispatch と同じ）。python3 が無い・失敗したときは
+# dispatch の文面と最低限の規則は pr_creation.render が正本（pr-review-dispatch と同じ）。python3 が無い・失敗したときは
 # 黙らず stderr に出し、手順の場所だけを差し込む。
 if dispatch_msg="$(cd "$root/scripts" && python3 -m pr_creation render --plugin-root "$root" --issue "$issue")"; then
   msg+="${msg:+ }${dispatch_msg}"
 else
-  echo "tdd-seam-policy: 払い出しの文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビュー払い出し」を読んで実行してください。" >&2
-  msg+="${msg:+ }払い出しの手順は ${dispatch} の「PR 作成後の自動レビュー払い出し」（対象 issue: #${issue}）。"
+  echo "tdd-seam-policy: dispatch の文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビューdispatch」を読んで実行してください。" >&2
+  msg+="${msg:+ }dispatch の手順は ${dispatch} の「PR 作成後の自動レビューdispatch」（対象 issue: #${issue}）。"
 fi
-msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが払い出されないまま止まる）。"
+msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューがdispatch されないまま止まる）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'

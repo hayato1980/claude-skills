@@ -1,8 +1,8 @@
 # レビュー往復（修正側 ↔ レビュー側）
 
-払い出された `review-dialogue` セッションと、その PR を作ったセッションが、**PR 上のスレッドで合意に至るまで往復する**手順。**修正側とレビュー側の両方がこの 1 文書を読む**（作法が割れると往復が噛み合わないため、正準はここ 1 箇所に置く）。
+dispatch された `review-dialogue` セッションと、その PR を作ったセッションが、**PR 上のスレッドで合意に至るまで往復する**手順。**修正側とレビュー側の両方がこの 1 文書を読む**（作法が割れると往復が噛み合わないため、正準はここ 1 箇所に置く）。
 
-判断の記録は [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)・[0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)・[0003](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0003-findings-land-through-a-wrapper-skill.md)、払い出しの手順は [`create-ccw-session`](../create-ccw-session/SKILL.md)。
+判断の記録は [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)・[0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)・[0003](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0003-findings-land-through-a-wrapper-skill.md)、dispatch の手順は [`create-ccw-session`](../create-ccw-session/SKILL.md)。
 
 **リポ固有の設定は、対象リポの `docs/agents/review-dialogue.md` が持つ**（オーナーマージの基準表・CI が走る条件・push 前に流すコマンド）。本文書はその見出しを実行時に読む。無い・見出しが欠けているときは、推測せず、該当の手順に進む前に止まってユーザーに聞く。
 
@@ -10,11 +10,11 @@
 
 ## 役割
 
-**修正側**: その PR を作ったセッション。払い出された `tdd` の子でも、このリポジトリで直接作業しているセッションでも、`diagnosing-bugs` の子でもよい。**役割はセッションの出自ではなく PR に対する立場に宿る。**
+**修正側**: その PR を作ったセッション。dispatch された `tdd` の子でも、このリポジトリで直接作業しているセッションでも、`diagnosing-bugs` の子でもよい。**役割はセッションの出自ではなく PR に対する立場に宿る。**
 
-**レビュー側**: `review-dialogue` フローで払い出された子（opus）。上流 `mattpocock-skills:code-review` を包み、指摘を本文書の作法で PR スレッドへ着地させる（→ [`SKILL.md`](./SKILL.md)）。
+**レビュー側**: `review-dialogue` フローで dispatch された子（opus）。上流 `mattpocock-skills:code-review` を包み、指摘を本文書の作法で PR スレッドへ着地させる（→ [`SKILL.md`](./SKILL.md)）。
 
-往復が始まる条件は **レビューが払い出されたこと**であって、PR の作者が誰かではない。レビュー側は差分を読む前に作者を調べなくてよい。
+往復が始まる条件は **レビューがdispatch されたこと**であって、PR の作者が誰かではない。レビュー側は差分を読む前に作者を調べなくてよい。
 
 ---
 
@@ -32,7 +32,7 @@
                             （needs-owner-merge なら --no-merge で ready 化して CI を見届けて止める / CI 赤・コンフリクトなら draft に戻して往復へ。直すのは修正側）
             割れたまま 3 往復 → 決裂として人へ渡す → チェックインを消す（`roundtrip end`）→ 終了
             相手が来ない      → 打ち切りとして人へ渡す → チェックインを消す（`roundtrip end`）→ 終了
-            表に無い中身の判断が要る → オーナー判断待ちとして人へ渡す → チェックインを消す（`roundtrip end`）→ 終了（判断後はレビューを払い出し直す）
+            表に無い中身の判断が要る → オーナー判断待ちとして人へ渡す → チェックインを消す（`roundtrip end`）→ 終了（判断後はレビューを dispatch 直す）
                   ↓ マージ後、ポーク（オーナーマージなら merged イベント）で起床
 修正側      retro-closeout（retro → 承認表 → 着地 → レビュー側と自分をアーカイブ）
 ```
@@ -49,7 +49,7 @@
 
 **判定はスクリプトが持つ。** 候補の絞り込み・自分の除外・向き・曖昧なときの拒否は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart` の 1 か所だけにあり（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）、この文書にも他のスキルにも写さない。`call` 行を呼んで再実行する手順だけが prose に残る。
 
-`counterpart` を実行し、出力の **`call` 行を全部呼び**、最後の **`rerun` 行の引数**を付けて**同じコマンドを再実行**する。判定（終了コード 0）が出るまで繰り返す（→ [判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。結果はスクリプトがセッションの記録（jsonl）の起点より後から読むので、結果を保存・書き写さない。自分の親・払い出した子・`--since` もスクリプトが自分の `get_session` と `list_sessions(children=true)` から引く。
+`counterpart` を実行し、出力の **`call` 行を全部呼び**、最後の **`rerun` 行の引数**を付けて**同じコマンドを再実行**する。判定（終了コード 0）が出るまで繰り返す（→ [判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。結果はスクリプトがセッションの記録（jsonl）の起点より後から読むので、結果を保存・書き写さない。自分の親・dispatch した子・`--since` もスクリプトが自分の `get_session` と `list_sessions(children=true)` から引く。
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|fixer> --issue <番号> [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
@@ -63,7 +63,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <reviewer|
 - **1** → 呼び足しが失敗した・同じ呼び足しを 3 回頼んでも合う結果が無い・起点が記録に無い・引数が書き換えられた・入力の失敗。stderr の理由を読み、「相手を引けなかった」を明示して手順 3 へ進み、チェックインの中で人へ渡す。
 - **0** → 標準出力の 1 行で決める。
   - `found <session_id>` → それが相手。手順 2 へ。
-  - `none` → 相手が引けない（正常系。レビューがまだ払い出されていない、修正側がオーナーの手元セッションで `issue-<番号>` タグを持たない）。手順 2 を飛ばして 3 へ進む。
+  - `none` → 相手が引けない（正常系。レビューがまだ dispatch されていない、修正側がオーナーの手元セッションで `issue-<番号>` タグを持たない）。手順 2 を飛ばして 3 へ進む。
   - `ambiguous <id>,<id>,…` → **どれも起こさない。** 同じ issue に押す子が 2 本走っている異常事態なので、ポークは撃たずに手順 3 へ進み、チェックインの中で人へ渡す。新しい順などで 1 本選んではいけない（間違った相手を起こしても手順上は成功に見える）。
 
 上書き用の引数（`--since` は `--want reviewer` のときだけ、`--parent`、`--child`）と、記録を読めないとき（サブエージェントの中など）の予備（結果ファイルを渡す入口。`append-file` が出る）は、`counterpart --help` が正本で、ここには写さない。自分の記録を引けない修正側は、`--since` に対象の issue（または PR）の `created_at` を渡す。`gate` と `self-archive` も `counterpart` と同じく記録から直接読む。相手をスクリプトを通さず自分で決めない。
@@ -122,7 +122,7 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 起床を保証するのは[自己チェックイン](#3-自己チェックインを張り直す)で、購読ではない。レビュー側は人のコメントでは起きないので、次にポークかチェックインで起きたときに[レビュー側の手順 5](#5-修正側の返信に応える)で読む。
 
-**レビュー側が実装と同一セッション（自己レビュー）の場合は、そもそも運用の外にある。** 払い出された子は自分で `/code-review` を回さないので、自己レビューは正規の経路では起きない。それでも実際に自己レビューで走った場合は、手順 1（相手を引く）・手順 2（ポーク）は空振りする（`issue-<番号>` タグを持つ自分以外の非アーカイブ行が存在しない＝0 行）。そのセッションは PR を作った修正側でもあるので、ハーネスの自動購読が残る。
+**レビュー側が実装と同一セッション（自己レビュー）の場合は、そもそも運用の外にある。** dispatch された子は自分で `/code-review` を回さないので、自己レビューは正規の経路では起きない。それでも実際に自己レビューで走った場合は、手順 1（相手を引く）・手順 2（ポーク）は空振りする（`issue-<番号>` タグを持つ自分以外の非アーカイブ行が存在しない＝0 行）。そのセッションは PR を作った修正側でもあるので、ハーネスの自動購読が残る。
 
 ---
 
@@ -205,7 +205,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 - **基準表が無い・読めないときは、付けるかどうかを推測しない。** ユーザーに聞いて止まる。
 - **当たった行が判断の新設・変更なら、[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の承認依頼を出してから 7-2a へ進む。** 基準表の他の行は上の 1 行コメントだけでよい。
 - **ラベルの付与に失敗したら**（リポジトリにラベルが未作成。CCW からは作れない）、PR 本体に `[レビュー] needs-owner-merge 該当（ラベル未作成のため付与できず）: <該当した基準>` と書き、**ラベルが付いているものとして 7-2a へ進む**。
-- **表に無い「オーナーの判断待ち」はこのラベルに乗せない。** issue が「意図した変化はオーナー判断」としている差分、受け入れ条件の未達、証拠を省いた据え置きなど、**中身の判断**が要るものは、マージの承認ではないので [8](#8-決裂--打ち切り--人へ渡す) と同じ形で人へ渡す（PR 本体に `[レビュー] オーナー判断待ち` として何を判断してほしいかを書き、`ready-for-human` を付け、**draft のまま**、保留中のチェックインを消して終わる）。**このレビュー側はそこで終わり、判断を待たない。** オーナーは PR 上で判断を返し、`ready-for-human` を外して `/create-ccw-session #<番号> review-dialogue` で**レビューを払い出し直す**（差分の基準点は毎回 merge-base なので、新しいレビュー側がそのまま続きを読める）。待つ側にチェックインを残さないのは、判断が数日かかることがあり、その間チェックインを張り続ける根拠が無いため。
+- **表に無い「オーナーの判断待ち」はこのラベルに乗せない。** issue が「意図した変化はオーナー判断」としている差分、受け入れ条件の未達、証拠を省いた据え置きなど、**中身の判断**が要るものは、マージの承認ではないので [8](#8-決裂--打ち切り--人へ渡す) と同じ形で人へ渡す（PR 本体に `[レビュー] オーナー判断待ち` として何を判断してほしいかを書き、`ready-for-human` を付け、**draft のまま**、保留中のチェックインを消して終わる）。**このレビュー側はそこで終わり、判断を待たない。** オーナーは PR 上で判断を返し、`ready-for-human` を外して `/create-ccw-session #<番号> review-dialogue` で**レビューを dispatch 直す**（差分の基準点は毎回 merge-base なので、新しいレビュー側がそのまま続きを読める）。待つ側にチェックインを残さないのは、判断が数日かかることがあり、その間チェックインを張り続ける根拠が無いため。
 - **ラベルは誰が付けてもよい**（起票側・修正側・レビュー側）が、どの役割でも同じ基準表で判定する。**外せるのはオーナーだけ**で、Claude はどの役割でも外さない。
 
 #### 7-1a. 判断の新設・変更の承認依頼を出す
@@ -228,12 +228,12 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 
 **マージで変わる振る舞い**: <どのスキル・手順が、どう動くようになるか>
 
-承認ならこの PR をマージしてください（マージが承認の記録になります）。差し戻すなら、PR を draft に戻し、このスレッドに理由を返信し、`/create-ccw-session #<番号> review-dialogue` でレビューを払い出し直してください。
+承認ならこの PR をマージしてください（マージが承認の記録になります）。差し戻すなら、PR を draft に戻し、このスレッドに理由を返信し、`/create-ccw-session #<番号> review-dialogue` でレビューを dispatch 直してください。
 ```
 
 - **レビュー側は resolve しない。** オーナーの判断を待つもので、レビュー側の指摘ではない。合意の判定からも外す（→ [7](#7-合意--マージまで進める) 冒頭）。
 - **立て直さない。** 本手順 7 をやり直して（CI 赤で往復に戻った後など）ここへ再び来たとき、同じ判断の記録への承認依頼が既にあり、引用した「決めたこと」が head で変わっていなければ、新しく立てない。変わっていれば、古いスレッドに `[レビュー] 中身が変わったので新しい承認依頼に差し替えます` と返信してから、新しく立てる。
-- **差し戻しはオーナーが行う。** レビュー側は 7-2a の green でチェックインを消して（`roundtrip end`）終わり、修正側は承認依頼に返信しないので、差し戻しの返信を拾うセッションはいない。だからオーナー自身が、①PR を draft に戻し（修正側は ready の間は push しない）、②スレッドに理由を書き、③レビューを払い出し直す。払い出し直されたレビュー側は、承認依頼スレッドの差し戻し理由を読み、直すべきことを指摘スレッドとして立てて往復を始める（差分の基準点は毎回 merge-base なので、そのまま続きを読める）。
+- **差し戻しはオーナーが行う。** レビュー側は 7-2a の green でチェックインを消して（`roundtrip end`）終わり、修正側は承認依頼に返信しないので、差し戻しの返信を拾うセッションはいない。だからオーナー自身が、①PR を draft に戻し（修正側は ready の間は push しない）、②スレッドに理由を書き、③レビューを dispatch 直す。dispatch 直されたレビュー側は、承認依頼スレッドの差し戻し理由を読み、直すべきことを指摘スレッドとして立てて往復を始める（差分の基準点は毎回 merge-base なので、そのまま続きを読める）。
 - **セッションの応答にも同じビフォーアフターを書く。** 書くのは 7-2a の `green-no-merge` で終わるときで、スレッドを立てた時点では終わらない。
 
 #### 7-2a. オーナーマージ対象 —— ready 化し、CI を見届けて止める
@@ -305,7 +305,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 - **決裂**: 3 往復しても割れたままのスレッドが残った。**論点が対立している**ので、人は中身を裁定する。
 - **打ち切り**: 相手が来ない（→ [相手が来ないとき](#相手が来ないとき)）。**対立ではなく往復が成立していない**ので、人は修正側が生きているかを見る。
-- **オーナー判断待ち**: 7-1 の表に無い中身の判断（issue がオーナー判断とした golden の差分・受け入れ条件の未達など）が要る（→ [7-1](#7-1-オーナーマージ対象かを判定する)）。**対立でも不在でもない**ので、人は中身を判断し、レビューを払い出し直す。サマリは `[レビュー] オーナー判断待ち` として**何を判断してほしいか**を書く。
+- **オーナー判断待ち**: 7-1 の表に無い中身の判断（issue がオーナー判断とした golden の差分・受け入れ条件の未達など）が要る（→ [7-1](#7-1-オーナーマージ対象かを判定する)）。**対立でも不在でもない**ので、人は中身を判断し、レビューを dispatch 直す。サマリは `[レビュー] オーナー判断待ち` として**何を判断してほしいか**を書く。
 
 どれも手順は同じ:
 
@@ -332,17 +332,17 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 自分で `/code-review` は回さない。
 
-### 1. head が `claude/issue-<番号>` の PR を作ったら、まずレビューを自分で払い出す
+### 1. head が `claude/issue-<番号>` の PR を作ったら、まずレビューを自分で dispatch する
 
-**head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。`create-ccw-session` で払い出された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分自身で review-dialogue セッションを払い出す（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー払い出し」。プラグインの hook が PR 作成直後にこれを思い出させる）。
+**head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。`create-ccw-session` で dispatch された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分自身で review-dialogue セッションを dispatch する（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビューdispatch」。プラグインの hook が PR 作成直後にこれを思い出させる）。
 
-**PR は bash の `gh api repos/<o>/<r>/pulls` で直接作る（Python などの heredoc の中から呼ばない）。** hook は PR 作成の呼び出しをコマンド行から読むので、heredoc の中の呼び出しは拾えず、この払い出しが差し込まれないまま止まる（理由は `scripts/pr_creation/detect.py` の docstring）。
+**PR は bash の `gh api repos/<o>/<r>/pulls` で直接作る（Python などの heredoc の中から呼ばない）。** hook は PR 作成の呼び出しをコマンド行から読むので、heredoc の中の呼び出しは拾えず、この dispatch が差し込まれないまま止まる（理由は `scripts/pr_creation/detect.py` の docstring）。
 
-**それ以外の修正側はこの手順を飛ばす** —— head が `claude/issue-<番号>` でないセッション（ふつうの直接作業）はレビューを自分で払い出さない。線は prompt ではなく head ブランチで引く（`create_session` は `/` で始まる prompt を拒むので、prompt の文面は当てにならない）。レビューは引き続きオーナーが `/create-ccw-session #NNN review-dialogue` で別途払い出す。
+**それ以外の修正側はこの手順を飛ばす** —— head が `claude/issue-<番号>` でないセッション（ふつうの直接作業）はレビューを自分で dispatch しない。線は prompt ではなく head ブランチで引く（`create_session` は `/` で始まる prompt を拒むので、prompt の文面は当てにならない）。レビューは引き続きオーナーが `/create-ccw-session #NNN review-dialogue` で別途 dispatch する。
 
 ### 2. PR を作ったら必ず自己チェックインを張る
 
-**「レビューが払い出されたら張る」はトリガーが存在しない条件だった。** 払い出すのは親セッションで、[払い出したあと](../create-ccw-session/after-dispatch.md)が定めるとおり**親は払い出した子の往復を監視しない**ので、修正側はレビューが払い出されたことを自分では観測できない（手順 1 で自分がレビューを払い出した場合も、レビュー側がいつ動き出すかは観測できない点は同じ）。
+**「レビューがdispatch されたら張る」はトリガーが存在しない条件だった。** dispatch するのは親セッションで、[dispatch したあと](../create-ccw-session/after-dispatch.md)が定めるとおり**親は dispatch した子の往復を監視しない**ので、修正側はレビューがdispatch されたことを自分では観測できない（手順 1 で自分がレビューを dispatch した場合も、レビュー側がいつ動き出すかは観測できない点は同じ）。
 
 したがって、**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。まだレビュー側が居なければ「ラウンドの閉じ方」の手順 1（相手を引く）で相手を引けないので、ポークは飛ばして自己チェックインと購読だけ張る。
 
@@ -411,7 +411,7 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 
 - push の前に、CI と同じコマンドを手元で全部流し、PR 本文を差分に合わせる（→ [手順 9](#9-push-の前後に)）。赤い push を 1 回すると往復が丸 1 周増える。
 - レビュー側の CI 赤／コンフリクトのスレッドがあればそこへ `[修正] <区分>: <何をどう直したか（commit）>` と返信し、まだ無ければ PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` と書く。そのうえでラウンドを閉じる。
-- レビュー側がいない PR（オーナーの直接セッションでレビューを払い出していない）なら、セッションの応答でオーナーに「直して push した。CI を回し直すには draft → ready が要る」と伝える。修正側は ready にしない。
+- レビュー側がいない PR（オーナーの直接セッションでレビューを dispatch していない）なら、セッションの応答でオーナーに「直して push した。CI を回し直すには draft → ready が要る」と伝える。修正側は ready にしない。
 - CI を回すためだけの空 commit や、PR の close → reopen はしない。
 
 ### 5. ラウンドを閉じる
@@ -422,7 +422,7 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 
 ### 6. チェックインを使い切っても thread が 0 なら人へ渡す
 
-自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（払い出し忘れ、または払い出された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す（`roundtrip end`））。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
+自己チェックインで起きるたびに PR の review thread 数を見る。**指摘スレッドが 1 件も無いまま、チェックインのラダーを 4 回（5 → 10 → 20 → 40 分）使い切って**起きたら、レビュー側が来ていない（dispatch 忘れ、または dispatch された子が動いていない）とみなし、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、保留中のチェックインを消す（`roundtrip end`））。レビュー側の「打ち切り」（[相手が来ないとき](#相手が来ないとき)、チェックインを使い切っても相手が来ない）と鏡像の判定なので、上限をレビュー側と同じ回数に揃える。3 回（5 → 10 → 20 ＝ 35 分）にしないのは、同じ理由でこの短さを退けているため（[判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)） —— 修正側が待つ相手は起動・clone・上流 2 軸レビュー（sub-agent 2 本）まで走るレビュー側で、35 分は正常に働いている相手を切る長さになりえる。
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
@@ -488,11 +488,11 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 | 3 | 起こされた相手は GitHub 操作の手段を保つか | **保つ。** ポークで起きた子が issue の読み取りに成功した（記録時は MCP ツール。`gh api` での再確認は未実測） |
 | 4 | `run_once_at` はどこまで短く置けるか／実発火はいつか | **2 分後でも受理される**（`cron_expression` の「最短 1 時間」は掛からない）。**実発火の遅れは最大 60 秒、実測は 15〜59 秒**（n=5: 59 秒 ／ 15・16・29・53 秒）。**「約 60 秒」ではない** —— 中心値は 60 秒よりかなり小さい。実効遅延 ＝ 設定オフセット ＋ 最大 60 秒 |
 | 5 | 同じ PR を 2 セッションが購読でき、**両方にイベントが配信される**か | **登録は両方通る。封筒の到達は両方向で確認した** —— 初回の往復では「修正側 → レビュー側」のみ、2 回目の往復では**逆向き（レビュー側 → 修正側）の封筒も届いた**。**封筒は idle のセッションを起こす**（#103。ポークもチェックインも混ざらず、GitHub の封筒だけでターンが始まった例が 24 ターン中 16 ターンある。直前のターンの終了から 47 秒後に届いた修正側の返信 1 件で起きた例もある）。それでも**起床はポークで持ち、この配信には依存しない**。レビュー側は購読しない（[ラウンドの閉じ方 4](#4-購読してターンを終える)） |
-| 6 | 払い出された子が `subscribe_pr_activity` / `send_later` を持つか | **持つ**（`PushNotification` も） |
+| 6 | dispatch された子が `subscribe_pr_activity` / `send_later` を持つか | **持つ**（`PushNotification` も） |
 | 7 | 子に親と同じ PR 関連のハーネスルールが入るか | **入る**（`<wake reason="external-event">` 封筒、CI 赤時の扱い、自己チェックインの再武装まで同一） |
 | 8 | リモートセッションの生存時間 | **未確定。** ただし**消えたことは検出できる** —— 相手にバインドした Routine が `ended_reason: auto_disabled_session_gone` を残す（実例あり）。なお `last_run: FAILED` 単独が何を意味するかは**未実測** |
 | 9 | ハーネス直結の peer messaging（`ListAgents` / `SendMessage`）は兄弟セッションに届くか | **届かない。** 兄弟が 6 本 RUNNING でも `ListAgents` は 0 件を返す（CCW は 1 セッション 1 コンテナ） |
-| 10 | `list_sessions` は何件まで一度に引けるか | **何件まで返るかは `limit` で決まらない。** 2026-12 の実測（調査 #122）: `limit=20` で 20 行（約 1.2 万字・6.5K トークン）、`limit=100` で **76 行**（約 4.5 万字・2.5 万トークン、`has_more` 真、うちアーカイブ済み 64）。1 行は約 550〜580 字で、**行に `session_context` / `external_metadata` / `usage` は無い**（`get_session` にだけ載る。`counterpart` は候補ごとに `get_session` の `call` 行を出す → [手順 1](#1-相手を引く)）。ツール結果の大きさの上限を超えた結果がファイルに保存されるかは**環境による**: 2026-10-18 は保存されたが、2026-12 の CCW セッションでは保存されず**画面（文脈）に返った**（#98）。文脈に入った分は以後の API 呼び出しのたびに読み直されるので、**最初は `limit=20` で取り、終了コード 2 のときだけ `after_id` で呼び足す**。相手はほぼ直近にいて、`--since` が打ち切る。保存されたか画面に返ったかは、`counterpart` が記録から読むので見分けなくてよい（[手順 1](#1-相手を引く)）。`session-closeout` の束ねは `limit=100` のまま（理由は同スキル）。**20 は issue の目安をそのまま採った値で、1 ページ目で `found` / `pass` に届く割合は実測していない**（払い出しの相手は直近にいるはず、という前提）。足りなければ呼び足すだけなので、実測で合わなければこの値を直す |
+| 10 | `list_sessions` は何件まで一度に引けるか | **何件まで返るかは `limit` で決まらない。** 2026-12 の実測（調査 #122）: `limit=20` で 20 行（約 1.2 万字・6.5K トークン）、`limit=100` で **76 行**（約 4.5 万字・2.5 万トークン、`has_more` 真、うちアーカイブ済み 64）。1 行は約 550〜580 字で、**行に `session_context` / `external_metadata` / `usage` は無い**（`get_session` にだけ載る。`counterpart` は候補ごとに `get_session` の `call` 行を出す → [手順 1](#1-相手を引く)）。ツール結果の大きさの上限を超えた結果がファイルに保存されるかは**環境による**: 2026-10-18 は保存されたが、2026-12 の CCW セッションでは保存されず**画面（文脈）に返った**（#98）。文脈に入った分は以後の API 呼び出しのたびに読み直されるので、**最初は `limit=20` で取り、終了コード 2 のときだけ `after_id` で呼び足す**。相手はほぼ直近にいて、`--since` が打ち切る。保存されたか画面に返ったかは、`counterpart` が記録から読むので見分けなくてよい（[手順 1](#1-相手を引く)）。`session-closeout` の束ねは `limit=100` のまま（理由は同スキル）。**20 は issue の目安をそのまま採った値で、1 ページ目で `found` / `pass` に届く割合は実測していない**（dispatch の相手は直近にいるはず、という前提）。足りなければ呼び足すだけなので、実測で合わなければこの値を直す |
 | 11 | レビュー側（CCW の子）から `ready_wait_merge.sh` でマージまで通るか（`GH_TOKEN` が届くか、agent proxy が REST の merge を通すか） | **通る（green 経路で n=1）。** `GH_TOKEN` / `GITHUB_TOKEN` は CCW セッションに届いている（2026-10-12 に確認）。ある PR で、レビュー側の子が全スレッド resolve 後に `ready_wait_merge.sh` を実行し、**ready 化は proxy が GraphQL を 403 で止めたため REST shim（`ccr/ready_for_review`）へフォールバックして成功、CI green を待って `PUT /pulls/{n}/merge` も proxy を通ってマージされた**（resolve 03:32:24 → ready 03:32:39 → merge 03:36:16 UTC）。**未実走**: GraphQL がそのまま通る経路、CI 赤でレビュー側が draft に戻す経路。**ただし起動そのものが止まることがある**: 別の PR ではレビュー側の子（auto mode）が `git checkout … && git pull … && bash scripts/ci/ready_wait_merge.sh 1503` を叩き、ツール権限判定で拒否された（transcript の `tool_result_meta` が `non_execution_kind: automode-blocked` / `reason_type: classifier` / `decision: reject`。スクリプト内の HTTP 403 ではない）。その後オーナーが `/ready-merge` と打つと、同じ素の Bash 呼び出しが分類器を通ってマージまで進んだ。分類器は、ユーザーが明示的に頼んだかどうかで判定を変える。そのため、通る回と止まる回があった。直接セッションでも、PR の無いブランチで引数なしに叩くだけで `[Merge Without Review]` として拒否されることを再現した（2026-10-13）。既存の `Bash(bash scripts/db/psql_ro.sh*)` に一致する単独呼び出しも `reason_type: classifier` になった。公式ドキュメントのとおり、`bash …*` の許可ルールは auto mode では無効になる。対策は、インタプリタを前置しない許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` を置き、手順 7-2b でスクリプトを直接・単独で叩くこと。`autoMode` の散文ルールはプロジェクトの settings からは読まれないので、この用途には使えない |
 | 12 | `list_sessions(children=true)` は子を持つ親から何を返すか | **直接の子だけを返す。** 2026-12-09 の実測（#127、n=1）: 子を 1 つ持つ親セッションから `children=true, limit=20` で呼ぶと、**1 行・645 バイト**（封筒を除く `{"ccr":…}` の行）。アーカイブ済みの子も含まれた。子がさらに作ったセッション（孫。レビュー側と調査セッションの 2 つ）は含まれなかった。行の項目は `mine=true` と同じ（`id`・`title`・`session_status`・`created_at`・`tags`・`parent_session_id`・`status_bucket` など）で、**`session_context` / `external_metadata` / `usage` は無い**（`revision` が要るなら `get_session` を足す）。外側には **`has_more` が無く**、`first_id` / `last_id` は返った行の id と一致しなかった。**その 2 つは、直後に引いた `mine=true, limit=20` の 1 ページ目の `first_id` / `last_id` とまったく同じだった。** **2 回目の実測で、この推測は取り消した**: `children=true` は `mine=true` の 1 ページ目に入らない古い子も返した（サーバー側で子を引いている）。ただし外側に `has_more` が無く、どこまで遡るかの上限は分かっていない。**子が見つからない・空であることを「子は無い」の根拠にしない**（空のときは `mine=true` の一覧で判定する）。子の無いセッションからは `data` も `has_more` も無い約 100 字が返る（調査 #122）。`parse_page` は既定では `data` の無い結果を読めず、`counterpart --children` だけが `allow_missing_data` で空として読む（→ #128） |
 | 13 | MCP の結果は、次の Bash より前に記録（jsonl）へ書かれているか | **書かれている（CCW、2026-12-08〜09、n≈6）。** 1 つの親セッションで `list_sessions(mine=true)` を呼んだ直後の Bash で `pull --tool list_sessions` を実行する流れを 6 回ほど行い、毎回、直前の呼び出しの結果を記録から取り出せた。`after_id` で呼び足した 2 ページ目も、続く Bash の `pull --last 2` で 2 ページとも取れた。取り出せなかった回は無い。呼び足しループ（[判断 0018](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）はこの前提に立つ。**並列（2026-12-16、#204、n=1）**: `get_session {}` と `list_sessions(children=true)` を 1 つのブロックで並列に呼び、続く Bash の `counterpart --cursor …` が両方の結果を記録から読み、依存する次の呼び足し（子の `get_session`）へ進んだ。n=1 なので、並列で取りこぼす回があれば `rerun` が 3 回で rc 1 になり人へ渡る（安全側）。**未確認**: サブエージェントの中、並列の呼び出しが 3 本以上のとき |
@@ -507,4 +507,4 @@ push のたびに PR 本文を差分に合わせる（→ [手順 9](#9-push-の
 
 **「同一アカウントのエコーとして落とされた」という説明は成り立たない。** レビュー側は自分が投稿した直後、**自分自身の投稿のエコーを 8 件すべて wake として受け取っている**（購読開始 1 件・レビュー本体 1 件・指摘コメント 6 件）。封筒の段階での抑止は 1 件も掛かっておらず、落としたのはハーネスではなく本文の役割マーカーを読んだレビュー側の判断だった。
 
-**ポークが届かなくなったら、チェックインが往復を運ぶ。** 遅くなるだけで人手には戻らない。逆に**チェックインまで焚かれなくなったら**、レビュー側を常駐させず往復のたびにオーナーが `review-dialogue` を再度払い出す逐次型に落とす。差分の基準点は毎回 merge-base なので、文脈を失っても読み直せる。
+**ポークが届かなくなったら、チェックインが往復を運ぶ。** 遅くなるだけで人手には戻らない。逆に**チェックインまで焚かれなくなったら**、レビュー側を常駐させず往復のたびにオーナーが `review-dialogue` を再度 dispatch する逐次型に落とす。差分の基準点は毎回 merge-base なので、文脈を失っても読み直せる。
