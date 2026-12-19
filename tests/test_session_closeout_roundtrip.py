@@ -247,6 +247,17 @@ def test_wait_delivered_poke_moves_to_the_next_step_of_the_ladder(tmp_path: Path
     assert out[1] == "next-checkin 2026-12-12T10:10:00Z"
 
 
+def test_wait_reads_a_trigger_result_that_the_record_wrote_before_its_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    # 再起動後の記録で、結果の行が呼び出しの行より前に並んでも、同じ `call get_trigger` を返し続けず判定する（#353 項目 2 の仮説。実物の記録では未確認）。
+    events = _waiting(1, None)
+    events += [tool_result("gt", _trigger_state("SUCCEEDED")), tool_call("get_trigger", "gt", {"trigger_id": "trig_poke1"})]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0
+    assert _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
+
+
 def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
