@@ -118,12 +118,12 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
    | 変えるもの | フロー |
    |---|---|
-   | コードと、実行できるテスト（文書も一緒に変えてよい） | `tdd` |
+   | コードと、実行できるテスト（手順書・README などの文書も一緒に変えてよい。ADR・GLOSSARY は除く） | `tdd` |
    | 手順書・ランブック・スキル・エージェント定義・`CLAUDE.md`／`AGENTS.md`・`docs/agents/`・README などの文書だけ | `writing-for-agents` |
    | 判断記録（ADR）・`GLOSSARY.md` だけ | `domain-modeling` |
    | `docs/research/` だけ | `research` |
 
-   `tdd` は、実行できるテストで確かめられるコードの変更に限る。ADR・GLOSSARY と手順書の両方を変える issue は、オーナーに分割を提案する。
+   文書だけを変える issue は `tdd` に回さず、表の文書の行のフローにする。ADR・GLOSSARY と、コードまたは手順書の両方を変える issue は、オーナーに分割を提案する。
 5. 表に当たらない issue は、`ask-matt` の分岐表から第一案を 1 つ選ぶ。
 6. どの案にも次を当てる。
    - **範囲・方針が本文にもコメントにも無い issue は dispatch しない。** フロー列に「オーナーのセッションで `/grill-with-docs` → `/to-tickets`」と書く。`grilling` 等の問い続けるスキルも案にしない（子の会話にオーナーがいない）。

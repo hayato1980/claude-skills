@@ -1,6 +1,6 @@
 # 0009: dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む
 
-> 追記（#74）の PR を作るフローの一覧に、[判断 0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) で `writing-for-agents` を足した。一覧は 0023 を正とする。
+> 節「追記（#74）」が挙げる PR を開くフローの一覧に、[判断 0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) で `writing-for-agents` を足した。一覧は 0023 を正とする。
 
 ## 決めたこと
 
