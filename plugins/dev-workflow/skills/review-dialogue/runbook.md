@@ -99,7 +99,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 - 間隔は**段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）**。段を上げるのは `wait` だけで、相手が返してきてラウンドを閉じれば段 1 に戻る（規則は `triggers.py` が正本）。
 - 最後の行 `next-checkin <UTC 時刻>` を、そのターンの最後の要約（`post_turn_summary` の `status_detail`）に、待っている相手（ポーク済みかどうか）と書く。待つ側は `IDLE` でターンを終えるので、時刻が無いと「正常に待っている」と「止まっている」が外から区別できない。例: 「R2 の指摘待ち。ポーク済み。次のチェックイン 13:23 UTC」
 - チェックインは往復が人手なしで進むことの**保証**で、ポークの予備ではない。
-- 待つ側のチェックインを消すのは `roundtrip end --pr <PR 番号> --role <…>`（出力の `do delete_trigger` を呼ぶ。`nothing` なら消すものが無い）。
+- 待つ側のチェックインを消すのは `roundtrip end --pr <PR 番号> --role <…>`（出力の `do delete_trigger` を呼ぶ。`warn` の行の予約は名前が規則の外で拾えていないので、往復のものなら手で消す）。
 
 ### 4. 購読してターンを終える
 

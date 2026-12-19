@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 _TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
@@ -220,9 +221,32 @@ def read_trigger(text: str) -> TriggerDetail:
 
 
 def read_trigger_id(text: str) -> str | None:
-    """`create_trigger` / `send_later` の結果の予約 id（`trig_…`）。読めなければ None。"""
+    """`create_trigger` / `send_later` の結果の、今張った予約の id（`trig_…`）。読めなければ None。
+
+    `send_later` の結果は、他の予約を `other_reminders` に先に並べ、自分の id を最上位の `trigger_id` に置く。最初に見つかった `trig_…` は自分の id とは限らない。
+    """
+    try:
+        body: dict[str, Any] | None = payload(text)
+    except ValueError:
+        body = None
+    if body is not None:
+        trigger = body.get("trigger")
+        for candidate in (body.get("trigger_id"), trigger.get("id") if isinstance(trigger, dict) else None):
+            if isinstance(candidate, str) and _TRIGGER_ID.fullmatch(candidate):
+                return candidate
+    if "other_reminders" in text:  # 他の予約の id が混ざる結果は、先頭の一致を自分の id とみなさない
+        return None
     found = _TRIGGER_ID.search(text)
     return found.group(0) if found else None
+
+
+def read_fire_at(text: str) -> datetime | None:
+    """`send_later` の結果の起動時刻（`fire_at`、UTC）。読めなければ None。"""
+    try:
+        value = payload(text).get("fire_at")
+        return datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 Body = SessionsPage | SessionDetail | EventsPage | TriggersPage | TriggerDetail

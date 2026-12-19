@@ -24,7 +24,7 @@ allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-rem
 ### 1. 後始末を先に済ませる
 
 - `unsubscribe_pr_activity`（対象 PR）
-- `scripts/ci/session_closeout.sh --plugin-root <根> roundtrip end --pr <番号> --role fixer` を実行し、出力の `do delete_trigger …` で自己チェックインを消す（`call` 行は呼んで再実行）
+- `scripts/ci/session_closeout.sh --plugin-root <根> roundtrip end --pr <番号> --role fixer` を実行し、出力の `do delete_trigger …` で自己チェックインを消し、`warn` の行の予約は往復のものなら手で消す（`call` 行は呼んで再実行）
 
 ### 2. retro を回す
 
