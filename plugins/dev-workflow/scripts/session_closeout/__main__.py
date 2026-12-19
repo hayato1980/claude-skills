@@ -147,12 +147,12 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
             next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
         results = open_results(args.pages, args.session, None, args.cursor)
         render = _render_json if args.format == "json" else _render_table
-        return results, lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render))
+        return results, lambda r: Report(_solve(r, args, repo, env.self_id, fetch=fetch, fetch_pr=fetch_pr, render=render))
 
     return launch(args, setup)
 
 
-def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetch | None,
+def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str | None, *, fetch: Fetch | None,
            fetch_pr: FetchPr | None, render: Callable[..., str]) -> str:
     """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
 
@@ -164,7 +164,7 @@ def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetc
     truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
 
     def regroup(p: list[Page]) -> Grouping:
-        return group(p, args.self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
+        return group(p, self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
 
     grouping = regroup(pages)
     if grouping.needs_context:
