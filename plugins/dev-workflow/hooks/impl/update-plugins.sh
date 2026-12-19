@@ -115,7 +115,7 @@ stale_notice() {
   root="${root%/}"
   [ -n "${root}" ] && [ "${root}" != "${loaded}" ] && [ -d "${root}/skills" ] || return 0
   local msg
-  msg="dev-workflow の版の食い違い（#234）: このセッションは dev-workflow の古い版（${loaded}）で起動し、"
+  msg="dev-workflow の版の食い違い: このセッションは dev-workflow の古い版（${loaded}）で起動し、"
   msg+="起動直後の更新で新しい版（${root}）が入った。このセッションのあいだ、dev-workflow のスキル（dev-workflow:<名前>）を"
   msg+="発動して Skill ツールが示す base directory が ${root}/skills/<名前> でなければ、代わりに ${root}/skills/<名前>/ を"
   msg+="base directory とし、その SKILL.md を読み直して従う（参照ファイルも、スクリプトに渡す --plugin-root もこの base directory から決める）。"
