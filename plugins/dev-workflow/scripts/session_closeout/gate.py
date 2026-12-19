@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from collections.abc import Callable
@@ -148,10 +147,7 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
         self_id = require_self_id(args.self_id)
         since = parse_timestamp(args.since) if args.since else None
         # issue の dispatch の記録（コメント）も同じ取得で読むので、`--since` があっても取る。
-        try:
-            state = make_fetch(repo)(args.issue)
-        except (OSError, KeyError, json.JSONDecodeError) as e:
-            raise ValueError(f"#{args.issue} の issue / PR を取れない: {type(e).__name__}: {e}") from e
+        state = make_fetch(repo)(args.issue)
         if since is None and state.created_at:
             since = parse_timestamp(state.created_at)
         results, _ = open_results(args.pages, args.session, None, args.cursor)

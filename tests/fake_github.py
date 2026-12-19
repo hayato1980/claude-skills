@@ -10,7 +10,7 @@ import json
 import os
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -143,6 +143,47 @@ def serve(state: FakeGitHub) -> Iterator[str]:
 
     with serve_handler(Handler) as port:
         yield f"http://127.0.0.1:{port}"
+
+
+@dataclass
+class Request:
+    method: str
+    path: str  # クエリ付き
+    content_type: str | None
+    authorization: str | None
+    body: bytes
+
+
+@contextmanager
+def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Response]]) -> Iterator[tuple[str, list[Request]]]:
+    """(method, クエリ抜きの path) ごとに決めた応答を返す偽 GitHub REST を起動し、(URL, 受けたリクエストの列) を返す。
+
+    応答は固定の (status, payload)、またはクエリ付き path から返す関数。session_closeout の adapter の向き先（`api`）に差す。Content-Type が JSON でない POST は、本物と同じく 415 で返す。"""
+    seen: list[Request] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _handle(self) -> None:
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append(Request(self.command, self.path, self.headers.get("Content-Type"), self.headers.get("Authorization"), raw))
+            if self.command == "POST" and self.headers.get("Content-Type") != "application/json":
+                status, payload = 415, {"message": "Unsupported Media Type"}
+            else:
+                route = routes.get((self.command, self.path.split("?")[0]), (404, {"message": "unexpected"}))
+                status, payload = route(self.path) if callable(route) else route
+            data = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = _handle
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    with serve_handler(Handler) as port:
+        yield f"http://127.0.0.1:{port}", seen
 
 
 def git(repo: Path, *args: str) -> str:

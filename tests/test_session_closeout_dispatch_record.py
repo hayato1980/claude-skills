@@ -1,11 +1,10 @@
 """dispatch の記録（#211）: `dispatch-record` が issue へ残し、`gate` が一覧の代わりに読む。
 
-実行して出力・終了コードで固定する。GitHub の取得・投稿だけ偽物を注入する（`github_fetcher` の変換は urlopen を差し替えて通す）。
+実行して出力・終了コードで固定する。GitHub の取得・投稿だけ偽物を注入する（往復の読み側は `github.issue_fetcher` を loopback の偽サーバに向けて通す）。
 """
 
 from __future__ import annotations
 
-import io
 import json
 import sys
 from pathlib import Path
@@ -18,7 +17,9 @@ from transcript_fixture import tool_call, tool_result, write_transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
-from session_closeout import __main__ as cli
+from fake_github import serve_routes
+
+from session_closeout import github
 from session_closeout.__main__ import main
 from session_closeout.judge import DispatchRecord, IssueState
 
@@ -119,27 +120,20 @@ def test_allow_duplicate_still_lets_a_recorded_duplicate_through(tmp_path: Path,
 # --- 書く側と読む側の往復 ---
 
 
-def test_dispatch_record_posts_one_comment_that_the_github_fetcher_reads_back(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_dispatch_record_posts_one_comment_that_the_github_fetcher_reads_back() -> None:
     posted: list[tuple[int, str]] = []
     rc = main(["dispatch-record", "--repo", REPO, "--issue", "72", "--session", "session_A", "--flow", "tdd",
                "--at", "2026-12-18T03:00:00Z"], post=lambda issue, body: posted.append((issue, body)))
     assert rc == 0 and len(posted) == 1 and posted[0][0] == 72
     assert "session_A" in posted[0][1] and "tdd" in posted[0][1]  # 人が読める行にも載る
 
-    def fake_urlopen(req: Any, timeout: int = 0) -> Any:
-        url = req.full_url
-        if "/issues/72/comments" in url:
-            body: Any = [{"body": "ふつうのコメント"}, {"body": posted[0][1]}]
-        elif "/issues/72" in url:
-            body = {"state": "open", "created_at": "2026-12-04T09:00:00Z"}
-        else:
-            body = []
-        return io.StringIO(json.dumps(body))
-
-    monkeypatch.setattr(cli.urllib.request, "urlopen", fake_urlopen)
-    state = cli.github_fetcher(REPO, "token")(72)
+    routes = {
+        ("GET", f"/repos/{REPO}/issues/72/comments"): (200, [{"body": "ふつうのコメント"}, {"body": posted[0][1]}]),
+        ("GET", f"/repos/{REPO}/issues/72"): (200, {"state": "open", "created_at": "2026-12-04T09:00:00Z"}),
+        ("GET", f"/repos/{REPO}/pulls"): (200, []),
+    }
+    with serve_routes(routes) as (api, _):
+        state = github.issue_fetcher(REPO, "token", api=api)(72)
     assert state.records == (DispatchRecord("session_A", "tdd", "2026-12-18T03:00:00Z"),)
 
 
