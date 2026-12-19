@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+
+from git_diff import diff_against
 
 REFERENCE = re.compile(r"(?:→|->)\s*#\d+|[（(]#\d+[）)]")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}|\d{4}年\d{1,2}月")
@@ -107,19 +108,6 @@ def findings(diff: str) -> list[str]:
         if found:
             problems.append(f"{path}:{number}: 経緯の形「{found}」。{HINT}")
     return problems
-
-
-def diff_against(root: Path, base: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if result.returncode != 0:
-        raise OSError(result.stderr.strip() or f"git diff が失敗しました（{base}）")
-    return result.stdout
 
 
 def main(argv: list[str]) -> int:

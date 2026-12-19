@@ -7,6 +7,8 @@
 ## レビューの dispatch
 
 - **自分でレビューを回さない。** `/code-review` も `/review-dialogue` も自分の会話内では呼ばない（同じセッション・同じモデルの自己レビューになる）。head が `claude/issue-<番号>` の PR を作った修正側が、フロー語を問わず、別セッションにレビューを dispatch する。手順は下の節。
+- **hook は PR 作成をコマンドの文字列から読む。** スクリプトのファイルから実行した作成と、エンドポイントを変数に入れた作成は拾えないので、hook を待たずに自分で dispatch する。
+- **head が `claude/issue-<番号>` でない修正側（ふつうの直接作業）は dispatch しない。** 線は prompt ではなく head ブランチで引く。レビューはオーナーが `/create-ccw-session #NNN review-dialogue` で別途 dispatch する。
 - **レビュー側は push しない。** 指摘は PR 上のスレッドで届き、直すのは修正側。全スレッドが resolved になるまで往復する（→ [runbook](../review-dialogue/runbook.md)）。
 
 ## PR 作成後の自動レビュー dispatch
@@ -17,7 +19,7 @@
    - `found <session_id>` → dispatch しない（2 本走ると相手を引けなくなる）。
    - `none` → 手順 2 へ。
    - `ambiguous …`、終了コード 1（`get_session` の失敗を含む）→ dispatch せず人へ渡す。
-2. **`create_session` を 1 回呼ぶ。** 引数は [`create-session-args.md`](./create-session-args.md#呼び出し例) の「そのレビュー」の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグは `docs/agents/ccw-dispatch.md` の `## タグの決め方`）。dispatch する前の門は通し直さない。`effort` は、`## effort 表に足す行` に `review-dialogue` の行があるときだけ、[`create-session-args.md`](./create-session-args.md#create_session-の引数) の規則（`small-diff` は自分の PR の差分で測る）で足す。`effort` を理由に拒否されたら、外して 1 回だけ呼び直す。
+2. **`create_session` を 1 回呼ぶ。** 引数は [`create-session-args.md`](./create-session-args.md#呼び出し例) の `review-dialogue` の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグは `docs/agents/ccw-dispatch.md` の `## タグの決め方`）。dispatch する前の門は通し直さない。`effort` は、`## effort 表に足す行` に `review-dialogue` の行があるときだけ、[`create-session-args.md`](./create-session-args.md#create_session-の引数) の規則（`small-diff` は自分の PR の差分で測る）で足す。`effort` を理由に拒否されたら、外して 1 回だけ呼び直す。
    - 成功したら、`scripts/ci/session_closeout.sh --plugin-root <根> dispatch-record --issue <番号> --session <返ってきた id> --flow review-dialogue` で issue に記録を残す（→ [判断 0019](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md)）。
    - dispatch したレビュー側の id（`create_session` の結果）は覚えておいてよい（`counterpart --child <id>` で上書きできる）。忘れても、`counterpart` が `list_sessions(children=true)` から引く。
    - **結果が `SESSION_STATUS_PENDING`（上限で未起動）のときは、dispatch できたときと同じに扱い**、手順 3 へ進む。`create_session` は呼び直さず、`send_message` も足さない。起こすのは[ラウンドの閉じ方](../review-dialogue/runbook.md#ラウンドの閉じ方両側共通)に任せ、来なければ runbook の[相手が来ないとき](../review-dialogue/runbook.md#相手が来ないとき)の判定に乗る。

@@ -123,12 +123,6 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 
 ## レビュー側の手順
 
-### 1. 差分を読んで指摘を作る
-
-基準点は**毎回 merge-base**（→ [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)）。「前回レビュー以降」は追わない。
-
-Spec 軸では、PR 本文の「突き合わせ」表（修正側が `child-tdd-seam.md` の手順で載せる）を使う。上流への指示は [`SKILL.md`](./SKILL.md#3-上流-mattpocock-skillscode-review-を呼ぶ) 手順 3 の args が持つ。
-
 ### 2. 指摘を 1 件 1 スレッドで投稿する
 
 ```
@@ -321,11 +315,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 ### 1. head が `claude/issue-<番号>` の PR を作ったら、まずレビューを自分で dispatch する
 
-**head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。dispatch された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分で review-dialogue セッションを dispatch する（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー dispatch」。hook が思い出させる）。
-
-hook はコマンドの文字列から PR 作成を読む。スクリプトのファイルから実行した作成と、エンドポイントを変数に入れた作成は拾えないので、このときは hook を待たずに自分で dispatch する。
-
-**それ以外の修正側はこの手順を飛ばす。** head が `claude/issue-<番号>` でないセッション（ふつうの直接作業）はレビューを dispatch しない。線は prompt ではなく head ブランチで引く。レビューはオーナーが `/create-ccw-session #NNN review-dialogue` で別途 dispatch する。
+→ [PR 作成後の自動レビュー dispatch](../create-ccw-session/child-review-dispatch.md)
 
 ### 2. PR を作ったら必ず自己チェックインを張る
 

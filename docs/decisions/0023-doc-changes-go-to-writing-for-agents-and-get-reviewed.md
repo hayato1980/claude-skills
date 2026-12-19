@@ -1,6 +1,6 @@
 # 0023: 文書を直す依頼は writing-for-agents に回し、レビューにも回す
 
-> [判断 0013](./0013-parent-proposes-flow-and-owner-decides.md) の「`ask-matt` の分岐表を読んで案を出す」の前に、変えるものの種類でフローを決める段を足した。
+> [判断 0013](./0013-parent-proposes-flow-and-owner-decides.md) の、`ask-matt` の分岐表を読んで案を出す段の前に、変えるものの種類でフローを決める段を足した。
 
 ## 決めたこと
 
