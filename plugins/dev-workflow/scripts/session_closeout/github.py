@@ -1,0 +1,113 @@
+"""GitHub REST の adapter。issue / PR / コメントの読みと、issue コメントの書きを、ここ 1 か所で行う。
+
+このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=)` が別に持つ。
+通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す）。
+token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+from .bundles import issue_branch
+from .dispatch_record import Post, parse as parse_records
+from .judge import DispatchRecord, IssueState, PullRequest
+
+API = "https://api.github.com"
+COMMENTS_PER_PAGE = 100
+
+Fetch = Callable[[int], IssueState]
+FetchPr = Callable[[int], PullRequest]
+
+
+def token_from_env() -> str:
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise ValueError("GH_TOKEN（または GITHUB_TOKEN）が未設定です。")
+    return token
+
+
+def api_from_env() -> str:
+    """向き先。GitHub Actions が置く `GITHUB_API_URL`（GHES など）があればそれ、無ければ本物の GitHub。"""
+    return os.environ.get("GITHUB_API_URL") or API
+
+
+def _request(api: str, path: str, token: str, data: dict[str, Any] | None = None) -> Any:
+    """REST の呼び出し 1 本（`data` があれば POST）。読みも書きもここを通す。"""
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"  # 無いと urllib が form-urlencoded を補い、GitHub が 415 を返す
+    req = urllib.request.Request(
+        api + path,
+        data=json.dumps(data).encode() if data is not None else None,
+        method="POST" if data is not None else "GET",
+        headers=headers,
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)
+
+
+def _pull(p: dict[str, Any]) -> PullRequest:
+    return PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
+
+
+def _with_head(p: dict[str, Any]) -> PullRequest:
+    """PR を 1 本で引いたときだけ head を読む（PR 束の役割判定に使う。issue の PR 一覧の出力には載せない）。"""
+    return replace(_pull(p), head=p["head"]["ref"])
+
+
+def _comment_records(api: str, repo: str, issue: int, token: str) -> list[DispatchRecord]:
+    """issue のコメントにある dispatch の記録（古い順）。コメントは 100 件ずつ、尽きるまで読む。"""
+    found: list[DispatchRecord] = []
+    page = 1
+    while True:
+        comments = _request(api, f"/repos/{repo}/issues/{issue}/comments?per_page={COMMENTS_PER_PAGE}&page={page}", token)
+        for c in comments:
+            found += parse_records(c.get("body") or "")
+        if len(comments) < COMMENTS_PER_PAGE:
+            return found
+        page += 1
+
+
+def _guarded(what: str, call: Callable[[], Any]) -> Any:
+    """通信・応答の読み違いを `ValueError` に包む（失敗の包み方はここだけ）。"""
+    try:
+        return call()
+    except (OSError, KeyError, json.JSONDecodeError) as e:
+        raise ValueError(f"{what}: {type(e).__name__}: {e}") from e
+
+
+def issue_fetcher(repo: str, token: str, api: str = API) -> Fetch:
+    owner = repo.split("/")[0]
+
+    def fetch(issue: int) -> IssueState:
+        def read() -> IssueState:
+            info = _request(api, f"/repos/{repo}/issues/{issue}", token)
+            query = urllib.parse.urlencode({"head": f"{owner}:{issue_branch(issue)}", "state": "all", "per_page": 100})
+            prs = [_pull(p) for p in _request(api, f"/repos/{repo}/pulls?{query}", token)]
+            return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"),
+                              records=tuple(_comment_records(api, repo, issue, token)))
+
+        return _guarded(f"#{issue} の issue / PR を取れない", read)
+
+    return fetch
+
+
+def pr_fetcher(repo: str, token: str, api: str = API) -> FetchPr:
+    def fetch(number: int) -> PullRequest:
+        return _guarded(f"PR #{number} を取れない", lambda: _with_head(_request(api, f"/repos/{repo}/pulls/{number}", token)))
+
+    return fetch
+
+
+def poster(repo: str, token: str, api: str = API) -> Post:
+    def post(issue: int, body: str) -> None:
+        _guarded(f"#{issue} にコメントを書けない", lambda: _request(api, f"/repos/{repo}/issues/{issue}/comments", token, {"body": body}))
+
+    return post

@@ -221,11 +221,11 @@ class TestSpecIssue:
 
     def test_github_failure_is_an_input_failure_not_a_pass(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         def broken(issue: int) -> IssueState:
-            raise KeyError("state")
+            raise ValueError("boom")
 
         rc, out, err = _gate(tmp_path, capsys, "tdd", fetch=broken)
         assert (rc, out) == (1, "")
-        assert "#72 の issue / PR を取れない" in err
+        assert "boom" in err
 
 
 # 結果ファイルを渡す予備の入口の確認（`append-file` で終わる）。記録 fixture の側は「記録モード」の節の
@@ -383,17 +383,3 @@ def test_without_since_and_without_a_created_at_every_page_is_read(tmp_path: Pat
     rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
     rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(_page_more(tmp_path, rows))], fetch=_open_issue)
     assert rc == 2 and "after_id" in capsys.readouterr().out
-
-
-def test_github_fetcher_reads_created_at_from_the_issue_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-
-    from session_closeout import __main__ as cli
-
-    def fake_urlopen(req: Any, timeout: int = 0) -> Any:
-        url = req.full_url
-        body: Any = ({"state": "open", "created_at": "2026-12-04T09:00:00Z"} if url.endswith("/issues/72") else [])
-        return io.StringIO(json.dumps(body))
-
-    monkeypatch.setattr(cli.urllib.request, "urlopen", fake_urlopen)
-    assert cli.github_fetcher(REPO, "token")(72).created_at == "2026-12-04T09:00:00Z"

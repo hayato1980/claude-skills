@@ -1,6 +1,7 @@
-"""偽の GitHub API（loopback の HTTP サーバ）。ready_wait_merge.sh の向き先 READY_MERGE_GH_API に差す。
+"""偽の GitHub API（loopback の HTTP サーバ）。
 
-応答はケースごとに差し替える。受けたリクエストは `requests` に (method, path, body) で残す。
+`serve` は ready_wait_merge.sh の向き先 READY_MERGE_GH_API に差す。応答はケースごとに差し替え、受けたリクエストは `requests` に (method, path, body) で残す。
+`serve_routes` は session_closeout の adapter の向き先（`api`）に差す。応答は (method, path) ごとに決め、受けたリクエストは `Request` の列で返す。
 応答の形は GitHub REST / GraphQL の実物に合わせる（本物に無い応答を返さない）。
 """
 
@@ -10,7 +11,7 @@ import json
 import os
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -102,6 +103,19 @@ class FakeGitHub:
         return 404, {"message": "unexpected"}
 
 
+def _reply(handler: BaseHTTPRequestHandler, status: int, payload: object) -> None:
+    data = json.dumps(payload).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+def _quiet(_self: BaseHTTPRequestHandler, *_args: object) -> None:
+    pass
+
+
 @contextmanager
 def serve_handler(handler_cls: type[BaseHTTPRequestHandler], host: str = "127.0.0.1") -> Iterator[int]:
     """handler_cls を受ける HTTP サーバを起動し、ポートを返す。抜けるときに止める。"""
@@ -129,20 +143,49 @@ def serve(state: FakeGitHub) -> Iterator[str]:
             if status == DROP:
                 self.close_connection = True  # 応答を返さず切る（curl は接続失敗として HTTP 000 を報告する）
                 return
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            _reply(self, status, payload)
 
         do_GET = do_POST = do_PUT = _handle
 
-        def log_message(self, *_args: object) -> None:
-            pass
+        log_message = _quiet
 
     with serve_handler(Handler) as port:
         yield f"http://127.0.0.1:{port}"
+
+
+@dataclass
+class Request:
+    method: str
+    path: str  # クエリ付き
+    content_type: str | None
+    authorization: str | None
+    body: bytes
+
+
+@contextmanager
+def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Response]]) -> Iterator[tuple[str, list[Request]]]:
+    """(method, クエリ抜きの path) ごとに決めた応答を返す偽 GitHub REST を起動し、(URL, 受けたリクエストの列) を返す。
+
+    応答は固定の (status, payload)、またはクエリ付き path から返す関数。session_closeout の adapter の向き先（`api`）に差す。Content-Type が JSON でない POST は、本物と同じく 415 で返す。"""
+    seen: list[Request] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _handle(self) -> None:
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append(Request(self.command, self.path, self.headers.get("Content-Type"), self.headers.get("Authorization"), raw))
+            if self.command == "POST" and self.headers.get("Content-Type") != "application/json":
+                status, payload = 415, {"message": "Unsupported Media Type"}
+            else:
+                route = routes.get((self.command, self.path.split("?")[0]), (404, {"message": "unexpected"}))
+                status, payload = route(self.path) if callable(route) else route
+            _reply(self, status, payload)
+
+        do_GET = do_POST = _handle
+
+        log_message = _quiet
+
+    with serve_handler(Handler) as port:
+        yield f"http://127.0.0.1:{port}", seen
 
 
 def git(repo: Path, *args: str) -> str:
