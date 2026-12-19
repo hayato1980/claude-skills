@@ -18,14 +18,13 @@ _TRUNCATED_MARKERS = ("persist limit; only the first", "the saved file contains 
 
 @dataclass(frozen=True)
 class Call:
-    """1 回の MCP 呼び出し。`text` は結果のブロックをつないだ本文、`uuid` は結果の記録行の uuid、`line` はその行の記録の中の位置（0 始まり）。"""
+    """1 回の MCP 呼び出し。`text` は結果のブロックをつないだ本文、`line` は結果の行の、元の記録全体の中での位置（0 始まり。`after` で切り出した後も変わらない）。"""
 
     id: str
     tool: str
     input: dict[str, Any]
     text: str
     is_error: bool
-    uuid: str | None
     line: int
 
 
@@ -40,18 +39,17 @@ def _blocks(content: Any) -> str:
 class Record:
     """セッションの記録。行を最初に 1 回だけ JSON として読み、以降の問い（呼び出し・起点・位置）は読んだ結果から答える。"""
 
-    def __init__(self, lines: list[str]) -> None:
-        self._events: list[Any] = [json.loads(line) if line.strip() else None for line in lines]
+    def __init__(self, events: list[Any], first_line: int = 0) -> None:
+        self._events = events
+        self._first_line = first_line
+
+    @classmethod
+    def from_lines(cls, lines: list[str]) -> Record:
+        return cls([json.loads(line) if line.strip() else None for line in lines])
 
     @classmethod
     def read(cls, session_id: str) -> Record:
-        return cls(record(session_id).read_text(encoding="utf-8").splitlines())
-
-    @classmethod
-    def _of(cls, events: list[Any]) -> Record:
-        new = cls([])
-        new._events = events
-        return new
+        return cls.from_lines(record(session_id).read_text(encoding="utf-8").splitlines())
 
     def calls(self, tool: str) -> list[Call]:
         """MCP ツール `tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
@@ -73,7 +71,7 @@ class Record:
         """uuid のイベントより後。そのイベントが記録に無ければ ValueError。"""
         for i, event in enumerate(self._events):
             if isinstance(event, dict) and event.get("uuid") == uuid:
-                return Record._of(self._events[i + 1:])
+                return Record(self._events[i + 1:], self._first_line + i + 1)
         raise ValueError(f"起点 {uuid} が記録に無い（サブエージェントの中、または別のセッションの記録を読んでいないか）")
 
     def _completed(self, tool: str, name: str) -> list[Call]:
@@ -92,7 +90,7 @@ class Record:
                         raise ValueError("tool_result に content が無い")
                     call_id = part["tool_use_id"]
                     out.append(Call(id=call_id, tool=tool, input=uses[call_id], text=_blocks(part["content"]),
-                                    is_error=bool(part.get("is_error")), uuid=event.get("uuid"), line=line))
+                                    is_error=bool(part.get("is_error")), line=self._first_line + line))
         return out
 
 

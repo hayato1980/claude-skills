@@ -26,7 +26,7 @@ from .bundles import issue_branch
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
 from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, current_session_id, drive, gather, open_results, require_self_id
+from .loop import EXIT_HANDOFF, Ask, Handoff, Need, Results, TranscriptResults, current_session_id, drive, gather, require_self_id
 from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -204,7 +204,7 @@ def run(argv: list[str]) -> int:
         self_id = require_self_id(args.self_id)
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         record = transcript.Record.read(current_session_id())
-        results, _ = open_results([], [], None, args.cursor, record=record)
+        results = TranscriptResults.from_record(record, args.cursor)
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.action == "close" and args.no_poke:

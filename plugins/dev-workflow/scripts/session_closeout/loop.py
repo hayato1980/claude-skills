@@ -122,7 +122,7 @@ class TranscriptResults:
 
     def __init__(self, record: transcript.Record, cursor: str) -> None:
         self.cursor = cursor
-        self._lines = record.after(cursor)
+        self._since = record.after(cursor)
         self._asked: list[Need] = []
 
     @classmethod
@@ -134,7 +134,7 @@ class TranscriptResults:
 
     def get(self, need: Need) -> Body | None:
         self._asked.append(need)
-        found = self._lines.calls(need.tool)
+        found = self._since.calls(need.tool)
         matching = [c for c in found if c.input == need.args]
         if not matching:
             asked = [n.args for n in self._asked if n.tool == need.tool]
@@ -151,7 +151,7 @@ class TranscriptResults:
         """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
         lines = [n.line() for n in needs]
-        same = [c for c in self._lines.bash_calls()
+        same = [c for c in self._since.bash_calls()
                 if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in c.text.splitlines() for line in lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
@@ -209,8 +209,8 @@ def current_session_id() -> str:
 
 
 def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
-                 triggers: list[Path] | None = None, record: transcript.Record | None = None) -> tuple[Results, bool]:
+                 triggers: list[Path] | None = None) -> tuple[Results, bool]:
     """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
     if pages or sessions or children or triggers:
         return FileResults(pages, sessions, children, triggers), True
-    return TranscriptResults.from_record(record or transcript.Record.read(current_session_id()), cursor), False
+    return TranscriptResults.from_record(transcript.Record.read(current_session_id()), cursor), False

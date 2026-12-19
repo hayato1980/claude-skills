@@ -26,7 +26,7 @@ from session_closeout import results, transcript
 def _read(tool: str) -> list[results.Body]:
     """記録の `tool` の結果を、取得順に `results.read` で読む。"""
     lines = transcript.record(SESSION_ID).read_text(encoding="utf-8").splitlines()
-    return [results.read(tool, transcript.result_text(c.text), {}) for c in transcript.Record(lines).calls(tool)]
+    return [results.read(tool, transcript.result_text(c.text), {}) for c in transcript.Record.from_lines(lines).calls(tool)]
 
 
 def test_result_returned_on_screen_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
