@@ -12,7 +12,7 @@ from pathlib import Path
 from conftest import REPO_ROOT
 
 CHECK = REPO_ROOT / "scripts" / "ci" / "check_ready_wait_merge_words.py"
-WORDS = "# 正本\nmerged 0\nci-red 1\napi-error 1\n"
+WORDS = "# 正本\nmerged 0 do 終える\nci-red 1 judge 指摘を読む\napi-error 1 do 人へ渡す\n"
 SCRIPT = 'RESULT="merged"\ndie ci-red "x"\ndie api-error "y"\n'
 RUNBOOK = """### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
@@ -72,10 +72,8 @@ def test_fails_on_a_wrong_exit_code_in_the_vocabulary_line(tmp_path: Path) -> No
     assert "ci-red" in proc.stderr
 
 
-def test_fails_on_a_word_the_table_cannot_look_up(tmp_path: Path) -> None:
-    proc = run(tmp_path, runbook=RUNBOOK.replace("| `api-error` | 失敗 | 渡す |\n", ""))
-    assert proc.returncode == 1
-    assert "表の第 1 列から引けない語: api-error" in proc.stderr
+def test_passes_when_the_table_lacks_a_row_for_a_word(tmp_path: Path) -> None:
+    assert run(tmp_path, runbook=RUNBOOK.replace("| `api-error` | 失敗 | 渡す |\n", "")).returncode == 0
 
 
 def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
@@ -86,3 +84,15 @@ def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
 
 def test_a_missing_vocabulary_line_is_unreadable(tmp_path: Path) -> None:
     assert run(tmp_path, runbook=RUNBOOK.replace("語彙:", "用語:")).returncode == 3
+
+
+def test_fails_on_a_word_without_a_kind_or_text(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("api-error 1 do 人へ渡す", "api-error 1"))
+    assert proc.returncode == 1
+    assert "api-error" in proc.stderr
+
+
+def test_fails_on_a_kind_that_is_neither_do_nor_judge(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("ci-red 1 judge", "ci-red 1 maybe"))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr

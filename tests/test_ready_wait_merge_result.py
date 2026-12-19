@@ -340,3 +340,46 @@ class TestHumanMessages:
         lines = proc.stderr.splitlines()
         assert "PR コメントに失敗しました" in lines[0]
         assert "ready にしません" in lines[1]
+
+
+def next_step_and_result(proc: subprocess.CompletedProcess[str]) -> list[str]:
+    """stdout の末尾 2 行: 次にやること行と `result:` 行。"""
+    return proc.stdout.splitlines()[-2:]
+
+
+def is_next_step(line: str, kind: str) -> bool:
+    return line.startswith(f"{kind} ") and bool(line[len(kind):].strip())
+
+
+class TestNextStep:
+    """語ごとの文は ready_wait_merge.words（全語の列の検査は CI の check_ready_wait_merge_words.py）。
+    ここは、成功・待ちの途中の失敗・API を呼ぶ前の失敗の 3 つの経路で、`result:` の直前に出ることを確かめる。"""
+
+    def test_merged_prints_a_do_line_before_the_result_line(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7")
+        step, result = next_step_and_result(proc)
+        assert is_next_step(step, "do") and result == "result: merged"
+
+    def test_red_ci_prints_a_judge_line_before_the_result_line(self, repo: Path) -> None:
+        github = FakeGitHub(check_runs=[[run(5, "failure")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        step, result = next_step_and_result(proc)
+        assert is_next_step(step, "judge") and result == "result: ci-red"
+        assert (proc.returncode, github.merge_calls) == (1, 0)
+
+    def test_a_failure_before_any_api_call_still_prints_its_line(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "--bogus")
+        step, result = next_step_and_result(proc)
+        assert is_next_step(step, "do") and result == "result: usage-error"
+        assert proc.returncode == 1
+
+    def test_exactly_one_next_step_line_is_printed(self, repo: Path) -> None:
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7")
+        assert sum(is_next_step(line, k) for line in proc.stdout.splitlines() for k in ("do", "judge")) == 1
