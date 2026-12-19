@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 経緯の検査が base との差分を読む
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -60,6 +62,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: No environment-specific absolute paths in docs
         run: python scripts/ci/check_absolute_paths.py --root .
+      - name: Skill docs and hook text carry no history in added lines (decision 0021)
+        if: ${{ github.event_name == 'pull_request' }}
+        run: python scripts/ci/check_history_in_added_lines.py --root . --base origin/${{ github.base_ref }}
       - name: CI does not run on draft PRs (same check the consumers run)
         run: python .github/actions/check-agent-headings/check_draft_ci.py --root .
       - name: Validate plugin
