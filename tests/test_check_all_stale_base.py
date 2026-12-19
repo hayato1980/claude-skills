@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, check_all_env
 
 # 検査ツールは呼び出しを記録するだけ。python だけは、差分を取る検査が受け取った --base で、実際に見える変更ファイル名を記録する。
 FAKE_PYTHON = """#!/bin/sh
@@ -58,9 +58,7 @@ class Setup:
         (bin_dir / "python").write_text(FAKE_PYTHON, encoding="utf-8")
         for tool in bin_dir.iterdir():
             tool.chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log)}
-        for name in ("CHECK_DIFF_BASE", "CHECK_HISTORY_BASE", "CHECK_PR_NUMBER", "CHECK_GITHUB_TOKEN", "GITHUB_TOKEN"):
-            self.env.pop(name, None)
+        self.env = {**check_all_env(bin_dir), "FAKE_LOG": str(self.log)}
 
     def advance_main(self, *names: str) -> None:
         for name in names:
@@ -114,3 +112,11 @@ def test_skip_does_not_fetch_or_warn(tmp_path: Path) -> None:
     git(s.work, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
     result = s.run(CHECK_DIFF_BASE="skip")
     assert "古い可能性" not in result.stderr and "進んでいる" not in result.stderr
+
+
+def test_warns_even_when_the_clone_fetches_only_a_narrowed_refspec(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    git(s.work, "config", "remote.origin.fetch", "+refs/heads/feature:refs/remotes/origin/feature")
+    s.advance_main("a.txt")
+    result = s.run()
+    assert "main が 1 コミット進んでいる" in result.stderr, "FETCH_HEAD だけが進んで origin/main が古いまま残ってはいけない"

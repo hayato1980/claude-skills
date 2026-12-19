@@ -47,14 +47,16 @@ refresh_diff_base() {
   local base
   base="$(diff_base)"
   [[ "${base}" == origin/* ]] || return 0
-  if ! git fetch --quiet origin "${base#origin/}"; then
-    echo "警告: git fetch origin ${base#origin/} に失敗した。${base} は古い可能性がある" >&2
+  local branch="${base#origin/}"
+  # refspec を明示する。省略すると、remote.origin.fetch が絞られた clone では FETCH_HEAD だけが進み、origin/<branch> が古いまま残る。
+  if ! git fetch --quiet origin "+refs/heads/${branch}:refs/remotes/origin/${branch}"; then
+    echo "警告: git fetch origin ${branch} に失敗した。${base} は古い可能性がある" >&2
     return 0
   fi
   local ahead
   ahead="$(git rev-list --count "HEAD..${base}" 2>/dev/null)" || return 0
-  if [[ "${ahead}" != 0 ]]; then
-    echo "警告: ${base#origin/} が ${ahead} コミット進んでいる（HEAD に取り込まれていない）" >&2
+  if [[ "${ahead}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "警告: ${branch} が ${ahead} コミット進んでいる（HEAD に取り込まれていない）" >&2
   fi
 }
 
@@ -79,7 +81,7 @@ orphaned_links() {
   python scripts/ci/check_orphaned_links.py --root . --base "${base}"
 }
 
-[[ "$(diff_base)" == skip ]] || refresh_diff_base
+refresh_diff_base
 
 run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
 run ruff ruff check .

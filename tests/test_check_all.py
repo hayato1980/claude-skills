@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
 
-from conftest import REPO_ROOT, SCRIPTS
+from conftest import REPO_ROOT, SCRIPTS, check_all_env
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -29,12 +28,7 @@ def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str,
         tool = bin_dir / name
         tool.write_text(f'#!/bin/sh\necho "{name} $* [GITHUB_TOKEN=${{GITHUB_TOKEN:-}}]" >> "{log}"\nexit {code}\n', encoding="utf-8")
         tool.chmod(0o755)
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
-    env.pop("CHECK_HISTORY_BASE", None)
-    env.pop("CHECK_DIFF_BASE", None)
-    env.pop("CHECK_PR_NUMBER", None)
-    env.pop("CHECK_GITHUB_TOKEN", None)
-    env.pop("GITHUB_TOKEN", None)
+    env = check_all_env(bin_dir)
     return env, log
 
 
