@@ -1,6 +1,7 @@
-"""偽の GitHub API（loopback の HTTP サーバ）。ready_wait_merge.sh の向き先 READY_MERGE_GH_API に差す。
+"""偽の GitHub API（loopback の HTTP サーバ）。
 
-応答はケースごとに差し替える。受けたリクエストは `requests` に (method, path, body) で残す。
+`serve` は ready_wait_merge.sh の向き先 READY_MERGE_GH_API に差す。応答はケースごとに差し替え、受けたリクエストは `requests` に (method, path, body) で残す。
+`serve_routes` は session_closeout の adapter の向き先（`api`）に差す。応答は (method, path) ごとに決め、受けたリクエストは `Request` の列で返す。
 応答の形は GitHub REST / GraphQL の実物に合わせる（本物に無い応答を返さない）。
 """
 
@@ -102,6 +103,19 @@ class FakeGitHub:
         return 404, {"message": "unexpected"}
 
 
+def _reply(handler: BaseHTTPRequestHandler, status: int, payload: object) -> None:
+    data = json.dumps(payload).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+def _quiet(_self: BaseHTTPRequestHandler, *_args: object) -> None:
+    pass
+
+
 @contextmanager
 def serve_handler(handler_cls: type[BaseHTTPRequestHandler], host: str = "127.0.0.1") -> Iterator[int]:
     """handler_cls を受ける HTTP サーバを起動し、ポートを返す。抜けるときに止める。"""
@@ -129,17 +143,11 @@ def serve(state: FakeGitHub) -> Iterator[str]:
             if status == DROP:
                 self.close_connection = True  # 応答を返さず切る（curl は接続失敗として HTTP 000 を報告する）
                 return
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            _reply(self, status, payload)
 
         do_GET = do_POST = do_PUT = _handle
 
-        def log_message(self, *_args: object) -> None:
-            pass
+        log_message = _quiet
 
     with serve_handler(Handler) as port:
         yield f"http://127.0.0.1:{port}"
@@ -170,17 +178,11 @@ def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Respon
             else:
                 route = routes.get((self.command, self.path.split("?")[0]), (404, {"message": "unexpected"}))
                 status, payload = route(self.path) if callable(route) else route
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            _reply(self, status, payload)
 
         do_GET = do_POST = _handle
 
-        def log_message(self, *_args: object) -> None:
-            pass
+        log_message = _quiet
 
     with serve_handler(Handler) as port:
         yield f"http://127.0.0.1:{port}", seen

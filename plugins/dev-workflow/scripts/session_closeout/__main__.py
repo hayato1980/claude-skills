@@ -28,6 +28,18 @@ from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
 from .loop import EXIT_HANDOFF, Handoff, Report, Results, drive, open_results
 
+def _issue_fetcher(repo: str) -> Fetch:
+    return _issue_fetcher(repo)
+
+
+def _pr_fetcher(repo: str) -> FetchPr:
+    return _pr_fetcher(repo)
+
+
+def _poster(repo: str) -> Post:
+    return github.poster(repo, github.token_from_env())
+
+
 def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: dict[int, Verdict],
                   prs: dict[int, PullRequest], pr_verdicts: dict[int, Verdict]) -> str:
     lines = ["| 束 | 判定 | 理由 | issue | PR | セッション（役割 / status_bucket） |", "|---|---|---|---|---|---|"]
@@ -113,11 +125,11 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     if args_in[:1] == ["dispatch-record"]:
         from .dispatch_record import run as run_dispatch_record
 
-        return run_dispatch_record(args_in[1:], (lambda _repo: post) if post else (lambda repo: github.poster(repo, github.token_from_env())))
+        return run_dispatch_record(args_in[1:], (lambda _repo: post) if post else _poster)
     if args_in[:1] == ["gate"]:
         from .gate import run as run_gate
 
-        return run_gate(args_in[1:], (lambda _repo: fetch) if fetch else (lambda repo: github.issue_fetcher(repo, github.token_from_env())))
+        return run_gate(args_in[1:], (lambda _repo: fetch) if fetch else _issue_fetcher)
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
@@ -163,12 +175,12 @@ def _solve(results: Results, args: argparse.Namespace, repo: str, *, fetch: Fetc
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}
     pr_verdicts: dict[int, Verdict] = {}
-    get = fetch or github.issue_fetcher(repo, github.token_from_env())
+    get = fetch or _issue_fetcher(repo)
     for n, sessions in grouping.bundles.items():
         states[n] = get(n)
         verdicts[n] = judge(sessions, states[n])
     if grouping.pr_bundles:
-        get_pr = fetch_pr or github.pr_fetcher(repo, github.token_from_env())
+        get_pr = fetch_pr or _pr_fetcher(repo)
         for n, sessions in grouping.pr_bundles.items():
             prs[n] = get_pr(n)
             pr_verdicts[n] = judge_pr(sessions, prs[n])

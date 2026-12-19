@@ -67,13 +67,13 @@ def test_unreadable_file_names_the_file(tmp_path: Path, capsys: pytest.CaptureFi
     assert f"{p}: list_sessions の結果として読めない" in capsys.readouterr().err
 
 
-def test_a_failed_github_read_is_an_input_failure_that_names_the_issue(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_fetch_that_raises_value_error_is_an_input_failure_with_its_message_on_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     def broken(issue: int) -> IssueState:
-        raise ValueError("#5 の issue / PR を取れない: KeyError: 'state'")
+        raise ValueError("boom")
 
     page = _write(tmp_path, "p", [_row("s1", ["issue-5"])], has_more=False, last_id="s1")
     assert main(["--repo", REPO, str(page)], fetch=broken) == 1
-    assert "#5 の issue / PR を取れない: KeyError: 'state'" in capsys.readouterr().err
+    assert "boom" in capsys.readouterr().err
 
 
 class TestOutput:

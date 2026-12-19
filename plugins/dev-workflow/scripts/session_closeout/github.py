@@ -1,7 +1,8 @@
 """GitHub REST の adapter。issue / PR / コメントの読みと、issue コメントの書きを、ここ 1 か所で行う。
 
-差し替えの口は向き先 `api`（既定は本物の GitHub）だけ。通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。
-token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。`check_decision_numbers.py` は Actions の中で動くので GITHUB_TOKEN を先にする。違いは意図。
+このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=)` が別に持つ。
+通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す）。
+token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import os
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from .bundles import issue_branch
@@ -46,10 +48,13 @@ def _request(api: str, path: str, token: str, data: dict[str, Any] | None = None
         return json.load(resp)
 
 
-def _pull(p: dict[str, Any], *, head: bool = False) -> PullRequest:
-    """`head` は PR 束の役割判定に使うので、PR を 1 本で引いたときだけ読む（issue の PR 一覧の出力には載せない）。"""
-    return PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"],
-                       head=p["head"]["ref"] if head else "")
+def _pull(p: dict[str, Any]) -> PullRequest:
+    return PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
+
+
+def _with_head(p: dict[str, Any]) -> PullRequest:
+    """PR を 1 本で引いたときだけ head を読む（PR 束の役割判定に使う。issue の PR 一覧の出力には載せない）。"""
+    return replace(_pull(p), head=p["head"]["ref"])
 
 
 def _comment_records(api: str, repo: str, issue: int, token: str) -> list[DispatchRecord]:
@@ -91,7 +96,7 @@ def issue_fetcher(repo: str, token: str, api: str = API) -> Fetch:
 
 def pr_fetcher(repo: str, token: str, api: str = API) -> FetchPr:
     def fetch(number: int) -> PullRequest:
-        return _guarded(f"PR #{number} を取れない", lambda: _pull(_request(api, f"/repos/{repo}/pulls/{number}", token), head=True))
+        return _guarded(f"PR #{number} を取れない", lambda: _with_head(_request(api, f"/repos/{repo}/pulls/{number}", token)))
 
     return fetch
 

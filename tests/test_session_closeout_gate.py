@@ -221,11 +221,11 @@ class TestSpecIssue:
 
     def test_github_failure_is_an_input_failure_not_a_pass(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         def broken(issue: int) -> IssueState:
-            raise ValueError("#72 の issue / PR を取れない: KeyError: 'state'")
+            raise ValueError("boom")
 
         rc, out, err = _gate(tmp_path, capsys, "tdd", fetch=broken)
         assert (rc, out) == (1, "")
-        assert "#72 の issue / PR を取れない" in err
+        assert "boom" in err
 
 
 # 結果ファイルを渡す予備の入口の確認（`append-file` で終わる）。記録 fixture の側は「記録モード」の節の

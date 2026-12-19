@@ -11,7 +11,7 @@ sys.path.insert(0, str(SCRIPTS))
 import json
 
 import pytest
-from fake_github import Request, serve_routes
+from fake_github import serve_routes
 
 from session_closeout import github
 from session_closeout.judge import DispatchRecord
@@ -84,4 +84,4 @@ def test_a_failed_post_is_a_value_error() -> None:
     with serve_routes({}) as (api, seen):
         with pytest.raises(ValueError, match="#241 にコメントを書けない: HTTPError"):
             github.poster(REPO, "tok", api=api)(241, "x")
-    assert isinstance(seen[0], Request)
+    assert [r.method for r in seen] == ["POST"]
