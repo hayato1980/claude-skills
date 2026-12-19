@@ -1,7 +1,7 @@
 ---
 name: issue-inventory
 description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」で発動。"
-allowed-tools: Bash(gh api:*)
+allowed-tools: Bash(gh api:*), Read
 ---
 
 **`/triage` ではない。** `/triage` は外部からの issue を agent-ready にする入口。このスキルは、既に agent-ready に近い open issue の**山**から次の数件を選ぶ出口側の作業。
@@ -24,11 +24,7 @@ tracker への書き込み（ラベル変更・コメント・クローズ・`de
 
 `deferred` と `duplicate` を、tracker のラベル取得操作で確認する。
 
-- 両方あれば通常モードで進む。
-- `deferred` が無ければ「ラベル無しモード」に落ちる。今回の棚卸しはラベル無しモードのまま最後まで進める（停止しない）。
-  - `gh api` が使えるなら、`deferred` の作成（`gh api repos/{owner}/{repo}/labels -f name=deferred ...`、付与は `issues/<番号>/labels`）を手順 7 の書き込み提案に含める（承認後に実行する。ここでは作らない）。
-  - 無ければ、出力の末尾に「`deferred` ラベルが無いため見送り判断はラベルに残せません。オーナーに作成を依頼してください」と 1 行添える。
-- `duplicate` が無い場合も同様に 1 行案内して続行する（GitHub ではデフォルトで存在するため、通常は起きない）。
+- `deferred` か `duplicate` が無ければ、[`no-label-mode.md`](./no-label-mode.md) に従って続行する（停止しない）。
 
 ### 3. open 全件を浅く取る
 
@@ -86,12 +82,7 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 ### 6b. 観察 issue を見る
 
-手順 3 で除外した open の `observation` issue（`gh api -X GET repos/{owner}/{repo}/issues -f labels=observation -f state=open`）の本文とコメントを読み、記録された**別個のセッション（PR）**を数える。同じ PR からの記録は 1 回とする（PR が無い記録はセッション ID で照合する）。
-
-- **格上げ案**: 直近 60 日以内に、別個の PR で 3 回以上記録されたもの。`observation` ラベルを外して通常の issue にする案を出す（タイトルの `観察: ` を外し、実害を 1 行で言えるよう本文の先頭に書き直す案を添える）。格上げ後は通常の候補として次回以降の手順 4 に乗る
-- **close 案**: 最後の記録（本文またはコメント）から 60 日間再発が無いもの。理由コメントつきで close（not planned）する案を出す
-- 同じ内容の観察 issue が複数あれば、統合先を 1 つ決め、`duplicate` ラベル + 統合先へのコメント案を出す
-- どれにも当たらないものは何もしない（件数だけ出力に載せる）
+手順 3 で除外した open の `observation` issue が 1 件でもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
 
 ### 7. 出力する
 

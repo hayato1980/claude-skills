@@ -18,7 +18,7 @@ argument-hint: "#NNN"
 
 ## 前提
 
-対象の実装ブランチ（issue なら `claude/issue-<番号>`、issue を持たない PR ならその head ブランチ名）が `source_revision` としてチェックアウド済み（→ `create-ccw-session` の「`create_session` の引数」）。このブランチを `head` とする open PR が対象。
+対象の実装ブランチ（issue なら `claude/issue-<番号>`、issue を持たない PR ならその head ブランチ名）が `source_revision` としてチェックアウド済み（→ [`create-ccw-session`](../create-ccw-session/create-session-args.md) の「`create_session` の引数」）。このブランチを `head` とする open PR が対象。
 
 ## 手順
 

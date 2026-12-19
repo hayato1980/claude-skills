@@ -5,7 +5,7 @@
 - **門は PR のラベルで行う。** PR にラベルが無いのは「止めて聞く」に当てない（オーナー自身が出した成果物で、triage の対象ではない）。「dispatch しない」「止めて聞く」のラベルが付いているときだけ止める。
 - **`gate` は流さない**（`--flow` は issue 用）。
 
-`create_session` の引数のうち、次の 4 つを差し替える。ほかは `SKILL.md` の表と同じ。
+`create_session` の引数のうち、次の 4 つを差し替える。ほかは [`create-session-args.md`](./create-session-args.md#create_session-の引数) の表と同じ。
 
 | 引数 | 値 |
 |---|---|
