@@ -248,7 +248,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 ### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
-7-2b の次にやること行が `judge` のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときに引く。ここには判断の基準だけを置く。
+7-2a・7-2b の次にやること行が `judge` のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときに引く。ここには判断の基準だけを置く。
 
 語彙: `merged` / `merged-post-merge-red` / `merged-post-merge-unverified` / `green-no-merge`（終了コード 0）、`ci-red` / `merge-conflict` / `head-moved` / `local-gate-failed` / `local-head-mismatch` / `local-dirty` / `no-ci-run` / `timeout` / `already-merged` / `pr-closed` / `pr-not-found` / `ready-failed` / `judge-error` / `skip-comment-failed` / `api-error` / `merge-unconfirmed` / `config-error` / `usage-error` / `stale-relay` / `internal-error`（終了コード 1）。時間は環境変数 `READY_MERGE_POLL_INTERVAL`（既定 30 秒）・`READY_MERGE_TIMEOUT`（既定 2400 秒）・`READY_MERGE_PRECHECK_DELAY`（既定 5 秒）で変えられる（テスト用）。
 
@@ -260,7 +260,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | `timeout`（`タイムアウトしました`） | まず `mergeable_state` を見る。`dirty` ならコンフリクトとして下の「CI が赤だったとき」へ。そうでなければ **1 回だけ**再実行する。2 回続いたら PR 本体に `[レビュー] CI 判定不能` と書き、`ready-for-human` を付けて人へ渡す |
 | `local-head-mismatch` / `local-dirty`（標準エラーに `ready にしません`） | **ready 化していない**。手元を PR の head に揃え（`git fetch` して head のコミットに checkout、変更は退避）、**1 回だけ**同じ形で再実行する。2 回続いたら下の「それ以外」と同じく人へ渡す |
 | `head-moved`（マージ時に HTTP `409`、`Head branch was modified`） | **PR を取り直し、head SHA を、7-2b で起動前に控えた SHA と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
-| `already-merged` / `merge-unconfirmed`（後者は**マージ済みの可能性がある**。マージの PUT の応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら `merged` と同じに扱う（`ready_wait_merge.words` の `merged` の行を行う）。未マージなら下の「それ以外」へ |
+| `already-merged` / `merge-unconfirmed`（後者は**マージ済みの可能性がある**。マージの PUT の応答が間に合わなかった） | 先に PR を取り直して `merged` を確かめる。マージ済みなら `merged` と同じに扱う（修正側を retro-closeout でポークし、`roundtrip end`。文面は `<根>/scripts/ready_wait_merge.words` の `merged` の行）。未マージなら下の「それ以外」へ |
 | `result:` で始まる行が stdout に無い（中継自体が落ちた、中継が無い、権限判定で拒否された、本体が旧版等） | 本体の結果語が出ていない。標準エラーを PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す。マージ済みかは判断せず、先に PR を取り直して `merged` を確かめる |
 | ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物）。単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す（`roundtrip end`） |
 | それ以外（上の基準で人へ渡すと決まったとき） | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |

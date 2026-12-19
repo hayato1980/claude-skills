@@ -33,7 +33,7 @@ TICKED = re.compile(r"`([^`]+)`")
 def read_words(path: Path) -> tuple[dict[str, int], set[str], list[str]]:
     """正本の語と終了コード、`judge` の語、第 3・4 列の不備（`<語>: ...`）を返す。"""
     words: dict[str, int] = {}
-    judge: set[str] = set()
+    judge_words: set[str] = set()
     problems: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
@@ -43,8 +43,8 @@ def read_words(path: Path) -> tuple[dict[str, int], set[str], list[str]]:
         if len(rest) < 2 or rest[0] not in {"do", "judge"} or not rest[1].strip():
             problems.append(f"{path}: {word}: 第 3 列は do / judge、第 4 列は空でない次にやること")
         elif rest[0] == "judge":
-            judge.add(word)
-    return words, judge, problems
+            judge_words.add(word)
+    return words, judge_words, problems
 
 
 def vocabulary_line(body: str) -> dict[str, int]:
@@ -71,7 +71,7 @@ def table_first_column_words(body: str) -> set[str]:
 
 
 def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
-    canonical, judge, problems = read_words(words_file)
+    canonical, judge_words, problems = read_words(words_file)
 
     emitted = set(SCRIPT_WORDS.findall(script.read_text(encoding="utf-8")))
     for w in sorted(emitted - canonical.keys()):
@@ -94,7 +94,7 @@ def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
     in_table = table_first_column_words(body)
     for w in sorted(in_table - canonical.keys()):
         problems.append(f"{runbook}: 表の第 1 列にあって正本に無い語: {w}")
-    for w in sorted((in_table & canonical.keys()) - judge):
+    for w in sorted((in_table & canonical.keys()) - judge_words):
         problems.append(f"{runbook}: 表の第 1 列に judge でない語がある（do の手順は正本だけが持つ）: {w}")
     return problems
 
