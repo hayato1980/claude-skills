@@ -57,7 +57,7 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[Results, Solve]:
-        results, _ = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
-        return results, lambda r: solve(r, args.pr, str(env.self_id))
+        results = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
+        return results, lambda r: solve(r, args.pr, env.required_self_id)
 
-    return launch(args, setup, self_id="required", note="。判定できないので、自分はアーカイブ対象にしない。")
+    return launch(args, setup, note="。判定できないので、自分はアーカイブ対象にしない。")

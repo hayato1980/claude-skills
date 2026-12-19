@@ -198,6 +198,7 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[Results, Solve]:
+        self_id = env.required_self_id
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         record = transcript.Record.read(current_session_id())
         results = TranscriptResults.from_record(record, args.cursor)
@@ -207,10 +208,10 @@ def run(argv: list[str]) -> int:
             return results, lambda r: close(r, record, None, args.pr, args.role, now)
         if args.action == "close":
             o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=Target.of(args.issue, args.pr, args.head),
-                        repo=env.repo, self_id=str(env.self_id), auto=True)
+                        repo=env.repo, self_id=self_id, auto=True)
             return results, lambda r: close(r, record, o, args.pr, args.role, now)
         if args.action == "end":
             return results, lambda r: end(record, args.pr)
         return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
 
-    return launch(args, setup, self_id="required")
+    return launch(args, setup)

@@ -20,7 +20,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session
                       issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
-from .loop import Ask, Need, Results, Solve, Verdict, gather, open_results
+from .loop import Ask, Need, Results, Solve, TranscriptResults, Verdict, gather, open_results
 
 
 @dataclass(frozen=True)
@@ -195,15 +195,15 @@ def run(argv: list[str]) -> int:
                     "`get_session` の結果（--session）から確かめ、全候補の詳細があり、ちょうど 1 件が満たせば、ページを読まずに `found <子>` を返す。"
                     "空・data 無し・詳細の無い候補がある・満たすのが 0 件か 2 件以上のときは通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル")
-    declare_common(ap)
+    declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[Results, Solve]:
         target = Target.of(args.issue, args.pr, args.head)
         since = parse_timestamp(args.since) if args.since else None
-        results, from_files = open_results(args.pages, args.session, args.children, args.cursor)
-        o = Options(want=args.want, target=target, repo=env.repo, self_id=str(env.self_id), auto=not from_files,
+        results = open_results(args.pages, args.session, args.children, args.cursor)
+        o = Options(want=args.want, target=target, repo=env.repo, self_id=env.required_self_id, auto=isinstance(results, TranscriptResults),
                     since=since, parent=args.parent, child=args.child)
         return results, lambda r: solve(r, o)
 
-    return launch(args, setup, self_id="required")
+    return launch(args, setup)

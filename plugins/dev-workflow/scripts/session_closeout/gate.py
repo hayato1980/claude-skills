@@ -137,19 +137,20 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
     ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル（予備）")
     ap.add_argument("--since", help="dispatch する issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
                     "読んだ最も古い行がこれより前に届いたら、続きのページを読まずに判定する（重複セッションは issue より前には作られない）")
-    declare_common(ap)
+    declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[Results, Solve]:
         since = parse_timestamp(args.since) if args.since else None
         # issue の dispatch の記録（コメント）も同じ取得で読むので、`--since` があっても取る。
-        state = make_fetch(env.repo)(args.issue)
+        self_id, repo = env.required_self_id, env.repo
+        state = make_fetch(repo)(args.issue)
         if since is None and state.created_at:
             since = parse_timestamp(state.created_at)
-        results, _ = open_results(args.pages, args.session, None, args.cursor)
+        results = open_results(args.pages, args.session, None, args.cursor)
         # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
         spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-        o = Options(args.issue, args.flow, env.repo, str(env.self_id), since, args.allow_duplicate, spec_state, state.records)
+        o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
         return results, lambda r: solve(r, o)
 
-    return launch(args, setup, self_id="required")
+    return launch(args, setup)

@@ -138,14 +138,14 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     ap.add_argument("--session", action="append", type=Path, default=[],
                     help="get_session の結果ファイル（予備。要補完の id ごとに 1 つ。複数可）")
     ap.add_argument("--format", choices=["table", "json"], default="table")
-    declare_common(ap)
+    declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(args_in)
 
     def setup(env: Env) -> tuple[Results, Solve]:
         repo = env.repo
         if args.pages:
             next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
-        results, _ = open_results(args.pages, args.session, None, args.cursor)
+        results = open_results(args.pages, args.session, None, args.cursor)
         render = _render_json if args.format == "json" else _render_table
         return results, lambda r: Report(_solve(r, args, repo, fetch=fetch, fetch_pr=fetch_pr, render=render))
 

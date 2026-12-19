@@ -60,11 +60,27 @@ def test_self_id_defaults_to_the_environment_variable_with_its_prefix_swapped(ca
     assert capsys.readouterr().out.strip() == "none"
 
 
-def test_a_missing_self_id_is_handed_to_a_human_when_required(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_missing_self_id_is_handed_to_a_human_only_when_read(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
-    rc = launch(_parser().parse_args(["--repo", "acme/widgets"]), lambda env: (_Results(), lambda r: Verdict("none")), self_id="required")
-    assert rc == 1
+
+    def optional(env: Env):
+        assert env.self_id is None
+        return _Results(), lambda r: Verdict("none")
+
+    def required(env: Env):
+        env.required_self_id
+        return _Results(), lambda r: Verdict("none")
+
+    assert launch(_parser().parse_args(["--repo", "acme/widgets"]), optional) == 0
+    capsys.readouterr()
+    assert launch(_parser().parse_args(["--repo", "acme/widgets"]), required) == 1
     assert "session id" in capsys.readouterr().err
+
+
+def test_the_self_id_help_can_say_what_it_is_used_for() -> None:
+    ap = argparse.ArgumentParser()
+    declare_common(ap, self_id_help="除外する自分の session id")
+    assert "除外する自分の session id" in ap.format_help()
 
 
 def test_repo_is_resolved_only_when_read(monkeypatch: pytest.MonkeyPatch) -> None:
