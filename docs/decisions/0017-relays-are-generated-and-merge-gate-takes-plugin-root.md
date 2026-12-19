@@ -13,4 +13,4 @@
 
 ## 古い写し
 
-旧い `ready_wait_merge` の中継は `--plugin-root` を「未知のオプション」として rc 1 で落とす。runbook は、その文言なら「中継が古い」と人へ渡す。runbook の呼び方を `--plugin-root` 付きに変えるのは別の作業。
+旧い `ready_wait_merge` の中継は `--plugin-root` を本体へそのまま渡し、本体が `result: stale-relay`（終了コード 1）で止める。runbook は、その語なら「中継が古い」と人へ渡す。runbook の呼び方を `--plugin-root` 付きに変えるのは別の作業。

@@ -1,0 +1,27 @@
+# ready_wait_merge.sh の結果の語彙の正本。1 行 1 語: `<語> <終了コード>`。
+# 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の「語彙:」行と表は、
+# scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
+merged 0
+merged-post-merge-red 0
+merged-post-merge-unverified 0
+green-no-merge 0
+ci-red 1
+merge-conflict 1
+head-moved 1
+local-gate-failed 1
+local-head-mismatch 1
+local-dirty 1
+no-ci-run 1
+timeout 1
+already-merged 1
+pr-closed 1
+pr-not-found 1
+ready-failed 1
+judge-error 1
+skip-comment-failed 1
+api-error 1
+merge-unconfirmed 1
+config-error 1
+usage-error 1
+stale-relay 1
+internal-error 1
