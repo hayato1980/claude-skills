@@ -21,7 +21,7 @@
     {
       "path": "docs/agents/ccw-dispatch.md",
       "headings": [
-        "払い出しを止めるラベル",
+        "dispatch を止めるラベル",
         "タグの決め方",
         "モデル表に足す行",
         "source_url"
