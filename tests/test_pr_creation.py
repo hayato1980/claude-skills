@@ -191,11 +191,23 @@ class TestHeadSources:
         files = {"/work/pr.json": json.dumps({"head": "$BR"})}
         assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
 
-    def test_a_gh_api_called_from_inside_a_python_heredoc_is_not_read(self) -> None:
-        # 扱わない形（detect.py の docstring に理由）。PR は bash の gh api で直接作る旨を、作成前に読まれる案内に書く。
-        cmd = ("python - <<'EOF2'\nimport subprocess\n"
-               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '--input', '-'], input='{}')\nEOF2")
-        assert bash(cmd, {"stdout": "5\nhttps://github.com/o/r/pull/5"}) is None
+    PY_CALL = ("python - <<'EOF2'\nimport subprocess\n"
+               "subprocess.run(['gh', 'api', 'repos/o/r/pulls', '-f', 'head=claude/issue-76', '-f', 'base=main'])\nEOF2")
+
+    def test_a_gh_api_called_from_inside_a_python_heredoc_is_read_when_the_response_shows_a_pr(self) -> None:
+        assert bash(self.PY_CALL, {"stdout": "https://github.com/o/r/pull/5"}) == PrCreation(head="claude/issue-76")
+
+    def test_the_head_of_a_python_heredoc_call_comes_from_the_created_pr_first(self) -> None:
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-77"}})
+        assert head_of(bash(self.PY_CALL, {"stdout": pr})) == "claude/issue-77"
+
+    @pytest.mark.parametrize("response", [None, {"stdout": ""}, {"stdout": "", "stderr": "gh: Validation Failed (HTTP 422)"}])
+    def test_a_python_heredoc_call_without_a_created_pr_in_the_response_is_not_a_creation(self, response: object) -> None:
+        assert bash(self.PY_CALL, response) is None
+
+    def test_a_heredoc_that_only_mentions_the_call_is_not_a_creation(self) -> None:
+        cmd = "git commit -F - <<'EOF'\nfix: gh api repos/o/r/pulls with head=claude/issue-9\nEOF"
+        assert bash(cmd, {"stdout": "[main abc] fix\n"}) is None
 
     def test_a_shell_variable_head_without_a_response_is_unknown(self) -> None:
         assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None)

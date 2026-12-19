@@ -323,8 +323,6 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 **head が `claude/issue-<番号>` の PR を作ったセッション**（`tdd` / `diagnosing-bugs` 等。dispatch された子は `outcome_branch` でこのブランチに push するので必ず該当する）は、draft PR を作成した直後に、自分で review-dialogue セッションを dispatch する（手順は [`create-ccw-session`](../create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー dispatch」。hook が思い出させる）。
 
-**PR は bash の `gh api repos/<o>/<r>/pulls` で直接作る（Python などの heredoc の中から呼ばない）。** hook は PR 作成の呼び出しをコマンド行から読むので、heredoc の中では拾えず、dispatch が差し込まれない。
-
 **それ以外の修正側はこの手順を飛ばす。** head が `claude/issue-<番号>` でないセッション（ふつうの直接作業）はレビューを dispatch しない。線は prompt ではなく head ブランチで引く。レビューはオーナーが `/create-ccw-session #NNN review-dialogue` で別途 dispatch する。
 
 ### 2. PR を作ったら必ず自己チェックインを張る

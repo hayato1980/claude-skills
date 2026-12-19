@@ -14,11 +14,9 @@
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
 - 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
 
-扱わない形: Python などの heredoc の中から `subprocess` で `gh api …/pulls` を呼ぶ形（#154 のコメント）。heredoc の本文は
-開いた行に結び付けるだけで、本文の中の呼び出しは探さない。本文は任意のプログラムで、引数の組み立て（リスト・変数・連結）を
-静的には読めず、読もうとすると誤検知（本文中の文字列や別の呼び出しを作成と見なす。#116 で直した向き）が増える。
-代わりに、PR は bash の `gh api …/pulls` で直接作る（Python の中から呼ばない）と、PR を作る前に読まれる案内
-（tdd-seam-policy の差し込み・runbook 手順 1）に書く。
+heredoc の中（Python の `subprocess` など）から呼んだ形: 本文は任意のプログラムで、引数を静的には読めない。本文に
+`gh api …/pulls` の行があり、応答が作成された PR（number を持つ JSON か `/pull/<N>` の URL）を示すときだけ作成と見なす。
+head は応答、無ければ本文の `claude/issue-<N>`。応答が作成を示さなければ、本文に文字列があるだけでは拾わない。
 """
 
 from __future__ import annotations
@@ -41,6 +39,9 @@ _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 _BODY_HEAD = re.compile(r'"head"\s*:\s*"([^"]+)"')
 _ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
+_BODY_CALL = re.compile(r"\bgh\b[^\n]*\bapi\b[^\n]*/?repos/[^/\s'\"]+/[^/\s'\"]+/pulls(?![\w/])")
+_BODY_ISSUE_HEAD = re.compile(r"claude/issue-\d+")
+_PR_URL = re.compile(r"/pull/\d+")
 
 
 @dataclass(frozen=True)
@@ -76,13 +77,32 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
         head = _head_from_response(tool_response)
         return None if _failed(tool_response) or head is None else PrCreation(head=head)
-    if creation is None or _failed(tool_response):
+    if creation is None:
+        return _creation_in_heredoc_body(command, tool_response)
+    if _failed(tool_response):
         return None
     head = _head_from_command(creation, cwd, read_file)
     return PrCreation(head=head if head else _head_from_response(tool_response))
 
 
 # --- コマンドの読み取り ---
+
+
+def _creation_in_heredoc_body(command: str, response: Any) -> PrCreation | None:
+    """Python などの heredoc の本文から `gh api …/pulls` を呼んだ形。本文は静的には読めないので、作成されたと応答が示すときだけ拾う。
+
+    本文に呼び出し（`gh`・`api`・`…/pulls` が同じ行）があり、応答が作成された PR（number を持つ JSON か `/pull/<N>` の URL）を
+    示し、失敗でないとき。head は応答、無ければ本文の `claude/issue-<N>`。
+    """
+    if _failed(response) or not any(_BODY_CALL.search(b) for _, bodies in _logical_lines(command) for b in bodies):
+        return None
+    text = _response_text(response) or ""
+    head = _head_from_response(response)
+    if head is None and not (_PR_URL.search(text) or '"number"' in text):
+        return None
+    if head is None:
+        head = next((m.group(0) for _, bodies in _logical_lines(command) for b in bodies if (m := _BODY_ISSUE_HEAD.search(b))), None)
+    return PrCreation(head=head)
 
 
 @dataclass(frozen=True)

@@ -87,6 +87,5 @@ else
   echo "tdd-seam-policy: dispatch の文面を作れませんでした。PR を作ったら、${dispatch} の「PR 作成後の自動レビュー dispatch」を読んで実行してください。" >&2
   msg+="${msg:+ }dispatch の手順は ${dispatch} の「PR 作成後の自動レビュー dispatch」（対象 issue: #${issue}）。"
 fi
-msg+=$'\n\n'"PR は bash の gh api repos/<o>/<r>/pulls で直接作る（python などの中から呼ばない。呼ぶと PR 作成が拾われず、レビューが dispatch されないまま止まる）。"
 
 jq -n --arg ctx "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'
