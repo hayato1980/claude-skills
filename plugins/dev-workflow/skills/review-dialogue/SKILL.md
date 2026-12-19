@@ -4,15 +4,9 @@ description: "dispatch された `mattpocock-skills:code-review`（Standards / S
 argument-hint: "#NNN"
 ---
 
-Use this skill when: acting as the review side of a dispatch for issue #NNN or for a PR without an issue (#NNN is the PR number). The upstream `mattpocock-skills:code-review` only reports Standards / Spec findings into the conversation. This skill pins the fixed point so upstream never has to ask, then turns its report into one GitHub review thread per finding.
-
 対象: $ARGUMENTS
 
-## 発動トリガー
-
-- Skill ツールで `dev-workflow:review-dialogue` を引数 `#NNN` で発動（`create-ccw-session` がレビュー dispatch の prompt で「Skill ツールで発動する」と指示する。`create_session` は `/` で始まる prompt を拒むので、スラッシュ形では呼ばれない → [`create-ccw-session`](../create-ccw-session/SKILL.md#create_session-の引数)）
-- 引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー dispatch。手順 2 で見分ける）
-- 「#NNN を review-dialogue に出して」「#NNN のレビューを走らせて」
+引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー dispatch。手順 2 で見分ける）。
 
 このスキルは**レビュー側**として動く。往復の作法はすべて [`runbook.md`](./runbook.md) が正準。**runbook は通して読まず、手順ごとに該当節だけを `runbook_section.py` で引く**（`<base>` はこのスキルの base directory、`<根>` はその `../..`）。相手が来ないとき（`roundtrip wait`）も同様:
 

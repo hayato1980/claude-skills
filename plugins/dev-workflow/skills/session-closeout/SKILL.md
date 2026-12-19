@@ -1,23 +1,15 @@
 ---
 name: session-closeout
-description: "仕事を終えた CCW セッションを締める。会話にしか無い知見を issue へ着地させ、後続タスクを起票・dispatch し、最後にアーカイブする（承認表 1 枚で一括）。「終わったセッションを片付けて」「セッションを締めて」「アーカイブして後続を dispatch して」「アーカイブして後続を払い出して」で発動。"
+description: "仕事を終えた CCW セッションを締める。会話にしか無い知見を issue へ着地させ、後続タスクを起票・dispatch し、最後にアーカイブする（承認表 1 枚で一括）。「セッションを締めて」「アーカイブして後続を dispatch して」で発動。"
 argument-hint: "[#NNN ...]"
 allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_events, mcp__claude-code-remote__create_session, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__unarchive_session, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(grep:*), Bash(jq:*), Bash(ls:*), Bash(sort:*), Bash(tail:*), Read
 ---
-
-Use this skill when: dispatch した子セッションが溜まり、終わったものを片付けたいとき。片付けの前に、そのセッションにしか無い知見と後続タスクを拾い上げる。
 
 マージ済みの子は自分で [`retro-closeout`](../retro-closeout/SKILL.md) を回して閉じる。このスキルはそこから漏れた束を拾う。
 
 **親セッションで走らせる。** 直接開いたセッションなら `/model opus` に上げてから回す。
 
-**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根）を絶対パスにしたもの。中継はその版のスクリプトを呼ぶので、読み込んだスキル本文と呼ばれる本体の版が食い違わない（→ README「各リポに置く中継スクリプト」）。
-
-## 発動トリガー
-
-- 「終わったセッションを片付けて」「セッションを締めて」
-- 「アーカイブして後続を dispatch して」「アーカイブして後続を払い出して」
-- スラッシュコマンド `/dev-workflow:session-closeout [#NNN ...]`
+**`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
 **引数の規約（正準はここ）**: 引数は issue 番号に加えて、issue を持たない PR を `PR#<番号>` で取る（スクリプトの `--pr <番号>`）。番号があれば、その `issue-<番号>` / `pr-<番号>` タグを持つセッションだけが対象になる。番号が無ければ、archive されていない dispatch 済みセッションの全件が対象になる。どちらのタグも持たないセッション（オーナーが手で開いたもの）は対象にしない。
 

@@ -1,21 +1,12 @@
 ---
 name: issue-inventory
-description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」「open issue を整理したい」「次に dispatch する issue を選びたい」「次に払い出す issue を選びたい」で発動。"
+description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」で発動。"
 allowed-tools: Bash(gh api:*)
 ---
-
-Use this skill when: open な issue が多く溜まり、どれから着手すべきかが一目で分からなくなったとき。判断は人が下す前提で、このスキルは**材料を揃えて提案するだけ**。
 
 **`/triage` ではない。** `/triage` は外部からの issue を agent-ready にする入口。このスキルは、既に agent-ready に近い open issue の**山**から次の数件を選ぶ出口側の作業。
 
 tracker への書き込み（ラベル変更・コメント・クローズ・`deferred` ラベルの作成）は `allowed-tools` で確認なしに行えるが、**手順 7 のまとめて 1 回の承認の前には書き込まない。**
-
-## 発動トリガー
-
-- 「issue を棚卸して」「issue の棚卸し」
-- 「次に何を着手すべきか」「次に dispatch する issue を選びたい」「次に払い出す issue を選びたい」
-- 「open issue を整理したい」
-- スラッシュコマンド `/issue-inventory`（プラグイン名つきの正式名は `/dev-workflow:issue-inventory`）
 
 ---
 

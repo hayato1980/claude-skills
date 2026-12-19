@@ -5,13 +5,11 @@ argument-hint: "[PR番号]"
 allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__list_events, mcp__claude-code-remote__list_triggers, mcp__claude-code-remote__delete_trigger, mcp__claude-code-remote__unsubscribe_pr_activity, mcp__claude-code-remote__archive_session, mcp__claude-code-remote__add_repo, Bash(scripts/ci/session_closeout.sh*), Bash(gh api:*), Bash(find:*), Bash(grep:*), Bash(jq:*), Bash(sort:*), Bash(tail:*), Read
 ---
 
-Use this skill when: このセッションが作った PR がマージされ、仕事が終わったとき。
-
 対象: $ARGUMENTS（省略時は、このセッションが作った PR）
 
 **このセッション自身で走らせる。**
 
-**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根）を絶対パスにしたもの。中継はその版のスクリプトを呼ぶので、読み込んだスキル本文と呼ばれる本体の版が食い違わない（→ README「各リポに置く中継スクリプト」）。
+**`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
 ## いつ走るか
 

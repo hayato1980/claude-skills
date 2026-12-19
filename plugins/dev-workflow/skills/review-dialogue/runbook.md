@@ -45,7 +45,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 
 ### 1. 相手を引く
 
-**`<根>`** は、このスキルが読み込まれたときに示される base directory の `../..`（プラグインの根）を絶対パスにしたもの（→ README「各リポに置く中継スクリプト」）。
+**`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
 判定（候補の絞り込み・自分の除外・向き・曖昧なときの拒否）はスクリプトが持つ。規則はこの文書に写さず、`counterpart --help` と出力が正本（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。**相手をスクリプトを通さず自分で決めない。**
 
