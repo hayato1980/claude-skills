@@ -1,10 +1,12 @@
 # 0005: dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ
 
+> 共通の例外（sonnet）の語の一覧を外し、`create-session-args.md` の表だけを正本にした。この判断は軸だけを持つ。外した後の版を正とする。
+
 ## 決めたこと
 
 - **判断の質がそのまま成果になる作業は opus、手を動かす比率が高く、誤りが即座に可視化される作業は sonnet。**
 - 既定は opus。**例外（sonnet）の表にだけ載せる**。列挙式（表に載っている語だけ dispatch できる）にすると、スキルが増えるたびに
-  表の保守が要る。共通の例外は `tdd` / `wizard` / `research` / `prototype`。
+  表の保守が要る。例外の語の一覧は [`create-session-args.md`](../../plugins/dev-workflow/skills/create-ccw-session/create-session-args.md#モデル割り当て) の表だけに置き、ここには写さない。
   リポ固有スキルの行は対象リポの `docs/agents/ccw-dispatch.md` で足す。
 - `tdd` を sonnet に落とせるのは、**その差分を必ず別セッションの opus が読み直す**から（[0001](./0001-review-runs-in-a-separate-session-and-model.md)）。
   レビューの dispatch をやめるなら `tdd` の行も opus に戻す。`review-dialogue` は opus から動かさない。
