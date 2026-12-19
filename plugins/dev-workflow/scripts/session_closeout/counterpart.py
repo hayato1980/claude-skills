@@ -196,7 +196,7 @@ def run(argv: list[str]) -> int:
                     "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に dispatch されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
-                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持つ（タグを一つも持たない手元のセッションも可。別の issue / PR のタグは不可）か、"
+                    "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち（タグを一つも持たない手元のセッションも可。別の issue / PR のタグは不可）、"
                     "修正側の条件を満たせば、ページを読まずに `found <親>` を返す。満たさない・結果が無いときは通常どおりページを読む")
     ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "確かめる。その `get_session` の結果（--session）で、アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
