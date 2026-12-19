@@ -22,7 +22,7 @@ def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool 
         msg += f"作業が途中の draft として作るなら、題の先頭に `{WIP_MARK}` を付ける（付けると、作ったあとの差し込み文は「完了したと判断したら」実行する形になる）。"
     msg += f"scripts/ci/session_closeout.sh --plugin-root {plugin_root} counterpart --want reviewer --issue {issue} を実行し、出力の call 行を全部呼んで、最後の rerun 行の引数を付けて同じコマンドを再実行する"
     msg += "（結果と --since・dispatch した子はスクリプトが記録と自分の get_session から読む。判定が出るまで繰り返す。"
-    msg += "呼び方と終了コードの扱いは review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
+    msg += "次の動きは出力の「次:」行が言う。引数の渡し方は review-dialogue の runbook「ラウンドの閉じ方」手順 1）。"
     msg += "found なら既に走っているので dispatch しない。none なら create_session を 1 回呼ぶ。"
     msg += "ambiguous、または中継が無い・失敗・get_session の呼び出し失敗なら dispatch せずに人へ渡す。判定を自分で書き直さない。"
     msg += "create_session が auto モードの分類器に拒否された（automode-blocked）ときは、迂回せず止まり、何をしたいかと要る許可（mcp__claude-code-remote__create_session の許可ルール）をオーナーに伝えて待つ。"
