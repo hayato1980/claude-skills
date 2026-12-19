@@ -6,6 +6,7 @@
 # 環境変数:
 #   CHECK_HISTORY_BASE  経緯の検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
 #   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
+#   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
@@ -32,7 +33,7 @@ no_private_names() {
 decision_numbers() {
   local args=(--root .)
   [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
-  python scripts/ci/check_decision_numbers.py "${args[@]}"
+  GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_decision_numbers.py "${args[@]}"
 }
 
 history_in_added_lines() {

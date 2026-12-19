@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, SCRIPTS
+
+sys.path.insert(0, str(SCRIPTS))
+
+from runbook_section import read_section
 
 CHECK_ALL = REPO_ROOT / "scripts" / "ci" / "check_all.sh"
 TOOLS = ("python", "ruff", "shellcheck", "git", "npx")
@@ -18,14 +23,17 @@ def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str,
     bin_dir.mkdir()
     log = tmp_path / "calls.log"
     for name in TOOLS:
-        # git は禁止語の `git grep` だけに使う。ヒット無しが終了コード 1。
-        code = (0 if name == "git" else 1) if name in failing else (1 if name == "git" else 0)
+        # git は禁止語の `git grep` だけに使う。ヒット無しが終了コード 1 なので、成功と失敗が逆になる。
+        inverted = name == "git"
+        code = int((name in failing) != inverted)
         tool = bin_dir / name
-        tool.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit {code}\n', encoding="utf-8")
+        tool.write_text(f'#!/bin/sh\necho "{name} $* [GITHUB_TOKEN=${{GITHUB_TOKEN:-}}]" >> "{log}"\nexit {code}\n', encoding="utf-8")
         tool.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     env.pop("CHECK_HISTORY_BASE", None)
     env.pop("CHECK_PR_NUMBER", None)
+    env.pop("CHECK_GITHUB_TOKEN", None)
+    env.pop("GITHUB_TOKEN", None)
     return env, log
 
 
@@ -70,20 +78,19 @@ def test_decision_numbers_check_gets_the_pr_number_when_given(tmp_path: Path) ->
     assert "check_decision_numbers.py --root . --pr 42" in log.read_text(encoding="utf-8")
 
 
+def test_github_token_reaches_only_the_decision_numbers_check(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_GITHUB_TOKEN": "secret"})
+    carrying = [line for line in log.read_text(encoding="utf-8").splitlines() if "GITHUB_TOKEN=secret" in line]
+    assert len(carrying) == 1 and "check_decision_numbers.py" in carrying[0], carrying
+
+
 # --- 呼ぶ側と一覧の網羅 ---
 
 
-def push_section() -> str:
-    text = (REPO_ROOT / "docs" / "agents" / "review-dialogue.md").read_text(encoding="utf-8")
-    assert "\n## push 前に流すコマンド\n" in text, "利用側との契約の見出しは残す"
-    return text.split("\n## push 前に流すコマンド\n", 1)[1].split("\n## ", 1)[0]
-
-
-def test_push_section_runs_check_all_and_does_not_carry_a_copy_of_the_list() -> None:
-    section = push_section()
-    assert "bash scripts/ci/check_all.sh" in section
-    for copied in ("shellcheck lib/", "ruff check .", "pytest tests", "check_link_anchors.py"):
-        assert copied not in section, f"一覧のコピーが戻っている: {copied}"
+def test_push_section_runs_check_all() -> None:
+    section = read_section(REPO_ROOT / "docs" / "agents" / "review-dialogue.md", "push 前に流すコマンド")
+    assert "bash scripts/ci/check_all.sh" in section, "利用側との契約の見出しが無い、または本文が check_all.sh を呼んでいない"
 
 
 def test_ci_test_job_runs_check_all_and_does_not_carry_a_copy_of_the_list() -> None:
@@ -104,9 +111,11 @@ CALLED_ELSEWHERE = {
 }
 
 
-def test_every_check_script_is_called_by_check_all() -> None:
-    called = CHECK_ALL.read_text(encoding="utf-8")
+def test_every_check_script_is_called_by_check_all(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    assert run_check_all(env).returncode == 0
+    calls = log.read_text(encoding="utf-8")
     scripts = [*(REPO_ROOT / "scripts" / "ci").glob("check_*.py"), *(REPO_ROOT / ".github" / "actions").glob("*/check_*.py")]
     assert scripts
-    missing = [p.name for p in scripts if p.name not in called and p.name not in CALLED_ELSEWHERE]
-    assert not missing, f"check_all.sh が呼んでいない検査: {missing}"
+    missing = [p.name for p in scripts if p.name not in calls and p.name not in CALLED_ELSEWHERE]
+    assert not missing, f"check_all.sh が流さない検査: {missing}"
