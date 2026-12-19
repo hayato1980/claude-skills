@@ -299,9 +299,9 @@ def test_unreadable_created_at_does_not_break_a_listing_read_without_since(
 
 
 def _parent_detail(tmp_path: Path, sid: str, *, tags: list[str], revision: str | None = "main", archived: bool = False,
-                   parent: str | None = None) -> str:
+                   parent: str | None = None, url: str = REPO_URL) -> str:
     # get_session の実測の形: 行と違い session_context・tags・session_status・parent_session_id を持つ。
-    repo: dict[str, Any] = {"url": REPO_URL}
+    repo: dict[str, Any] = {"url": url}
     if revision:
         repo["revision"] = revision
     body = {"id": sid, "tags": tags, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
@@ -337,13 +337,39 @@ def test_fixer_is_found_from_the_parent_alone_without_reading_any_page(tmp_path:
     {"tags": ["issue-49"], "revision": ISSUE_BRANCH},  # 親が修正側でない（レビュー側と同じブランチ）
     {"tags": ["issue-49"], "archived": True},          # 親がアーカイブ済み
     {"tags": ["issue-7"]},                             # 親が別の issue のセッション
-], ids=["parent-is-not-the-fixer", "parent-is-archived", "parent-has-another-issue-tag"])
+    {"tags": [], "revision": ISSUE_BRANCH},            # タグの無い親が、別のレビュー側（対象ブランチ）
+    {"tags": [], "archived": True},                    # タグの無い親がアーカイブ済み
+    {"tags": [], "url": "https://github.com/acme/other"},  # タグの無い親が別リポ
+], ids=["parent-is-not-the-fixer", "parent-is-archived", "parent-has-another-issue-tag",
+        "untagged-parent-is-a-reviewer", "untagged-parent-is-archived", "untagged-parent-is-in-another-repo"])
 def test_a_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], detail_kwargs: dict[str, Any]
 ) -> None:
     detail = _parent_detail(tmp_path, "session_parent", **detail_kwargs)
     rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent",
                          str(_first_page_without_the_parent(tmp_path)), detail], capsys)
+    assert rc == EXIT_CALL
+    assert '"after_id":"session_other"' in out
+
+
+def test_fixer_is_found_from_a_parent_without_any_tag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 手元で開いたセッションが claude/issue-<番号> の PR を作り、タグを持たないとき、レビュー側の親がそのまま修正側（#353）。
+    detail = _parent_detail(tmp_path, "session_hand", tags=[])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand", str(_first_page_without_the_parent(tmp_path)),
+                       detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_hand")
+
+
+def test_fixer_is_found_from_a_parent_without_any_tag_for_a_pr_without_an_issue(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _parent_detail(tmp_path, "session_hand", tags=[])
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_hand", detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_hand")
+
+
+def test_a_parent_that_is_myself_is_not_the_fixer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _parent_detail(tmp_path, "session_hand", tags=[])
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand", "--self-id", "session_hand",
+                       str(_first_page_without_the_parent(tmp_path)), detail], capsys)
     assert rc == EXIT_CALL
     assert '"after_id":"session_other"' in out
 
@@ -526,24 +552,3 @@ class TestTarget:
         with pytest.raises(ValueError, match="--head"):
             Target.of(None, 95, None)
 
-
-def test_fixer_is_found_from_a_parent_without_any_tag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # 手元で開いたセッションが claude/issue-<番号> の PR を作り、タグを持たないとき、レビュー側の親がそのまま修正側（#353）。
-    detail = _parent_detail(tmp_path, "session_hand", tags=[])
-    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand", str(_first_page_without_the_parent(tmp_path)),
-                       detail], capsys)
-    assert (rc, out.strip()) == (0, "found session_hand")
-
-
-@pytest.mark.parametrize("detail_kwargs", [
-    {"tags": [], "revision": ISSUE_BRANCH},  # タグの無い親が、別のレビュー側（対象ブランチ）
-    {"tags": [], "archived": True},          # タグの無い親がアーカイブ済み
-], ids=["untagged-parent-is-a-reviewer", "untagged-parent-is-archived"])
-def test_an_untagged_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], detail_kwargs: dict[str, Any]
-) -> None:
-    detail = _parent_detail(tmp_path, "session_hand", **detail_kwargs)
-    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand",
-                       str(_first_page_without_the_parent(tmp_path)), detail], capsys)
-    assert rc == EXIT_CALL
-    assert '"after_id":"session_other"' in out
