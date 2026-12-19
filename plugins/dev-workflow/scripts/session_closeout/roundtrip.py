@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -32,7 +31,6 @@ from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
-_TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
 
 
 @dataclass(frozen=True)
@@ -54,21 +52,20 @@ def _utc(moment: datetime) -> str:
 
 
 def _trigger_id(call: transcript.Call) -> str | None:
-    found = _TRIGGER_ID.search(transcript.result_text(call.text))
-    return found.group(0) if found else None
+    return results_mod.read_trigger_id(transcript.result_text(call.text))
 
 
-def _own_checkin_ids(record: list[str], pr: int) -> list[str]:
+def _own_checkin_ids(record: transcript.Record, pr: int) -> list[str]:
     """消す自分のチェックインの予約 id。記録のこの PR の最後の `send_later`（チェックイン）だけ（`list_triggers` は引かない。#196）。
     未起動でありうるのは最後の 1 本だけ: `close` は張り直す前に消し、`wait` は前の段が起動してから次を張る。
     結果から id を読めないときは、消し漏らして後で起動しえるので人へ渡す。"""
-    sends = [c for c in transcript.calls(record, "send_later") if not c.is_error and (n := _name(c)) and n.pr == pr and n.kind == "checkin"]
+    sends = [c for c in record.calls("send_later") if not c.is_error and (n := _name(c)) and n.pr == pr and n.kind == "checkin"]
     if not sends:
         return []
     tid = _trigger_id(sends[-1])
     if tid is None:
         raise Handoff("最後のチェックイン（send_later）の結果から予約の id を読めない。消し漏らして後で起動しえるので、人へ渡す")
-    deleted = {str(c.input.get("trigger_id")) for c in transcript.calls(record, "delete_trigger") if not c.is_error}
+    deleted = {str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error}
     return [] if tid in deleted else [tid]
 
 
@@ -85,7 +82,7 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime) -> dict[str, 
             "prompt": f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
 
 
-def close(results: Results, record: list[str], o: Options | None, pr: int, role: str, now: datetime) -> Plan:
+def close(results: Results, record: transcript.Record, o: Options | None, pr: int, role: str, now: datetime) -> Plan:
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     if o is None:
         return Plan((*(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)), *_checkin(pr, role, 1, now)))
@@ -98,7 +95,7 @@ def close(results: Results, record: list[str], o: Options | None, pr: int, role:
     return Plan((*lines, *_checkin(pr, role, 1, now)))
 
 
-def end(record: list[str], pr: int) -> Plan:
+def end(record: transcript.Record, pr: int) -> Plan:
     return Plan(tuple(_do("delete_trigger", {"trigger_id": t}) for t in _own_checkin_ids(record, pr)) or ("nothing",))
 
 
@@ -114,22 +111,16 @@ def _last_checkin_step(sends: list[transcript.Call], pr: int) -> int:
     raise Handoff("記録に自分のチェックイン（send_later の名前の段）が無い。`close` から始める")
 
 
-def _order(record: list[str]) -> dict[Any, int]:
-    return {json.loads(line).get("uuid"): i for i, line in enumerate(record) if line.strip()}
-
-
-def _round_start(record: list[str], pr: int) -> int:
+def _round_start(record: transcript.Record, pr: int) -> int:
     """今ラウンドの起点: 記録の最後の段 1 の `send_later` の位置（無ければ -1）。`_round_pokes` と `_sent_confirmation` が共有する。"""
-    where = _order(record)
-    firsts = [where.get(c.uuid, -1) for c in transcript.calls(record, "send_later") if (n := _name(c)) and n.pr == pr and n.step == 1]
+    firsts = [c.line for c in record.calls("send_later") if (n := _name(c)) and n.pr == pr and n.step == 1]
     return firsts[-1] if firsts else -1
 
 
-def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
+def _round_pokes(record: transcript.Record, pr: int) -> list[transcript.Call]:
     """今ラウンドのポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
     1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`）。"""
-    where = _order(record)
-    calls = sorted((*transcript.calls(record, "send_later"), *transcript.calls(record, "create_trigger")), key=lambda c: where.get(c.uuid, -1))
+    calls = sorted((*record.calls("send_later"), *record.calls("create_trigger")), key=lambda c: c.line)
     first = [i for i, c in enumerate(calls) if c.tool == "send_later" and (n := _name(c)) and n.pr == pr and n.step == 1]
     if not first:
         return []
@@ -143,15 +134,14 @@ def _round_pokes(record: list[str], pr: int) -> list[transcript.Call]:
     return [*before, *(c for c in calls[start + 1:] if poke(c))]
 
 
-def _sent_confirmation(record: list[str], pr: int, partner: str) -> bool:
+def _sent_confirmation(record: transcript.Record, pr: int, partner: str) -> bool:
     """今ラウンドに、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""
-    where = _order(record)
     since = _round_start(record, pr)
-    return any(where.get(c.uuid, -1) > since and c.input.get("session_id") == partner for c in transcript.calls(record, "send_message"))
+    return any(c.line > since and c.input.get("session_id") == partner for c in record.calls("send_message"))
 
 
-def wait(results: Results, record: list[str], pr: int, role: str, now: datetime, open_threads: int = 0) -> Plan:
-    step = _last_checkin_step(transcript.calls(record, "send_later"), pr)
+def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: int = 0) -> Plan:
+    step = _last_checkin_step(record.calls("send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
         return _advance(pr, role, step, now, [], _exhausted(open_threads, None, False, pr, role))
@@ -213,10 +203,10 @@ def run(argv: list[str]) -> int:
     try:
         self_id = require_self_id(args.self_id)
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
-        results, _ = open_results([], [], None, args.cursor)
+        record = transcript.Record.read(current_session_id())
+        results, _ = open_results([], [], None, args.cursor, record=record)
         if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
-        record = transcript.record(current_session_id()).read_text(encoding="utf-8").splitlines()
         if args.action == "close" and args.no_poke:
             return drive(lambda r: close(r, record, None, args.pr, args.role, now), results)
         if args.action == "close":

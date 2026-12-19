@@ -35,18 +35,18 @@ def _lines(*events: dict[str, Any]) -> list[str]:
 
 
 def test_pairs_tool_use_with_result_in_order() -> None:
-    calls = transcript.calls(_lines(_use("a", "list_sessions", {"children": True}), _res("a", "x", uuid="r1"), _use("b", "get_session"), _res("b", [{"type": "text", "text": "y"}, {"type": "text", "text": "z"}], is_error=True)), "list_sessions")
-    assert calls == [transcript.Call(id="a", tool="list_sessions", input={"children": True}, text="x", is_error=False, uuid="r1")]
+    calls = transcript.Record(_lines(_use("a", "list_sessions", {"children": True}), _res("a", "x", uuid="r1"), _use("b", "get_session"), _res("b", [{"type": "text", "text": "y"}, {"type": "text", "text": "z"}], is_error=True))).calls("list_sessions")
+    assert calls == [transcript.Call(id="a", tool="list_sessions", input={"children": True}, text="x", is_error=False, uuid="r1", line=1)]
 
 
 def test_blocks_are_joined_and_is_error_kept() -> None:
-    (call,) = transcript.calls(_lines(_use("b", "get_session"), _res("b", [{"type": "text", "text": "y"}, {"type": "text", "text": "z"}], is_error=True)), "get_session")
+    (call,) = transcript.Record(_lines(_use("b", "get_session"), _res("b", [{"type": "text", "text": "y"}, {"type": "text", "text": "z"}], is_error=True))).calls("get_session")
     assert (call.text, call.is_error) == ("y\nz", True)
 
 
 def test_unreadable_content_shape_is_an_error() -> None:
     with pytest.raises(ValueError, match="content の形"):
-        transcript.calls(_lines(_use("a", "get_session"), _res("a", 5)), "get_session")
+        transcript.Record(_lines(_use("a", "get_session"), _res("a", 5))).calls("get_session")
 
 
 def test_saved_result_is_read_from_the_path_in_the_text(tmp_path: Path) -> None:
@@ -69,3 +69,15 @@ def test_record_is_found_by_session_id(tmp_path: Path, monkeypatch: pytest.Monke
     assert transcript.record("sid") == f
     with pytest.raises(ValueError, match="記録が無い"):
         transcript.record("nope")
+
+
+def test_calls_carry_the_position_of_their_result_line_and_after_does_not_move_the_start() -> None:
+    record = transcript.Record(_lines(_use("a", "get_session", uuid="u1"), _res("a", "x", uuid="r1"), _use("b", "get_session", uuid="u2"), _res("b", "y", uuid="r2")))
+    assert [(c.id, c.line) for c in record.calls("get_session")] == [("a", 1), ("b", 3)]
+    assert [(c.id, c.line) for c in record.after("r1").calls("get_session")] == [("b", 1)]
+    assert record.last_uuid() == "r2"
+
+
+def test_after_an_unknown_uuid_is_an_error() -> None:
+    with pytest.raises(ValueError, match="起点 nope"):
+        transcript.Record(_lines(_use("a", "get_session"))).after("nope")

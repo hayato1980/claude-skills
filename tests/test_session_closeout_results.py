@@ -149,3 +149,16 @@ def test_get_session_skips_a_broken_ccr_line() -> None:
     assert results.read_session(text).id == "s1"
     with pytest.raises(ValueError, match="ccr の行が JSON として読めない"):
         results.read_sessions(f'{{"ccr": broken\n{json.dumps({"data": []})}')
+
+
+@pytest.mark.parametrize("text", [
+    '<other-session id="x">\n{"ccr": {"trigger_id": "trig_abc123"}}\n</other-session>',
+    '{"ccr": {"trigger": {"id": "trig_abc123"}}}',
+    "created trig_abc123 ok",
+])
+def test_trigger_id_is_read_from_create_trigger_and_send_later_results(text: str) -> None:
+    assert results.read_trigger_id(text) == "trig_abc123"
+
+
+def test_trigger_id_is_none_when_the_result_has_none() -> None:
+    assert results.read_trigger_id("ok") is None

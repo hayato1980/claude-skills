@@ -120,22 +120,21 @@ def drive(solve: Solve, results: Results) -> int:
 class TranscriptResults:
     """記録の起点（`cursor`）より後の呼び出しだけを数える。引数が頼んだものと完全に一致する呼び出しの結果だけが結果になる。"""
 
-    def __init__(self, lines: list[str], cursor: str) -> None:
+    def __init__(self, record: transcript.Record, cursor: str) -> None:
         self.cursor = cursor
-        self._lines = transcript.after(lines, cursor)
+        self._lines = record.after(cursor)
         self._asked: list[Need] = []
 
     @classmethod
-    def from_record(cls, session_id: str, cursor: str | None) -> TranscriptResults:
-        lines = transcript.record(session_id).read_text(encoding="utf-8").splitlines()
-        start = cursor or transcript.last_uuid(lines)
+    def from_record(cls, record: transcript.Record, cursor: str | None) -> TranscriptResults:
+        start = cursor or record.last_uuid()
         if start is None:
             raise Handoff("記録にイベントが無く、起点を決められない")
-        return cls(lines, start)
+        return cls(record, start)
 
     def get(self, need: Need) -> Body | None:
         self._asked.append(need)
-        found = transcript.calls(self._lines, need.tool)
+        found = self._lines.calls(need.tool)
         matching = [c for c in found if c.input == need.args]
         if not matching:
             asked = [n.args for n in self._asked if n.tool == need.tool]
@@ -152,7 +151,7 @@ class TranscriptResults:
         """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
         lines = [n.line() for n in needs]
-        same = [c for c in transcript.bash_calls(self._lines)
+        same = [c for c in self._lines.bash_calls()
                 if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in c.text.splitlines() for line in lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
@@ -210,8 +209,8 @@ def current_session_id() -> str:
 
 
 def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
-                 triggers: list[Path] | None = None) -> tuple[Results, bool]:
+                 triggers: list[Path] | None = None, record: transcript.Record | None = None) -> tuple[Results, bool]:
     """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口、無ければ記録（戻り値の 2 つ目は「ファイル渡しか」）。"""
     if pages or sessions or children or triggers:
         return FileResults(pages, sessions, children, triggers), True
-    return TranscriptResults.from_record(current_session_id(), cursor), False
+    return TranscriptResults.from_record(record or transcript.Record.read(current_session_id()), cursor), False

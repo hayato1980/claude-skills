@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS, _call, _envelope, _result, _transcript
+from conftest import SCRIPTS
+from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -125,7 +126,7 @@ def _self_archive(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, 
 def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _transcript(tmp_path, monkeypatch, [START])
+    write_transcript(tmp_path, monkeypatch, [START])
     rc, out, _ = _self_archive(capsys)
     assert (rc, out) == (2, [CALL_PAGE_1, "rerun --cursor start"])
 
@@ -133,8 +134,8 @@ def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
 def test_rerun_reads_the_result_from_the_record_and_decides(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    result = _envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
-    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", result)])
+    result = envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_triggers", "t1", PAGE_1_ARGS), tool_result("t1", result)])
     rc, out, _ = _self_archive(capsys, "--cursor", "start")
     assert (rc, out) == (0, ["keep-self 来週の dispatch"])
 
@@ -142,8 +143,8 @@ def test_rerun_reads_the_result_from_the_record_and_decides(
 def test_rerun_asks_for_the_next_page_with_the_cursor_and_does_not_decide_early(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    result = _envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
-    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", result)])
+    result = envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_triggers", "t1", PAGE_1_ARGS), tool_result("t1", result)])
     rc, out, _ = _self_archive(capsys, "--cursor", "start")
     assert (rc, out) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "rerun --cursor start"])
 
@@ -151,10 +152,10 @@ def test_rerun_asks_for_the_next_page_with_the_cursor_and_does_not_decide_early(
 def test_trigger_on_the_second_page_is_found_through_the_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    p1 = _envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
-    p2 = _envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
-    _transcript(tmp_path, monkeypatch, [START, _call("list_triggers", "t1", PAGE_1_ARGS), _result("t1", p1),
-                                        _call("list_triggers", "t2", {**PAGE_1_ARGS, "cursor": "CUR1"}), _result("t2", p2)])
+    p1 = envelope({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
+    p2 = envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_triggers", "t1", PAGE_1_ARGS), tool_result("t1", p1),
+                                        tool_call("list_triggers", "t2", {**PAGE_1_ARGS, "cursor": "CUR1"}), tool_result("t2", p2)])
     rc, out, _ = _self_archive(capsys, "--cursor", "start")
     assert (rc, out) == (0, ["keep-self 来週の dispatch"])
 
@@ -163,7 +164,7 @@ def test_missing_self_id_in_record_mode_stops_before_asking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
-    _transcript(tmp_path, monkeypatch, [START])
+    write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _self_archive(capsys)
     assert (rc, out) == (1, [])
     assert "session id" in err

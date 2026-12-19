@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS, _transcript
+from conftest import SCRIPTS
+from transcript_fixture import write_transcript
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -501,7 +502,7 @@ def test_children_fall_back_to_the_pages_together_with_since(tmp_path: Path, cap
 def test_reviewer_lookup_asks_for_my_session_and_the_children_in_one_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                              capsys: pytest.CaptureFixture[str]) -> None:
     """記録から読む入口（`auto`）の 1 回目。自分の `get_session` と dispatch した子の一覧は独立なので、1 回の出力にまとめる（#204）。"""
-    _transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
+    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
     rc = main(["counterpart", "--want", "reviewer", "--issue", "49", "--repo", REPO, "--cursor", "start"])
     out = capsys.readouterr().out.splitlines()
     assert rc == EXIT_CALL
