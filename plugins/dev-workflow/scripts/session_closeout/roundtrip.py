@@ -8,6 +8,7 @@
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
+標準エラーに、状態ごとの次の動きを `次:` で始まる行で出す（標準出力の行頭の語・終了コードとは独立）。
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from . import transcript
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
 from .launch import Env, declare_common, launch
-from .loop import Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather
+from .loop import STEP, Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather
 from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -39,6 +40,15 @@ class Plan:
 
     def line(self) -> str:
         return "\n".join(self.lines)
+
+    def next_steps(self) -> tuple[str, ...]:
+        """出た行ごとの次の動き（行の語の順ではなく、読む順: ポーク無し → `do` → 打ち切り → 消すもの無し）。"""
+        words = {line.split(" ", 1)[0] for line in self.lines}
+        steps = [("none", f"{STEP} 相手はいない（正常）。ポークは飛ばす"),
+                 ("do", f"{STEP} do 行を、出た順に引数のまま呼ぶ（実行して終わりで、再実行はしない）"),
+                 ("give-up", f"{STEP} 打ち切り。人へ渡す"),
+                 ("nothing", f"{STEP} 消すものは無い")]
+        return tuple(text for word, text in steps if word in words)
 
 
 def _do(tool: str, args: dict[str, Any]) -> str:
@@ -222,4 +232,4 @@ def run(argv: list[str]) -> int:
             return results, lambda r: end(record, args.pr)
         return results, lambda r: wait(r, record, args.pr, args.role, now, args.open_threads)
 
-    return launch(args, setup)
+    return launch(args, setup, steps=True)

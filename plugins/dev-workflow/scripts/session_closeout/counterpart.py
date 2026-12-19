@@ -4,6 +4,7 @@
 結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備。
 標準出力の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ `found <id>` `none` `ambiguous <id>,<id>`。
 終了コード: 0 = 判定 / 2 = 呼び足しが要る / 1 = 人へ渡す。GitHub は読まない。
+標準エラーに、状態ごとの次の動きを `次:` で始まる行で出す（標準出力の行頭の語・終了コードとは独立）。
 """
 
 from __future__ import annotations
@@ -216,4 +217,4 @@ def run(argv: list[str]) -> int:
                     since=since, parent=args.parent, child=args.child)
         return results, lambda r: solve(r, o)
 
-    return launch(args, setup)
+    return launch(args, setup, steps=True)

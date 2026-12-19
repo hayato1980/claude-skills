@@ -25,6 +25,9 @@ EXIT_VERDICT = 0
 EXIT_HANDOFF = 1
 EXIT_CALL = 2
 EXIT_STOP = 4  # `gate` が止まる（判定の一種。`Stop`）
+STEP = "次:"  # 標準エラーに出す、次の動きの行の先頭。標準出力の行頭の語（`call` / `rerun` / `do` / 判定）とは別
+CALL_STEP = f"{STEP} call 行を引数のまま全部呼び、最後の rerun 行の引数を付けて同じコマンドを再実行する"
+HANDOFF_STEP = f"{STEP} 機械では進められない。上の理由を伝えて人へ渡す"
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
@@ -46,6 +49,16 @@ class Verdict:
 
     def line(self) -> str:
         return f"{self.kind} {','.join(self.ids)}".strip()
+
+    def next_steps(self) -> tuple[str, ...]:
+        return (VERDICT_STEPS[self.kind],) if self.kind in VERDICT_STEPS else ()
+
+
+VERDICT_STEPS = {
+    "found": f"{STEP} 出た session id が相手。ポークの宛先にする",
+    "none": f"{STEP} 相手はいない（正常）。ポークは飛ばす",
+    "ambiguous": f"{STEP} どれも起こさない。1 本を選ばず、人へ渡す",
+}
 
 
 @dataclass(frozen=True)
@@ -97,7 +110,13 @@ def gather(results: Results, needs: list[Need]) -> None:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results) -> int:
+def drive(solve: Solve, results: Results, *, steps: bool = False) -> int:
+    """`steps` が真なら、出力の状態ごとの次の動きを標準エラーに足す（`counterpart` と `roundtrip`）。"""
+    def say(*lines: str) -> None:
+        if steps:
+            for line in lines:
+                print(line, file=sys.stderr)
+
     try:
         try:
             out = solve(results)
@@ -106,14 +125,18 @@ def drive(solve: Solve, results: Results) -> int:
             last = results.rerun(needs)
         else:
             print(out.line())
+            say(*getattr(out, "next_steps", lambda: ())())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
     except Handoff as e:
         print(e, file=sys.stderr)
+        say(HANDOFF_STEP)
         return EXIT_HANDOFF
     except (OSError, ValueError, KeyError) as e:
         print(f"結果を読めない: {e}", file=sys.stderr)
+        say(HANDOFF_STEP)
         return EXIT_HANDOFF
     print("\n".join([*(n.line() for n in needs), last]))
+    say(CALL_STEP)
     return EXIT_CALL
 
 
