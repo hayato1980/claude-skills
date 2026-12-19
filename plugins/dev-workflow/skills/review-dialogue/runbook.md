@@ -368,8 +368,8 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 **push するのは PR が draft のときだけ。** ready の間に push すると head が変わり、レビュー側のマージが 409（`Head branch was modified`）で止まる。ready のときは次のとおりにする。
 
-- **CI が赤:** draft に戻してから直す（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI は push では再実行されず、draft → ready の遷移で走り直すのが普通で（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）、ready 化はレビュー側だけが行う。
-- **コンフリクト:** 直さずに待つ。マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2c の表）。レビュー側が動いていない ready（7-2a の `--no-merge` で CI green のまま止まりオーナーのマージ待ち、など）なら、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。
+- **ready で CI が赤:** draft に戻してから直す（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI は push では再実行されず、draft → ready の遷移で走り直すのが普通で（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）、ready 化はレビュー側だけが行う。
+- **ready でコンフリクト:** 直さずに待つ。マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2c の表）。レビュー側が動いていない ready（7-2a の `--no-merge` で CI green のまま止まりオーナーのマージ待ち、など）なら、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。
 
 **CI が赤のとき:**
 

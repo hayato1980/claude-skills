@@ -24,9 +24,9 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 | 同上（任意）`## マージ後に main で流すコマンド` | 同じ書き方。**マージ成功の後**に、マージでできた main のコミットを一時 worktree に取り出して書いた順に実行する（新しい worktree なので依存（venv・node_modules 等）は無く、要るコマンドは依存を自分で用意する形に書く。1 コマンド 10 分でタイムアウト）。赤でも結果（`result:` 行は `merged-post-merge-red`、終了コード 0）は変えず、`マージ後の確認が失敗しました` と落ちたコマンド・コミット SHA を標準エラーに出す。流せなかったときは `マージ後の確認を実行できませんでした` / `マージ後の確認の設定を読めませんでした`。`--no-merge` では流さない。見出しが無ければ何もしない |
 | 環境変数 `GH_TOKEN`（無ければ `GITHUB_TOKEN`） | マージゲートは GitHub の API を直接叩く（→ [判断 0004](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0004-merge-gate-calls-the-github-api-directly.md)） |
 
-## 何をするか
+## 止まるとき
 
-赤・タイムアウト・判定不能のときはマージせず、draft にも戻さない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。`--no-merge` では green で止まり、終了コード 0 で終わる。
+スクリプトは、赤・タイムアウト・判定不能のときはマージせず、draft にも戻さない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。`--no-merge` では green で止まり、終了コード 0 で終わる。
 
 ## 手元ゲートの抜け道 `--skip-local-gate "<理由>"`
 
