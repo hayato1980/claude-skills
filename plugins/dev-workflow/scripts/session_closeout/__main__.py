@@ -72,7 +72,7 @@ def github_fetcher(repo: str, token: str) -> Fetch:
 
 
 def _records(repo: str, issue: int, token: str) -> list[DispatchRecord]:
-    """issue のコメントにある払い出しの記録（古い順）。コメントは 100 件ずつ、尽きるまで読む。"""
+    """issue のコメントにある dispatch の記録（古い順）。コメントは 100 件ずつ、尽きるまで読む。"""
     found: list[DispatchRecord] = []
     page = 1
     while True:

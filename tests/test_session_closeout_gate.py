@@ -1,4 +1,4 @@
-"""`session_closeout gate`: 払い出す前の門。止まる条件と通る条件を、実行して出力・終了コードで固定する。
+"""`session_closeout gate`: dispatch する前の門。止まる条件と通る条件を、実行して出力・終了コードで固定する。
 
 GitHub の取得だけ偽物を注入する。フロー語の SKILL.md はファイルシステム上に実物を置いて探させる。
 """
@@ -108,7 +108,7 @@ def test_disable_model_invocation_false_still_passes(tmp_path: Path, capsys: pyt
 def test_the_words_in_the_body_do_not_count_as_the_setting(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "repo" / ".claude" / "skills" / "tdd" / "SKILL.md"
     path.parent.mkdir(parents=True)
-    path.write_text("---\nname: t\n---\n\ndisable-model-invocation: true の語は払い出さない\n", encoding="utf-8")
+    path.write_text("---\nname: t\n---\n\ndisable-model-invocation: true の語は dispatch しない\n", encoding="utf-8")
     rc, out, _ = _gate(tmp_path, capsys, "tdd")
     assert (rc, out.strip()) == (0, "pass")
 

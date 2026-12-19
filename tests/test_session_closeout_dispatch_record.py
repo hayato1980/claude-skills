@@ -1,4 +1,4 @@
-"""払い出しの記録（#211）: `dispatch-record` が issue へ残し、`gate` が一覧の代わりに読む。
+"""dispatch の記録（#211）: `dispatch-record` が issue へ残し、`gate` が一覧の代わりに読む。
 
 実行して出力・終了コードで固定する。GitHub の取得・投稿だけ偽物を注入する（`github_fetcher` の変換は urlopen を差し替えて通す）。
 """

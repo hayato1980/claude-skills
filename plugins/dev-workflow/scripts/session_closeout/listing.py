@@ -53,5 +53,5 @@ def read_details(results: Results, sessions: list[Session]) -> dict[str, SourceR
 
 
 def read_statuses(results: Results, ids: list[str]) -> dict[str, str]:
-    """記録された id ごとの `session_status`（払い出しの記録の確かめ）。"""
+    """記録された id ごとの `session_status`（dispatch の記録の確かめ）。"""
     return {sid: d.status for sid, d in _read_get_sessions(results, ids).items()}

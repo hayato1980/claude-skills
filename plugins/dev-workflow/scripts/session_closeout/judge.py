@@ -25,7 +25,7 @@ class PullRequest:
 
 @dataclass(frozen=True)
 class DispatchRecord:
-    """issue のコメントに残した払い出しの記録（`create_session` が成功したときに `dispatch-record` が書く。#211）。"""
+    """issue のコメントに残した dispatch の記録（`create_session` が成功したときに `dispatch-record` が書く。#211）。"""
 
     session_id: str
     flow: str
@@ -39,7 +39,7 @@ class IssueState:
     state: str  # "open" | "closed"
     prs: list[PullRequest]
     created_at: str | None = None  # issue（PR 番号でも同じ REST）の作成時刻。`gate` の `--since` の既定
-    records: tuple[DispatchRecord, ...] = ()  # issue のコメントの払い出しの記録。`gate` が一覧の代わりに読む
+    records: tuple[DispatchRecord, ...] = ()  # issue のコメントの dispatch の記録。`gate` が一覧の代わりに読む
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ def judge(sessions: list[Session], issue_state: IssueState) -> Verdict:
     if merged:
         reason = f"PR #{merged[0].number} merged"
         if issue_open:
-            return Verdict(DONE, reason + "、issue は open（残作業の払い出しかクローズを提案）", True)
+            return Verdict(DONE, reason + "、issue は open（残作業の dispatch かクローズを提案）", True)
         return Verdict(DONE, reason)
     if prs:
         reason = f"PR #{prs[0].number} が未マージで closed"

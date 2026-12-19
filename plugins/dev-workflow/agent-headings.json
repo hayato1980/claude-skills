@@ -21,7 +21,7 @@
     {
       "path": "docs/agents/ccw-dispatch.md",
       "headings": [
-        "払い出しを止めるラベル",
+        "dispatch を止めるラベル",
         "タグの決め方",
         "モデル表に足す行",
         "source_url"
@@ -29,7 +29,12 @@
       "optional_headings": [
         "effort 表に足す行",
         "PR を開くフローに足す行"
-      ]
+      ],
+      "former_headings": {
+        "dispatch を止めるラベル": [
+          "払い出しを止めるラベル"
+        ]
+      }
     },
     {
       "path": "docs/agents/dev-workflow.md",

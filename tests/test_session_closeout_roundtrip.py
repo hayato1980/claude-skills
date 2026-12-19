@@ -312,7 +312,7 @@ def test_missing_session_env_is_reported_in_words(tmp_path: Path, monkeypatch: p
 
 def test_close_asks_for_my_session_and_the_children_in_one_output_for_a_fixer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
-    """修正側が最初に頼むのは、自分の `get_session` と払い出した子の一覧。互いに独立なので 1 回の出力にまとめる（#204）。"""
+    """修正側が最初に頼むのは、自分の `get_session` と dispatch した子の一覧。互いに独立なので 1 回の出力にまとめる（#204）。"""
     _transcript(tmp_path, monkeypatch, [START])
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 2

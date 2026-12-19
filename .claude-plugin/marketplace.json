@@ -8,7 +8,7 @@
     {
       "name": "dev-workflow",
       "source": "./plugins/dev-workflow",
-      "description": "issue 棚卸し・セッション払い出し・レビュー往復など、プロジェクト非依存の開発ワークフロー"
+      "description": "issue 棚卸し・セッション dispatch・レビュー往復など、プロジェクト非依存の開発ワークフロー"
     }
   ]
 }

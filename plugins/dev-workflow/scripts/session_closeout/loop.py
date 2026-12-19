@@ -50,7 +50,7 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Stop:
-    """払い出しを止める判定。理由を 1 行ずつ（`stop <コード> <理由>`）出し、終了コード 4。"""
+    """dispatch を止める判定。理由を 1 行ずつ（`stop <コード> <理由>`）出し、終了コード 4。"""
 
     lines: tuple[str, ...]
 

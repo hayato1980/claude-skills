@@ -108,5 +108,5 @@ def test_decision_0006_states_the_four_acceptance_points() -> None:
 
 
 def test_repo_allows_create_session_so_the_review_dispatch_is_not_blocked_in_auto_mode() -> None:
-    # #125: auto モードでは許可ルールが無いと、PR 作成後の自動レビュー払い出し（create_session）が分類器に拒否される。
+    # #125: auto モードでは許可ルールが無いと、PR 作成後の自動レビュー dispatch（create_session）が分類器に拒否される。
     assert "mcp__claude-code-remote__create_session" in settings_allow_rules()

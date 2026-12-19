@@ -47,9 +47,9 @@ def receiver(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
 
 
 def test_issue_comment_post_is_sent_as_json(receiver: list[dict[str, Any]]) -> None:
-    cli.github_poster("acme/widgets", "tok")(241, "払い出しの記録")
+    cli.github_poster("acme/widgets", "tok")(241, "dispatch の記録")
 
     assert len(receiver) == 1
     assert receiver[0]["path"] == "/repos/acme/widgets/issues/241/comments"
     assert receiver[0]["content_type"] == "application/json"
-    assert json.loads(receiver[0]["body"]) == {"body": "払い出しの記録"}
+    assert json.loads(receiver[0]["body"]) == {"body": "dispatch の記録"}

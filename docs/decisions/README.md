@@ -8,21 +8,21 @@
 | [0002](./0002-review-rounds-wake-the-counterpart-directly.md) | レビュー往復の起床は相手を直接起こし、ポーリングは保証として残す |
 | [0003](./0003-findings-land-through-a-wrapper-skill.md) | 指摘は、上流 code-review を包むスキル経由で 1 件 1 スレッドに着地させる |
 | [0004](./0004-merge-gate-calls-the-github-api-directly.md) | マージゲートは GitHub API を直接叩く（`session-closeout` の読み取りも同じ方式） |
-| [0005](./0005-model-follows-whether-errors-surface-immediately.md) | 払い出しのモデルは「誤りが即座に可視化されるか」で選ぶ |
+| [0005](./0005-model-follows-whether-errors-surface-immediately.md) | dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ |
 | [0006](./0006-config-tests-evaluate-with-the-tool.md) | 設定・IaC のテストは、ソースを正規表現で読まず、ツール自身に評価させた値で確かめる（0007 で全テストに拡大） |
 | [0007](./0007-tests-do-not-read-file-contents-with-regex.md) | テストコードは、ファイルの中身を grep・正規表現で読んで確かめない |
 | [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない |
-| [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | 払い出された tdd は、シームをオーナーと合意せず、issue に記録して進む |
-| [0010](./0010-dispatch-gate-lives-in-one-script.md) | 払い出す前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く |
+| [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む |
+| [0010](./0010-dispatch-gate-lives-in-one-script.md) | dispatch する前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く |
 | [0011](./0011-consumer-ci-does-not-run-on-draft-prs.md) | 利用側の CI は draft の PR では回さず、共有の検査（`check-agent-headings`）で揃える |
 | [0012](./0012-github-operations-use-gh-api-rest.md) | GitHub の操作は `gh api`（REST）を正とし、MCP は併記しない |
 | [0013](./0013-parent-proposes-flow-and-owner-decides.md) | フローは親が案を出し、オーナーが決める（`ask-matt` はファイルとして読む） |
-| [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | 払い出しの引数で、title・prompt・source_url・outcome_branch を固定する |
+| [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | dispatch の引数で、title・prompt・source_url・outcome_branch を固定する |
 | [0015](./0015-reviewer-does-not-subscribe-to-the-pr.md) | レビュー側は PR を購読しない（起床はポークとチェックインで持つ） |
 | [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む |
 | [0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) | 中継は生成物。マージゲートにも `--plugin-root` |
 | [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む |
-| [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | 払い出しの重複確認（`gate`）は、issue に残した払い出しの記録を読み、`list_sessions` の一覧を読まない |
+| [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない |
 | [0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md) | 更新 hook は更新を待ち、読み込んだ版が古ければ新しい版の置き場所を文脈で渡す |
 | [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く |
 | [0022](./0022-parent-routes-work-requests-to-dispatch.md) | 作業の依頼を受けた親は、自分で始めず dispatch に回す（SessionStart の差し込みで指し示す） |

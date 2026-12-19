@@ -1,6 +1,6 @@
 ---
 name: review-dialogue
-description: "払い出された `mattpocock-skills:code-review`（Standards / Spec の 2 軸レビュー）を包み、その所見を PR 上のスレッドへ着地させて修正側との往復を成立させるレビュー側の器。create-ccw-session のレビュー払い出しが、prompt で Skill ツールにこのスキルを引数 `#NNN` で発動させる。「#NNN のレビューを走らせて」でも発動。"
+description: "dispatch された `mattpocock-skills:code-review`（Standards / Spec の 2 軸レビュー）を包み、その所見を PR 上のスレッドへ着地させて修正側との往復を成立させるレビュー側の器。create-ccw-session のレビュー dispatch が、prompt で Skill ツールにこのスキルを引数 `#NNN` で発動させる。「#NNN のレビューを走らせて」でも発動。"
 argument-hint: "#NNN"
 ---
 
@@ -10,8 +10,8 @@ Use this skill when: acting as the review side of a payout for issue #NNN or for
 
 ## 発動トリガー
 
-- Skill ツールで `dev-workflow:review-dialogue` を引数 `#NNN` で発動（`create-ccw-session` がレビュー払い出しの prompt で「Skill ツールで発動する」と指示する。`create_session` は `/` で始まる prompt を拒むので、スラッシュ形では呼ばれない → [`create-ccw-session`](../create-ccw-session/SKILL.md#create_session-の引数)）
-- 引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー払い出し。手順 2 で見分ける）
+- Skill ツールで `dev-workflow:review-dialogue` を引数 `#NNN` で発動（`create-ccw-session` がレビュー dispatch の prompt で「Skill ツールで発動する」と指示する。`create_session` は `/` で始まる prompt を拒むので、スラッシュ形では呼ばれない → [`create-ccw-session`](../create-ccw-session/SKILL.md#create_session-の引数)）
+- 引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー dispatch。手順 2 で見分ける）
 - 「#NNN を review-dialogue に出して」「#NNN のレビューを走らせて」
 
 このスキルは**レビュー側**として動く。往復の作法（ラウンドの閉じ方・相手が来ないとき・resolve と ready 化・マージがレビュー側の専権であること等）はすべて [`runbook.md`](./runbook.md) が正準。本 SKILL.md はそこへ二重に書かない。**runbook は通して読まず、手順ごとに該当節だけを `runbook_section.py` で引く**（`<base>` はこのスキルの base directory、`<根>` はその `../..`。以下の手順でも同じ）。相手が来ないときの扱い（`roundtrip wait` の出力の見方）も同様に引く:
