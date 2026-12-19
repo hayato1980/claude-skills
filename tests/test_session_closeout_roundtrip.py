@@ -290,6 +290,39 @@ def test_wait_after_step_four_without_open_threads_still_gives_up_as_exhausted(t
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
+def test_wait_owner_merge_pending_deletes_my_checkin_and_holds_without_asking_for_the_poke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    events = [*_poked("k1", "trig_poke1"), *_sent("s1", 1, "trig_c1"), *_sent("s2", 2, "trig_c2"), START]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--owner-merge-pending")
+    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_c2"}', "hold owner-merge"])
+
+
+def test_wait_owner_merge_pending_says_to_delete_and_wait_for_the_merged_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_c1"), START])
+    rc, _, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--owner-merge-pending")
+    steps = _next_steps(err)
+    assert rc == 0 and len(steps) == 2 and "引数のまま" in steps[0] and "merged" in steps[1] and "チェックインを張らない" in steps[1]
+
+
+def test_wait_owner_merge_pending_without_a_checkin_in_the_record_only_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--owner-merge-pending")
+    assert (rc, out) == (0, ["hold owner-merge"])
+
+
+@pytest.mark.parametrize("action,role,extra", [("wait", "reviewer", []), ("close", "fixer", []), ("end", "fixer", []),
+                                               ("wait", "fixer", ["--open-threads", "1"])])
+def test_owner_merge_pending_is_refused_outside_a_fixer_wait_without_open_threads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str], action: str, role: str,
+                                                                                 extra: list[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_c1"), START])
+    rc, out, err = _roundtrip(capsys, action, "--role", role, "--issue", "49", "--owner-merge-pending", *extra)
+    assert (rc, out) == (1, []) and "--owner-merge-pending" in err
+
+
 def test_wait_gives_up_at_once_when_the_partner_session_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                  capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("FAILED", "auto_disabled_session_gone")))

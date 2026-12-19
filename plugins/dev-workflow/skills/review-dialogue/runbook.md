@@ -99,7 +99,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 ```
 
-冪等なので毎ラウンド呼んでよい。修正側が購読を持つのは、CI 赤・コンフリクト・オーナーのマージ（merged イベント）で自分から起きるため。起床を保証するのは[自己チェックイン](#3-自己チェックインを張り直す)で、購読ではない。
+冪等なので毎ラウンド呼んでよい。修正側が購読を持つのは、CI 赤・コンフリクト・オーナーのマージ（merged イベント）で自分から起きるため。往復で相手を待つ間、起床を保証するのは[自己チェックイン](#3-自己チェックインを張り直す)で、購読ではない。
 
 ---
 
@@ -112,6 +112,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番�
 ```
 
 - 修正側で未対応スレッドが残っているときは `--open-threads <数>` を付ける（レビュー側では付けない。[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）。
+- 修正側で PR に `needs-owner-merge` が付き、未対応のスレッドが無い（承認依頼スレッドを除く。待つ相手がオーナー）ときは `--owner-merge-pending` を付ける。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。
 
 ## レビュー側の手順
