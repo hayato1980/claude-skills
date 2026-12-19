@@ -31,7 +31,7 @@ Use this skill when: handing an already-filed GitHub issue to a child CCW sessio
 **dispatch する依頼の流れ:**
 
 1. 依頼に issue があればそれを使う。無ければ、依頼文を逐語に近く起票する。範囲を足さない。
-2. [払い出す前の門](#払い出す前の門)と [`gate`](#フロー語の実在確認)を通す。
+2. [dispatch する前の門](#dispatch-する前の門)と [`gate`](#フロー語の実在確認)を通す。
 3. [フロー案](#フロー案の出し方)を[承認表](#承認)でオーナーに出し、承認を取る。
 4. 承認されたら [`create_session`](#create_session-の引数) で dispatch する。
 5. dispatch のあとは [`after-dispatch.md`](./after-dispatch.md) に従う。親は実装しない。

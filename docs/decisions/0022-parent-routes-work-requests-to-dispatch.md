@@ -2,7 +2,7 @@
 
 ## 決めたこと
 
-- **入口:** 既存の SessionStart 差し込み（`hooks/impl/update-plugins.sh`）の本体に、2〜3 行の指し示しを足す。`hooks.json` に新しい登録は足さない。
+- **入口:** 既存の SessionStart 差し込み（`hooks/impl/update-plugins.sh`）の本体に、短い指し示しを足す。`hooks.json` に新しい登録は足さない。
 - **有効になる条件:** 対象リポに `docs/agents/ccw-dispatch.md` があること。他リポで足す設定は無い。
 - **`DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1` の扱い:** 止めるのは更新と版の食い違いの通知だけ。dispatch の規則は出し続ける。この変数は「更新を止めたい」ための変数で、規則を止めたいリポは `docs/agents/ccw-dispatch.md` を置かなければよい。更新を待ちきれなかったときも、規則は出す。
 - **差し込み文は短い指し示し。** 規則の本文は `create-ccw-session/SKILL.md` の「親の入口」に置く。差し込み文は、オーナーが承認した文のまま、線引きと子の例外を要約して載せる。線引きの正は SKILL.md の表で、差し込み文の語（「読み取り」「コメント」の明記など）が表と違うときは表に従う。
