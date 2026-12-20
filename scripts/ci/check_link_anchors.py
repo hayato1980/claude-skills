@@ -83,17 +83,18 @@ def plugin_root(root: Path, doc: Path) -> Path | None:
 def broken_links(root: Path) -> list[str]:
     problems = []
     for doc in documents(root):
-        base = plugin_root(root, doc)
+        plugin = plugin_root(root, doc)
         for target, anchor in LINK.findall(outside_fences(doc.read_text(encoding="utf-8"))):
             if SCHEME.match(target):
                 continue
             dest = (doc.parent / target).resolve() if target else doc.resolve()
-            if base is not None and not dest.is_relative_to(base.resolve()):
-                problems.append(f"{doc.relative_to(root)} -> {target}（プラグインの根の外）")
+            label = f"{doc.relative_to(root)} -> {target}"
+            if plugin is not None and not dest.is_relative_to(plugin.resolve()):
+                problems.append(f"{label}（プラグインの根の外）")
             elif not dest.exists() or (
                 anchor and dest.suffix == ".md" and unquote(anchor) not in heading_slugs(dest)
             ):
-                problems.append(f"{doc.relative_to(root)} -> {target}" + (f"#{anchor}" if anchor else ""))
+                problems.append(label + (f"#{anchor}" if anchor else ""))
     return problems
 
 
