@@ -86,7 +86,7 @@ class FakeGitHub:
         if method == "GET" and path == f"{base}/pulls/{self.pr}":
             merged = self.pr_merged or (self.merged_after_merge_put and self.merge_calls > 0)
             pr = {
-                "state": "closed" if merged and self.merged_after_merge_put else self.pr_state,
+                "state": "closed" if merged else self.pr_state,
                 "merged": merged,
                 "merge_commit_sha": self.merge_sha or None,
                 "draft": self.draft,

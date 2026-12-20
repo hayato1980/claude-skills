@@ -413,7 +413,7 @@ class TestPostMergeCommands:
 
         assert proc.returncode == 0, proc.stderr
         assert last_output_line(proc.stdout) == f"PR #{PR} をマージしました。"
-        assert "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません" in proc.stderr
+        assert "マージ後の確認を実行できませんでした（マージのコミット SHA が分かりません" in proc.stderr
 
 
 class TestApiTimeout:

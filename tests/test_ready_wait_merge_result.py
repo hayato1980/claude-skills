@@ -127,12 +127,29 @@ class TestMergeResponse:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: merge-conflict", 1, 1)
 
-    def test_405_merge_already_in_progress_on_a_pr_that_did_merge_is_merged(self, repo: Path) -> None:
-        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}), merged_after_merge_put=True)
+    @pytest.mark.parametrize("message", ["Merge already in progress", "Pull Request is not mergeable", "Pull Request has merge conflicts"])
+    def test_405_on_a_pr_that_did_merge_is_merged_whatever_the_message(self, repo: Path, message: str) -> None:
+        github = FakeGitHub(merge=(405, {"message": message}), merged_after_merge_put=True)
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: merged", 0, 1)
         assert len(github.calls("GET", "/pulls/7")) == 2  # 405 の後で PR を取り直している
+
+    def test_405_on_a_pr_merged_at_another_head_is_api_error(self, repo: Path) -> None:
+        # 判定した head（abc123）ではない head がマージされていた。CI を確かめていないので「マージしました」と言わない。
+        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}), merged_after_merge_put=True)
+        original = github.respond
+
+        def respond(method: str, path: str) -> tuple[int, object]:
+            status, payload = original(method, path)
+            if method == "GET" and path.endswith("/pulls/7") and github.merge_calls > 0 and isinstance(payload, dict):
+                payload = {**payload, "head": {"sha": "f00d"}}
+            return status, payload
+
+        github.respond = respond  # type: ignore[method-assign]
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: api-error", 1, 1)
 
     def test_405_merge_already_in_progress_on_a_pr_not_yet_merged_is_merge_unconfirmed(self, repo: Path) -> None:
         github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}))
@@ -140,8 +157,9 @@ class TestMergeResponse:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: merge-unconfirmed", 1, 1)
 
-    def test_405_merge_already_in_progress_when_the_refetch_fails_is_merge_unconfirmed(self, repo: Path) -> None:
-        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}))
+    @pytest.mark.parametrize("message", ["Merge already in progress", "Pull Request is not mergeable"])
+    def test_405_when_the_refetch_fails_is_merge_unconfirmed_whatever_the_message(self, repo: Path, message: str) -> None:
+        github = FakeGitHub(merge=(405, {"message": message}))
         original = github.respond
 
         def respond(method: str, path: str) -> tuple[int, object]:
@@ -153,6 +171,7 @@ class TestMergeResponse:
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: merge-unconfirmed", 1, 1)
+        assert proc.stderr.splitlines()[0].startswith("PR を取り直せませんでした（HTTP 500）")
 
     def test_500_is_api_error(self, repo: Path) -> None:
         github = FakeGitHub(merge=(500, {"message": "boom"}))
@@ -286,6 +305,17 @@ class TestPostMerge:
     def test_a_check_that_could_not_run_is_merged_post_merge_unverified_with_exit_0(self, repo: Path) -> None:
         proc, github = self.merged_with(repo, "true", "")  # 応答にマージのコミット SHA が無い
         assert outcome(proc, github) == ("result: merged-post-merge-unverified", 0, 1)
+
+    def test_405_then_merged_runs_the_check_on_the_merge_commit_of_the_refetched_pr(self, repo: Path) -> None:
+        # PUT の 405 の応答に sha は無い。取り直した PR の merge_commit_sha を取って確認が流れたから red になる。
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "base")
+        sha = git(repo, "rev-parse", "HEAD")
+        (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(self.POST_MERGE_DOC.format(command="false"), encoding="utf-8")
+        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}), merged_after_merge_put=True, merge_sha=sha)
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env={**FAST, "READY_MERGE_GIT_REMOTE": str(repo)})
+        assert outcome(proc, github) == ("result: merged-post-merge-red", 0, 1)
+        assert f"  マージのコミット: {sha}（PR #7 のマージは完了済み）" in proc.stderr.splitlines()
 
     def test_green_command_stays_merged(self, repo: Path) -> None:
         git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "base")
