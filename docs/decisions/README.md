@@ -27,3 +27,4 @@
 | [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）と hook の差し込み文に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く（止める手段は CI に改めた） |
 | [0022](./0022-parent-routes-work-requests-to-dispatch.md) | 作業の依頼を受けた親は、自分で始めず dispatch に回す（SessionStart の差し込みで指し示す） |
 | [0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) | 文書を直す依頼は `writing-for-agents`（ADR・GLOSSARY は `domain-modeling`）に回し、`tdd` はコードと実行できるテストがあるときだけ。`writing-for-agents` もレビュー dispatch の対象にする（「レビューの重さ」の項は `small-diff` の仕組みを消したため外した） |
+| [0024](./0024-context-size-budget-is-checked-against-the-base-branch.md) | 手順書と hook の差し込み文の合計サイズに予算を置き、超えたら CI が落とす。予算は `main` の値と比べ、上げられるのはオーナーのラベルだけ |
