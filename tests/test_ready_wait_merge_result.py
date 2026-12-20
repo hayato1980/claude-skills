@@ -5,11 +5,13 @@ GitHub には触れない: READY_MERGE_GH_API を tests/fake_github.py の偽サ
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from conftest import REMOTE_URL_FORMS, UNREADABLE_REMOTE_URLS
 from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
@@ -142,6 +144,29 @@ class TestMergeResponse:
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: api-error", 1, 0)
+
+
+# `url.<base>.insteadOf` が origin を書き換える環境でも、書いたとおりの形で本体に渡す。
+NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_COUNT": "0"}
+
+
+class TestRemoteUrlForms:
+    @pytest.mark.parametrize("origin", REMOTE_URL_FORMS)
+    def test_owner_and_repo_come_from_the_last_two_segments_of_origin(self, repo: Path, origin: str) -> None:
+        git(repo, "remote", "set-url", "origin", origin)
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=NO_GIT_CONFIG)
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+
+    @pytest.mark.parametrize("origin", UNREADABLE_REMOTE_URLS)
+    def test_origin_without_owner_and_repo_stops_before_calling_the_api(self, repo: Path, origin: str) -> None:
+        git(repo, "remote", "set-url", "origin", origin)
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=NO_GIT_CONFIG)
+        assert outcome(proc, github) == ("result: config-error", 1, 0)
+        assert github.requests == []
 
 
 class TestPrState:
