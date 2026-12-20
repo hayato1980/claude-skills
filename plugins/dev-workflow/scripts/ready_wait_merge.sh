@@ -505,15 +505,32 @@ done
 merge_payload=$(jq -n --arg sha "$pr_head_sha" '{merge_method: "squash", sha: $sha}')
 _call PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "$merge_payload"
 merge_resp_body="$API_BODY"
-case "$API_STATUS" in
+merge_status="$API_STATUS"
+# 200 ならマージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
+merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)
+# 405 はコンフリクトとは限らない。同じ PR へのマージが先に走っていると `Merge already in progress` が返り、
+# そのマージが済んでいることがある。コンフリクトと決める前に PR を取り直し、merged ならマージ済みとして続ける。
+if [ "$merge_status" = "405" ]; then
+  merge_in_progress=false
+  if printf '%s' "$merge_resp_body" | jq -e '.message | test("merge already in progress"; "i")' >/dev/null 2>&1; then
+    merge_in_progress=true
+  fi
+  _call GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}"
+  if [ "$API_STATUS" = "200" ] && [ "$(printf '%s' "$API_BODY" | jq -r '.merged' 2>/dev/null || true)" = "true" ]; then
+    echo "マージの PUT は HTTP 405 でしたが、取り直した PR #${PR_NUMBER} は merged です: ${merge_resp_body}"
+    merge_commit_sha=$(printf '%s' "$API_BODY" | jq -r '.merge_commit_sha // empty' 2>/dev/null || true)
+    merge_status=200
+  elif [ "$merge_in_progress" = "true" ]; then
+    die merge-unconfirmed "マージが進行中です（HTTP 405）。取り直した PR はまだ merged ではありません（HTTP ${API_STATUS}）。GitHub 側でマージが済む可能性があります: ${merge_resp_body}"
+  fi
+fi
+case "$merge_status" in
   200) ;;
   405) die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}" ;;
   409) die head-moved "マージできません（HTTP 409。判定した head ${pr_head_sha} から head が動きました）: ${merge_resp_body}" ;;
   000) die merge-unconfirmed "マージの応答を受け取れませんでした（HTTP 000）。GitHub 側でマージが済んでいる可能性があります: ${merge_resp_body}" ;;
-  *) die api-error "マージに失敗しました（HTTP ${API_STATUS}）: ${merge_resp_body}" ;;
+  *) die api-error "マージに失敗しました（HTTP ${merge_status}）: ${merge_resp_body}" ;;
 esac
-# マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
-merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)
 
 RESULT="merged"
 echo "PR #${PR_NUMBER} をマージしました。"

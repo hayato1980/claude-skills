@@ -120,11 +120,39 @@ class TestMergeResponse:
         assert outcome(proc, github) == ("result: head-moved", 1, 1)
         assert github.merge_bodies == [{"merge_method": "squash", "sha": "deadbeef"}]
 
-    def test_405_is_merge_conflict(self, repo: Path) -> None:
-        github = FakeGitHub(merge=(405, {"message": "Pull Request is not mergeable"}))
+    @pytest.mark.parametrize("message", ["Pull Request is not mergeable", "Pull Request has merge conflicts"])
+    def test_405_on_an_unmerged_pr_is_merge_conflict(self, repo: Path, message: str) -> None:
+        github = FakeGitHub(merge=(405, {"message": message}))
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: merge-conflict", 1, 1)
+
+    def test_405_merge_already_in_progress_on_a_pr_that_did_merge_is_merged(self, repo: Path) -> None:
+        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}), merged_after_merge_put=True)
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+        assert len(github.calls("GET", "/pulls/7")) == 2  # 405 の後で PR を取り直している
+
+    def test_405_merge_already_in_progress_on_a_pr_not_yet_merged_is_merge_unconfirmed(self, repo: Path) -> None:
+        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}))
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merge-unconfirmed", 1, 1)
+
+    def test_405_merge_already_in_progress_when_the_refetch_fails_is_merge_unconfirmed(self, repo: Path) -> None:
+        github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}))
+        original = github.respond
+
+        def respond(method: str, path: str) -> tuple[int, object]:
+            if method == "GET" and path.endswith("/pulls/7") and github.merge_calls > 0:
+                return 500, {"message": "boom"}
+            return original(method, path)
+
+        github.respond = respond  # type: ignore[method-assign]
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merge-unconfirmed", 1, 1)
 
     def test_500_is_api_error(self, repo: Path) -> None:
         github = FakeGitHub(merge=(500, {"message": "boom"}))
