@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     if args_in[:1] == ["roundtrip"]:
         from .roundtrip import run as run_roundtrip
 
-        return run_roundtrip(args_in[1:])
+        return run_roundtrip(args_in[1:], _injected_or(fetch_threads, _threads_fetcher))
     if args_in[:1] == ["trigger-name"]:
         from .triggers import run as run_trigger_name
 

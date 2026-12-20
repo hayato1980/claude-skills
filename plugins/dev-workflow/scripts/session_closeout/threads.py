@@ -51,6 +51,11 @@ def select(threads: list[ReviewThread], role: str) -> list[dict[str, object]]:
             if not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK) and not t.comments[-1].body.startswith(mark)]
 
 
+def count_open(threads: list[ReviewThread]) -> int:
+    """未対応のスレッドの数（`roundtrip wait` が使う）: `resolved=false` で承認依頼スレッドを除く。`select` と違い、末尾の発言が誰かは問わない（レビュー側の番のスレッドも数える）。"""
+    return sum(1 for t in threads if not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK))
+
+
 def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh threads", description=__doc__)
     ap.add_argument("--pr", type=int, required=True, help="PR 番号")

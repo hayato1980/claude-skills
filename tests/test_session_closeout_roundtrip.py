@@ -21,6 +21,7 @@ import pytest
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
+from session_closeout.threads import APPROVAL_REQUEST_MARK, FetchThreads, ReviewThread, ThreadComment
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -71,8 +72,8 @@ def _no_counterpart(listing: list[dict[str, Any]], details: dict[str, str]) -> l
     return [*events]
 
 
-def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str) -> tuple[int, list[str], str]:
-    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra])
+def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str, fetch_threads: FetchThreads | None = None) -> tuple[int, list[str], str]:
+    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra], fetch_threads=fetch_threads)
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -260,7 +261,7 @@ def test_wait_reads_a_trigger_result_that_the_record_wrote_before_its_call(tmp_p
 
 def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
@@ -281,6 +282,61 @@ def test_wait_after_asking_the_partner_with_threads_still_open_gives_up_as_unans
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
     assert (rc, out) == (0, ["give-up unanswered"])
+
+
+def _thread(*bodies: str, resolved: bool = False) -> ReviewThread:
+    return ReviewThread("a.py", 3, resolved, tuple(ThreadComment(i, b) for i, b in enumerate(bodies, start=1)))
+
+
+def _fetching(threads: list[ReviewThread]) -> FetchThreads:
+    return lambda pr: threads if pr == 95 else []
+
+
+def test_wait_counts_the_open_threads_itself_including_the_reviewers_turn_and_asks_the_partner(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    threads = [_thread("[レビュー] 一", "[修正] 直した"),  # レビュー側の番（修正側が返信済み）も未対応に数える
+               _thread("[レビュー] 直して"),
+               _thread("[レビュー] 済", resolved=True),
+               _thread(APPROVAL_REQUEST_MARK + "（オーナー宛て）")]  # 承認依頼スレッドは数えない
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching(threads))
+    assert rc == 0
+    tool, ask = _do(out[0])
+    assert (tool, ask["session_id"]) == ("send_message", "session_rev")
+    assert "2 件" in ask["message"]
+
+
+def test_wait_uses_the_given_open_threads_and_never_reads_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    def boom(pr: int) -> list[ReviewThread]:
+        raise AssertionError("--open-threads があるのに GitHub を読んだ")
+
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0", fetch_threads=boom)
+    assert (rc, out) == (0, ["give-up exhausted"])
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2", fetch_threads=boom)
+    assert rc == 0 and _do(out[0])[0] == "send_message"
+
+
+def test_wait_does_not_read_github_before_the_ladder_is_used_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    def boom(pr: int) -> list[ReviewThread]:
+        raise AssertionError("段が残っているのに GitHub を読んだ")
+
+    write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=boom)
+    assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 3/4"
+
+
+def test_wait_hands_off_when_the_open_threads_cannot_be_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    def failing(pr: int) -> list[ReviewThread]:
+        raise ValueError("PR #95 のレビュースレッドを取れない")
+
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=failing)
+    assert (rc, out) == (1, []) and "レビュースレッドを取れない" in err
 
 
 def test_wait_after_step_four_without_open_threads_still_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -515,7 +571,7 @@ def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypat
 
 def test_wait_give_up_says_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
     assert len(_next_steps(err)) == 1 and "人へ渡す" in _next_steps(err)[0]
 
