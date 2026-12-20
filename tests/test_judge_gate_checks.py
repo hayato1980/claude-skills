@@ -151,14 +151,6 @@ class TestPresenceMode:
     def test_empty_blocking_jobs_is_still_usage_error(self, tmp_path: Path) -> None:
         assert run("--presence", str(write(tmp_path, [check_run("gate")])), jobs="").returncode == USAGE
 
-    def test_api_error_shape_is_usage_not_pending(self, tmp_path: Path) -> None:
-        path = tmp_path / "x.json"
-        path.write_text('{"message": "Bad credentials"}')
-        assert run("--presence", str(path)).returncode == USAGE
-
-    def test_unknown_option_is_usage_error(self, tmp_path: Path) -> None:
-        assert run("--bogus", str(write(tmp_path, [check_run("gate")]))).returncode == USAGE
-
 
 class TestUsage:
     def test_missing_blocking_jobs_is_usage_error(self, tmp_path: Path) -> None:
@@ -183,9 +175,13 @@ class TestUsage:
         bad.write_text("{not json")
         assert run(str(bad)).returncode == USAGE
 
+    @pytest.mark.parametrize("mode", [[], ["--presence"]], ids=["verdict", "presence"])
     @pytest.mark.parametrize("body", ['{"message": "Bad credentials"}', '{"check_runs": {"a": 1}}', '{"check_runs": [1, 2]}'])
-    def test_api_error_shapes_are_usage_not_ng(self, tmp_path: Path, body: str) -> None:
-        # トークン失効のエラー応答を「CI red」と誤読させない。
+    def test_api_error_shapes_are_usage_not_ng_or_pending(self, tmp_path: Path, body: str, mode: list[str]) -> None:
+        # トークン失効のエラー応答を「CI red」や「まだ無い」と誤読させない。
         path = tmp_path / "x.json"
         path.write_text(body)
-        assert run(str(path)).returncode == USAGE
+        assert run(*mode, str(path)).returncode == USAGE
+
+    def test_unknown_option_is_usage_error(self, tmp_path: Path) -> None:
+        assert run("--bogus", str(write(tmp_path, [check_run("gate")]))).returncode == USAGE

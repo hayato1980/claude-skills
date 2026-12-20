@@ -81,7 +81,8 @@ runs_of() {
 
 if [ "$presence_only" = true ]; then
   for job in "${BLOCKING_JOBS[@]}"; do
-    if [ "$(runs_of "$job")" != "[]" ]; then
+    # jq が失敗したら「無い」側（PENDING）に倒す（fail-closed）。
+    if runs_of "$job" | jq -e 'length > 0' >/dev/null; then
       exit "$EXIT_OK"
     fi
   done

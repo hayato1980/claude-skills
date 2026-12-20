@@ -229,12 +229,31 @@ _call_or_die() {
   [ "$API_STATUS" = "200" ] || die api-error "${1}（HTTP ${API_STATUS}）: ${API_BODY}"
 }
 
+# check-runs を取り直し、judge_gate_checks.sh に渡して、結果を judge_output・judge_exit に置く。
+# 判定の用法エラー（終了コード 0/1/2 以外）はここで judge-error として終える。
+# コマンド置換の中で呼ばないこと（die と大域への代入が親のシェルで効く必要がある）。
+# $1: check-runs の URL, $2: 応答を書くファイル, $3: baseline_id, $4: judge への追加の引数（省略可。`--presence` など）
+_fetch_and_judge() {
+  local url="$1" file="$2" baseline_id="$3"
+  _call_or_die "check-runs 取得に失敗しました" GET "$url"
+  printf '%s' "$API_BODY" > "$file"
+  set +e
+  # shellcheck disable=SC2086 # $4 は空か `--presence` のような 1 語
+  judge_output=$(bash "$JUDGE_SCRIPT" ${4:-} "$file" "$baseline_id")
+  judge_exit=$?
+  set -e
+  case "$judge_exit" in
+    0 | 1 | 2) ;;
+    *) die judge-error "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}" ;;
+  esac
+}
+
 # 手元ゲート。draft → ready 化する経路から呼ぶ。失敗したら exit 1 で ready 化に進ませない。
 # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
 # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
-# $1: PR の head SHA（手元の HEAD と突き合わせる）
+# $1: PR の head SHA（手元の HEAD と突き合わせる）, $2: PR 番号
 run_local_gate() {
-  local pr_head_sha="$1"
+  local expected_head_sha="$1" pr_number="$2"
   local local_gate_commands comment_payload
   local local_head_sha gate_command gate_exit
   # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
@@ -245,21 +264,21 @@ run_local_gate() {
   elif [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
     # 抜け道を使った理由は、ready 化の **前** に PR へ残す。残せないまま通さない（失敗したら ready にしない）。
     comment_payload=$(jq -n --arg body "[ready-merge] 手元ゲートを省略しました: ${SKIP_LOCAL_GATE_REASON}" '{body: $body}')
-    _call POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/comments" "$comment_payload"
+    _call POST "${GH_API}/repos/${OWNER}/${REPO}/issues/${pr_number}/comments" "$comment_payload"
     if [ "$API_STATUS" != "201" ]; then
       die skip-comment-failed "手元ゲートを省略した理由の PR コメントに失敗しました（HTTP ${API_STATUS}）: ${API_BODY}" \
         "理由を残せないまま省略できないので、ready にしません。"
     fi
-    echo "手元ゲートを省略します（理由を PR #${PR_NUMBER} にコメントしました）: ${SKIP_LOCAL_GATE_REASON}"
+    echo "手元ゲートを省略します（理由を PR #${pr_number} にコメントしました）: ${SKIP_LOCAL_GATE_REASON}"
   elif [ -n "$local_gate_commands" ]; then
     # 呼ぶのはオーナーだけでなく review-dialogue のレビュー側も含む。PR のブランチがチェック
     # アウトされているとは限らず、別のコードを検査して通ってしまう恐れがあるので、実行前に
     # 手元の HEAD が PR の head と一致し、未コミットの変更が無いことを確かめる。
     local_head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
-    if [ "$local_head_sha" != "$pr_head_sha" ]; then
-      die local-head-mismatch "手元の HEAD が PR #${PR_NUMBER} の head と一致しません。ready にしません。" \
+    if [ "$local_head_sha" != "$expected_head_sha" ]; then
+      die local-head-mismatch "手元の HEAD が PR #${pr_number} の head と一致しません。ready にしません。" \
         "  手元の HEAD: ${local_head_sha}" \
-        "  PR の head : ${pr_head_sha}" \
+        "  PR の head : ${expected_head_sha}" \
         "PR のブランチをチェックアウトして最新にしてから再実行してください。"
     fi
     if [ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]; then
@@ -377,7 +396,7 @@ fi
 # ---- ready化（既に ready ならスキップ。冪等性） ----
 if [ "$pr_draft" = "true" ]; then
   # 手元ゲート（draft → ready 化する経路でだけ。ready 化前に手元で落ちるものを落とす）。
-  run_local_gate "$pr_head_sha"
+  run_local_gate "$pr_head_sha" "$PR_NUMBER"
 
   # ready化 **前** に、この head SHA の現在の最大 check run id を控える。
   # 本リポの正規のリカバリ運用（draft に戻して push 無しで再度 ready にする）では、
@@ -440,22 +459,11 @@ else
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
   precheck_present=false
   for _attempt in 1 2; do
-    _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
-    printf '%s' "$API_BODY" > "$runs_file"
-    set +e
-    judge_output=$(bash "$JUDGE_SCRIPT" --presence "$runs_file")
-    judge_exit=$?
-    set -e
-    case "$judge_exit" in
-      0)
-        precheck_present=true
-        break
-        ;;
-      2) ;; # まだ 1 件も無い
-      *)
-        die judge-error "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}"
-        ;;
-    esac
+    _fetch_and_judge "$CHECK_RUNS_URL" "$runs_file" "$BASELINE_ID" --presence
+    if [ "$judge_exit" -eq 0 ]; then
+      precheck_present=true
+      break
+    fi
     if [ "$_attempt" -eq 1 ]; then
       sleep "$PRECHECK_DELAY_SECONDS"
     fi
@@ -478,13 +486,7 @@ while :; do
       "確認: https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}/checks"
   fi
 
-  _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
-  printf '%s' "$API_BODY" > "$runs_file"
-
-  set +e
-  judge_output=$(bash "$JUDGE_SCRIPT" "$runs_file" "$BASELINE_ID")
-  judge_exit=$?
-  set -e
+  _fetch_and_judge "$CHECK_RUNS_URL" "$runs_file" "$BASELINE_ID"
 
   case "$judge_exit" in
     0)
@@ -502,9 +504,6 @@ while :; do
       ;;
     2)
       sleep "$POLL_INTERVAL_SECONDS"
-      ;;
-    *)
-      die judge-error "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}"
       ;;
   esac
 done

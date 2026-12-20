@@ -48,6 +48,8 @@ class FakeGitHub:
     # check-runs の応答の列。n 回目の GET は n 番目（尽きたら最後を繰り返す）。
     check_runs: list[list[dict[str, object]]] = field(default_factory=lambda: [[run(5)]])
     check_runs_status: int = 200
+    # None 以外なら、check-runs の応答の本体をこれにする（HTTP 200 のまま形が想定外の応答の再現）。
+    check_runs_body: object | None = None
     # GET /pulls?head=...（引数なしで PR を探す経路）。None なら open PR を 1 件返す。
     pr_search: Response | None = None
     comment_status: int = 201
@@ -99,6 +101,8 @@ class FakeGitHub:
             self._check_runs_gets += 1
             if self.check_runs_status != 200:
                 return self.check_runs_status, {"message": "boom"}
+            if self.check_runs_body is not None:
+                return 200, self.check_runs_body
             return 200, {"check_runs": self.check_runs[index]}
         if method == "GET" and path == f"{base}/pulls":
             return self.pr_search or (200, [{"number": self.pr}])
