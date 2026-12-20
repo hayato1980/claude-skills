@@ -1,4 +1,4 @@
-"""呼び出し環境から読む既定値（自分の session id・対象リポ）。
+"""呼び出し環境から読む既定値（自分の session id 2 種・対象リポ）。
 
 セッションの識別子を持つ環境変数は 2 つあり、別物。`CLAUDE_CODE_SESSION_ID` はローカルの UUID で、記録ファイル `projects/*/<uuid>.jsonl` の名前と一致する（`current_session_id`）。
 `CLAUDE_CODE_REMOTE_SESSION_ID` は `cse_…` で、`normalize_session_id` が `session_…` にして API に使う（`default_self_id`）。
