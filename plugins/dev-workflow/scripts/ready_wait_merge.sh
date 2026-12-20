@@ -283,7 +283,7 @@ run_local_gate() {
 # 流せなかったとき（設定が読めない・SHA が無い・取得できない・タイムアウト）も「赤」とは別の文言で残す
 # （この赤は「どこにも記録されない」のが #73 の困りごとなので、確認できなかった事実も残す）。
 # 新しい worktree なので依存（venv・node_modules 等）は無い。要るコマンドは自分で用意する形に書く。
-# $1: マージでできたコミットの SHA（merge API の応答の sha。無ければ空）
+# $1: マージでできたコミットの SHA（merge API の応答の sha、405 の後で取り直した PR が merged なら その merge_commit_sha。無ければ空）
 run_post_merge_checks() {
   local merge_sha="$1" post_merge_commands worktree_dir post_command post_exit failed_command="" fetch_exit
   # 読めない設定（見出しだけで箇条書きが空）は、マージ済みなので止めずに知らせる。
@@ -295,7 +295,7 @@ run_post_merge_checks() {
   [ -n "$post_merge_commands" ] || return 0
   if [ -z "$merge_sha" ]; then
     RESULT="merged-post-merge-unverified"
-    echo "マージ後の確認を実行できませんでした（マージのコミット SHA が応答にありません。マージは完了済み）。" >&2
+    echo "マージ後の確認を実行できませんでした（マージのコミット SHA が分かりません。マージは完了済み）。" >&2
     return 0
   fi
 
@@ -505,15 +505,44 @@ done
 merge_payload=$(jq -n --arg sha "$pr_head_sha" '{merge_method: "squash", sha: $sha}')
 _call PUT "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}/merge" "$merge_payload"
 merge_resp_body="$API_BODY"
+merge_commit_sha=""
+
+# マージの PUT が 405 だったときの扱い。405 はコンフリクトとは限らない。同じ PR へのマージが先に走っていると
+# `Merge already in progress` が返り、そのマージが済んでいることがある。どの message でも、決める前に PR を取り直す:
+# - merged で、head が判定した head（pr_head_sha）と同じ → マージ済みとして続ける（merge_commit_sha を取り直しから入れる）
+# - merged だが head が違う → CI を確かめていない head がマージされた。「マージしました」と言わず人へ渡す（api-error）
+# - 取り直せなかった → 未マージを確かめられないので、message によらず merge-unconfirmed
+# - 未マージ: `Merge already in progress` なら merge-unconfirmed（この後で済む可能性がある）、それ以外は merge-conflict
+handle_merge_405() {
+  local merged merged_head
+  _call GET "${GH_API}/repos/${OWNER}/${REPO}/pulls/${PR_NUMBER}"
+  if [ "$API_STATUS" != "200" ]; then
+    die merge-unconfirmed "PR を取り直せませんでした（HTTP ${API_STATUS}）。マージの PUT は HTTP 405 で、GitHub 側でマージが済んでいる可能性があります: ${merge_resp_body}"
+  fi
+  merged=$(printf '%s' "$API_BODY" | jq -r '.merged' 2>/dev/null || true)
+  if [ "$merged" = "true" ]; then
+    merged_head=$(printf '%s' "$API_BODY" | jq -r '.head.sha // empty' 2>/dev/null || true)
+    if [ "$merged_head" != "$pr_head_sha" ]; then
+      die api-error "取り直した PR #${PR_NUMBER} は merged ですが、マージされた head ${merged_head:-（不明）} は CI を確かめた head ${pr_head_sha} と違います（マージの PUT は HTTP 405）: ${merge_resp_body}"
+    fi
+    echo "マージの PUT は HTTP 405 でしたが、取り直した PR #${PR_NUMBER} は merged です: ${merge_resp_body}"
+    merge_commit_sha=$(printf '%s' "$API_BODY" | jq -r '.merge_commit_sha // empty' 2>/dev/null || true)
+    return 0
+  fi
+  if printf '%s' "$merge_resp_body" | jq -e '.message | test("merge already in progress"; "i")' >/dev/null 2>&1; then
+    die merge-unconfirmed "マージが進行中です（HTTP 405）。取り直した PR はまだ merged ではありません。GitHub 側でマージが済む可能性があります: ${merge_resp_body}"
+  fi
+  die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}"
+}
+
 case "$API_STATUS" in
-  200) ;;
-  405) die merge-conflict "マージできません（HTTP 405）: ${merge_resp_body}" ;;
+  # マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
+  200) merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true) ;;
+  405) handle_merge_405 ;;
   409) die head-moved "マージできません（HTTP 409。判定した head ${pr_head_sha} から head が動きました）: ${merge_resp_body}" ;;
   000) die merge-unconfirmed "マージの応答を受け取れませんでした（HTTP 000）。GitHub 側でマージが済んでいる可能性があります: ${merge_resp_body}" ;;
   *) die api-error "マージに失敗しました（HTTP ${API_STATUS}）: ${merge_resp_body}" ;;
 esac
-# マージは済んでいる: 応答が読めなくても止めない（`set -e` で「マージしました」の行が出ないのを防ぐ）。
-merge_commit_sha=$(printf '%s' "$merge_resp_body" | jq -r '.sha // empty' 2>/dev/null || true)
 
 RESULT="merged"
 echo "PR #${PR_NUMBER} をマージしました。"

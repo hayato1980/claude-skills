@@ -43,6 +43,8 @@ class FakeGitHub:
     draft: bool = False
     pr_state: str = "open"
     pr_merged: bool = False
+    # True なら、PUT merge を 1 回受けた後の GET /pulls/<n> は merged を返す（405 の後で取り直すと済んでいた、の再現）。
+    merged_after_merge_put: bool = False
     # check-runs の応答の列。n 回目の GET は n 番目（尽きたら最後を繰り返す）。
     check_runs: list[list[dict[str, object]]] = field(default_factory=lambda: [[run(5)]])
     check_runs_status: int = 200
@@ -82,7 +84,15 @@ class FakeGitHub:
     def respond(self, method: str, path: str) -> Response:
         base = f"/repos/{OWNER_REPO}"
         if method == "GET" and path == f"{base}/pulls/{self.pr}":
-            pr = {"state": self.pr_state, "merged": self.pr_merged, "draft": self.draft, "node_id": "N", "head": {"sha": self.head_sha}}
+            merged = self.pr_merged or (self.merged_after_merge_put and self.merge_calls > 0)
+            pr = {
+                "state": "closed" if merged else self.pr_state,
+                "merged": merged,
+                "merge_commit_sha": self.merge_sha or None,
+                "draft": self.draft,
+                "node_id": "N",
+                "head": {"sha": self.head_sha},
+            }
             return 200, pr
         if method == "GET" and path == f"{base}/commits/{self.head_sha}/check-runs":
             index = min(self._check_runs_gets, len(self.check_runs) - 1)
