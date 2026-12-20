@@ -26,7 +26,7 @@ from .github import Fetch, FetchPr
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
-from .threads import ReviewThread
+from .threads import FetchThreads
 from .loop import Report, Results, Solve, open_results
 
 
@@ -38,7 +38,7 @@ def _pr_fetcher(repo: str) -> FetchPr:
     return github.pr_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
-def _threads_fetcher(repo: str) -> Callable[[int], list[ReviewThread]]:
+def _threads_fetcher(repo: str) -> FetchThreads:
     return github.threads_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 

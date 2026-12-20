@@ -1,6 +1,9 @@
 """`threads`: PR の未対応のレビュースレッドを、役割別に出す（本文つき。標準出力は JSON の配列）。
 
 役割は発言の先頭の語（`[修正]` / `[レビュー]`）で見分ける（投稿者はどちらも同じ）。
+「自分の番」は、スレッドの末尾の発言が自分のマーカーでないこと（相手のマーカーでも、マーカーの無い人のコメントでも）。
+承認依頼スレッド（`[レビュー] 判断の変更の承認依頼`）は、どちらの役割にも出さない: オーナー宛てで、修正側は返信せず、レビュー側は resolve せず合意の判定からも外す（runbook 7-1a）。
+オーナーの差し戻しを読むときは、スレッドを直接読む。
 REST は thread の ID を返さないので、出す `thread_id` は先頭 comment の ID（返信・resolve が使う数値 ID）。
 """
 
@@ -13,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 FIXER_MARK = "[修正]"
+REVIEWER_MARK = "[レビュー]"
 APPROVAL_REQUEST_MARK = "[レビュー] 判断の変更の承認依頼"  # オーナー宛て。修正側は返信しない（runbook 7-1a）
 
 
@@ -35,15 +39,19 @@ def _row(t: ReviewThread) -> dict[str, object]:
             "comments": [{"id": c.id, "body": c.body} for c in t.comments]}
 
 
+FetchThreads = Callable[[int], list[ReviewThread]]
+ROLE_MARKS = {"fixer": FIXER_MARK, "reviewer": REVIEWER_MARK}
+
+
 def select(threads: list[ReviewThread], role: str) -> list[dict[str, object]]:
-    open_threads = [t for t in threads if not t.resolved]
-    if role == "reviewer":  # 相手（修正側）が返信した番
-        return [_row(t) for t in open_threads if t.comments[-1].body.startswith(FIXER_MARK)]
-    return [_row(t) for t in open_threads
-            if not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK) and not t.comments[-1].body.startswith(FIXER_MARK)]
+    if role not in ROLE_MARKS:
+        raise ValueError(f"役割は {' / '.join(ROLE_MARKS)} のどちらか: {role}")
+    mark = ROLE_MARKS[role]
+    return [_row(t) for t in threads
+            if not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK) and not t.comments[-1].body.startswith(mark)]
 
 
-def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], list[ReviewThread]]]) -> int:
+def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh threads", description=__doc__)
     ap.add_argument("--pr", type=int, required=True, help="PR 番号")
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割（fixer=修正側 / reviewer=レビュー側）")
