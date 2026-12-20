@@ -1,5 +1,5 @@
 # ready_wait_merge.sh の結果の語彙の正本。1 行 1 語: `<語> <終了コード> <do|judge> <次にやること>`。
-# 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の「語彙:」行と表は、
+# 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の表の第 1 列は、
 # scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
 # `do` は条件を持たずそのまま行う操作、`judge` は分岐・再実行の可否・中身の判断を含むので文書の基準で決める操作。roundtrip の `do <tool> <json>` 行（呼び手が引数のまま呼ぶ）とは別物（GLOSSARY「次にやること行」）。
 # 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出す。`do` の手順はここだけが持つ。`judge` の語の判断の基準は runbook 7-2c の表と第 4 列の二か所にあるので、基準を変えるときは両方を合わせる。

@@ -22,9 +22,13 @@
 set -euo pipefail
 
 # 結果の語彙。stdout の最終行に `result: <語>` を 1 行出し、呼び出し側（runbook・SKILL）はそこで分岐する。
-# 語と終了コードの一覧は同じディレクトリの ready_wait_merge.words が正本（CI が runbook 7-2c と突き合わせる）。
+# 語と終了コードの一覧は同じディレクトリの ready_wait_merge.words が正本（CI が runbook 7-2c の表と突き合わせる）。
 # 人向けの日本語の文言はそのまま残すが、分岐の契約ではない。
 # `set -e` で落ちた経路は RESULT が空のまま終わるので internal-error になる。
+#
+# 時間の設定（テスト用。環境変数で変える）: READY_MERGE_POLL_INTERVAL（CI の確認間隔、既定 30 秒）・
+# READY_MERGE_TIMEOUT（CI 完了待ちの上限、既定 2400 秒）・
+# READY_MERGE_PRECHECK_DELAY（既に ready の PR で CI run が見つからなかったとき、確かめ直すまでの待ち、既定 5 秒）。
 RESULT=""
 tmp_dir=""
 # `result:` 行の直前に、その語の次にやること（`do <文>` か `judge <文>`）を 1 行出す。語ごとの文は ready_wait_merge.words（第 3・4 列）。

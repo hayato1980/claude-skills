@@ -252,8 +252,6 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 7-2a・7-2b の次にやること行が `judge` のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときに引く。ここには判断の基準だけを置く。
 
-語彙: `merged` / `merged-post-merge-red` / `merged-post-merge-unverified` / `green-no-merge`（終了コード 0）、`ci-red` / `merge-conflict` / `head-moved` / `local-gate-failed` / `local-head-mismatch` / `local-dirty` / `no-ci-run` / `timeout` / `already-merged` / `pr-closed` / `pr-not-found` / `ready-failed` / `judge-error` / `skip-comment-failed` / `api-error` / `merge-unconfirmed` / `config-error` / `usage-error` / `stale-relay` / `internal-error`（終了コード 1）。時間は環境変数 `READY_MERGE_POLL_INTERVAL`（既定 30 秒）・`READY_MERGE_TIMEOUT`（既定 2400 秒）・`READY_MERGE_PRECHECK_DELAY`（既定 5 秒）で変えられる（テスト用）。
-
 | `result:` の語（と補足の文言） | 判断の基準 |
 |---|---|
 | `ci-red`（`CI red。マージしません。`） | 下の「CI が赤だったとき」へ |

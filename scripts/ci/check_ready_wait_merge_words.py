@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""ready_wait_merge.sh の結果の語彙が、正本・スクリプト・runbook 7-2c で一致しているか調べる。
+"""ready_wait_merge.sh の結果の語彙が、正本・スクリプト・runbook 7-2c の表で一致しているか調べる。
 
 このリポ自身の CI 用（利用側リポへは配らない）。テキストを走査すること自体が目的なので、テストではなく CI のステップに置く（判断 0007）。
 
 正本（--words）の各行は `<語> <終了コード> <do|judge> <次にやること>`。次を調べる:
   - 全語が `do` か `judge` と、空でない次にやること（第 3・4 列）を持つ。
   - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
-  - runbook 7-2c の「語彙:」行が、正本と同じ語を同じ終了コードの組で挙げている。
   - runbook 7-2c の表の第 1 列にある語らしいもの（バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にあり、`judge` の語である。
     表は `judge` の語の判断の基準だけを持つ（`do` の手順は正本の第 4 列だけが持つ）。全語の行が並ぶことは求めない。
 
@@ -47,19 +46,6 @@ def read_words(path: Path) -> tuple[dict[str, int], set[str], list[str]]:
     return words, judge_words, problems
 
 
-def vocabulary_line(body: str) -> dict[str, int]:
-    line = next((x for x in body.splitlines() if x.startswith("語彙:")), None)
-    if line is None:
-        raise ValueError("7-2c に「語彙:」で始まる行が無い")
-    found: dict[str, int] = {}
-    parts = re.split(r"（終了コード\s*(\d+)）", line.split("。時間は")[0])
-    # parts: [語の並び, コード, 語の並び, コード, ...末尾]
-    for chunk, code in zip(parts[0::2], parts[1::2]):
-        for word in TICKED.findall(chunk):
-            found[word] = int(code)
-    return found
-
-
 def table_first_column_words(body: str) -> set[str]:
     words: set[str] = set()
     for line in body.splitlines():
@@ -82,15 +68,6 @@ def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
     body = read_section(runbook, SECTION_HEADING)
     if not body.strip():
         raise ValueError(f"runbook に見出し「{SECTION_HEADING}」が無い")
-    listed = vocabulary_line(body)
-    for w in sorted(canonical.keys() - listed.keys()):
-        problems.append(f"{runbook}: 語彙行に無い語: {w}")
-    for w in sorted(listed.keys() - canonical.keys()):
-        problems.append(f"{runbook}: 語彙行にあって正本に無い語: {w}")
-    for w in sorted(canonical.keys() & listed.keys()):
-        if canonical[w] != listed[w]:
-            problems.append(f"{runbook}: 語彙行の終了コードが正本と違う: {w}（正本 {canonical[w]}、語彙行 {listed[w]}）")
-
     in_table = table_first_column_words(body)
     for w in sorted(in_table - canonical.keys()):
         problems.append(f"{runbook}: 表の第 1 列にあって正本に無い語: {w}")
