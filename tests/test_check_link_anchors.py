@@ -86,6 +86,28 @@ def test_checks_links_after_a_closed_fence(tmp_path: Path) -> None:
     assert "outside.md" in proc.stderr and "inside.md" not in proc.stderr
 
 
+def test_a_shorter_or_other_fence_does_not_close_a_fence_so_links_inside_stay_unread(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "````\n```\n[g](inside.md)\n~~~~\n[h](inside2.md)\n````\n\n[x](outside.md)\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "outside.md" in proc.stderr and "inside" not in proc.stderr
+
+
+def test_a_heading_like_line_inside_a_fence_is_not_an_anchor_target(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "```\n## 偽の見出し\n```\n\n[x](#偽の見出し)\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "偽の見出し" in proc.stderr
+
+
+def test_a_form_feed_before_the_quoted_heading_does_not_hide_a_broken_prose_reference(tmp_path: Path) -> None:
+    write(tmp_path, "docs/b.md", "# B\n")
+    write(tmp_path, "docs/c.md", "x `b.md`\x0c「無い見出し」\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "docs/c.md" in proc.stderr and "無い見出し" in proc.stderr
+
+
 def test_does_not_scan_markdown_outside_readme_docs_and_plugins(tmp_path: Path) -> None:
     write(tmp_path, ".pytest_cache/README.md", "[x](missing.md)\n")
     write(tmp_path, ".claude/worktrees/w/notes.md", "[x](missing.md)\n")

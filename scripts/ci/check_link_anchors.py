@@ -23,39 +23,26 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
+
+from runbook_section import lines, sections
+
 LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
 PROSE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s#]*\.md)(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\)\s?の?「([^」]+)」")
 PROSE_NAME = re.compile(r"`([^`\s]+\.md)`\s?の?「([^」]+)」")
 BLOB = re.compile(r"^https://github\.com/hayato1980/claude-skills/blob/[^/]+/([^#?]+)")  # このリポ専用の CI なので固定
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
 SCANNED = ("README.md", "docs", "plugins")
 
 
 def outside_fences(text: str) -> str:
-    """フェンス付きコードブロックの内側の行を除いた本文を返す。"""
-    kept = []
-    fence = ""
-    for line in text.splitlines():
-        m = FENCE.match(line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
-                fence = ""
-        elif m:
-            fence = m.group(1)
-        else:
-            kept.append(line)
-    return "\n".join(kept)
+    """フェンス付きコードブロックの内側の行（開閉の行を含む）を除いた本文を返す。"""
+    return "\n".join(line.rstrip("\r\n") for _no, line, fenced in lines(text) if not fenced)
 
 
 def heading_texts(path: Path) -> list[str]:
-    out = []
-    for line in outside_fences(path.read_text(encoding="utf-8")).splitlines():
-        m = re.match(r"#{1,6}\s+(.*?)\s*$", line)
-        if m:
-            out.append(m.group(1))
-    return out
+    return [title for _level, title, _line, _body in sections(path)]
 
 
 def heading_slugs(path: Path) -> set[str]:

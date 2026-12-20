@@ -33,6 +33,11 @@ def test_a_call_in_a_fence_right_after_the_paragraph_counts(tmp_path: Path) -> N
     assert run(tmp_path, f"[r](./runbook.md) を引く:\n\n```bash\n{CALL}\n```\n").returncode == 0
 
 
+def test_a_blank_line_inside_a_longer_fence_does_not_split_the_paragraph(tmp_path: Path) -> None:
+    skill = f"[r](./runbook.md) を引く:\n\n````bash\n```\n\n~~~~\n{CALL}\n````\n"
+    assert run(tmp_path, skill).returncode == 0
+
+
 def test_fails_on_a_runbook_link_with_no_call_in_its_paragraph(tmp_path: Path) -> None:
     proc = run(tmp_path, f"[r](./runbook.md) を見る\n\n{CALL}\n")
     assert proc.returncode == 1
