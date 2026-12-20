@@ -2,7 +2,7 @@
 # CI（.github/workflows/ci.yml）と、push 前に手元で流す確認（docs/agents/review-dialogue.md）が同じ 1 本を呼ぶ。
 # 検査の一覧はここにだけ置く。1 つ失敗しても残りを流し、最後に失敗した検査の名前を並べて非 0 で終わる。
 #
-# 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx。
+# 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx（任意: pytest-xdist。入っていれば pytest を並列にする）。
 # 環境変数:
 #   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
@@ -83,10 +83,14 @@ orphaned_links() {
 
 refresh_diff_base
 
+# pytest-xdist が入っていれば並列で流す（直列 約 80 秒 → 4 コアで約 25 秒）。無ければ直列のまま。
+PYTEST_PARALLEL=()
+python -c 'import xdist' 2>/dev/null && PYTEST_PARALLEL=(-n auto)
+
 run shellcheck shellcheck lib/*.sh plugins/dev-workflow/scripts/*.sh plugins/dev-workflow/hooks/*.sh plugins/dev-workflow/hooks/impl/*.sh plugins/dev-workflow/templates/*.sh .github/actions/*/*.sh scripts/ci/*.sh
 run ruff ruff check .
 run relays python scripts/relays/gen.py --check
-run pytest python -m pytest tests -q
+run pytest python -m pytest tests -q "${PYTEST_PARALLEL[@]}"
 run no-private-names no_private_names
 run agent-headings python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
 run link-anchors python scripts/ci/check_link_anchors.py --root .

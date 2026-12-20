@@ -26,11 +26,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: .github/workflows/ci.yml
       - name: Install tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq jq shellcheck
-          python -m pip install pytest pyyaml ruff==0.16.9
+          # jq・shellcheck は ubuntu-latest に入っている（apt-get は要らない）。
+          python -m pip install pytest pytest-xdist pyyaml ruff==0.16.9
       # 検査の一覧は scripts/ci/check_all.sh にだけ置く（docs/agents/review-dialogue.md の push 前確認も同じ 1 本を呼ぶ）。
       - name: Run all checks
         run: bash scripts/ci/check_all.sh
