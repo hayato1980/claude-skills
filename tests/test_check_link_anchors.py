@@ -204,3 +204,19 @@ def test_a_prose_reference_through_another_repositorys_blob_url_is_not_read(tmp_
     write(tmp_path, "docs/a.md", "[SKILL.md](https://github.com/mattpocock/skills/blob/main/docs/SKILL.md) の「見出し」\n")
     write(tmp_path, "docs/SKILL.md", "## 別の見出し\n")
     assert run(tmp_path).returncode == 0
+
+
+def test_fails_on_a_plugin_link_that_resolves_outside_the_plugin_root(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "# 外の文書\n")
+    write(tmp_path, "plugins/p/skills/s/SKILL.md", "[x](../../../../docs/a.md)\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "plugins/p/skills/s/SKILL.md" in proc.stderr and "docs/a.md" in proc.stderr
+
+
+def test_passes_on_plugin_links_that_stay_inside_the_plugin_root(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/skills/s/SKILL.md", "[x](../t/SKILL.md) [y](../../README.md)\n")
+    write(tmp_path, "plugins/p/skills/t/SKILL.md", "# t\n")
+    write(tmp_path, "plugins/p/README.md", "# p\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 0, proc.stderr
