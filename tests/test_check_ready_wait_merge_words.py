@@ -1,4 +1,4 @@
-"""check_ready_wait_merge_words.py: 結果の語彙の正本・スクリプト・runbook 7-2c の一致検査。
+"""check_ready_wait_merge_words.py: 結果の語彙の正本・スクリプト・正本とスクリプト・runbook 7-2c の表の一致検査。
 
 テストは一時ディレクトリに作った文書でスクリプトを実行し、終了コードと出力だけを見る（判断 0007）。
 """
@@ -16,7 +16,7 @@ WORDS = "# 正本\nmerged 0 do 終える\nci-red 1 judge 指摘を読む\napi-er
 SCRIPT = 'RESULT="merged"\ndie ci-red "x"\ndie api-error "y"\n'
 RUNBOOK = """### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
-語彙: `merged`（終了コード 0）、`ci-red` / `api-error`（終了コード 1）。時間は変えられる。
+7-2a・7-2b の次にやること行が `judge` のときに引く。
 
 | `result:` の語 | 判断の基準 |
 |---|---|
@@ -53,24 +53,6 @@ def test_fails_on_a_listed_word_the_script_never_emits(tmp_path: Path) -> None:
     assert "api-error" in proc.stderr
 
 
-def test_fails_on_a_word_missing_from_the_vocabulary_line(tmp_path: Path) -> None:
-    proc = run(tmp_path, runbook=RUNBOOK.replace(" / `api-error`", ""))
-    assert proc.returncode == 1
-    assert "api-error" in proc.stderr
-
-
-def test_fails_on_a_vocabulary_word_the_list_lacks(tmp_path: Path) -> None:
-    proc = run(tmp_path, runbook=RUNBOOK.replace("`api-error`（終了コード 1）", "`api-error` / `ghost`（終了コード 1）"))
-    assert proc.returncode == 1
-    assert "ghost" in proc.stderr
-
-
-def test_fails_on_a_wrong_exit_code_in_the_vocabulary_line(tmp_path: Path) -> None:
-    proc = run(tmp_path, runbook=RUNBOOK.replace("`merged`（終了コード 0）、`ci-red` / `api-error`（終了コード 1）", "`merged` / `ci-red`（終了コード 0）、`api-error`（終了コード 1）"))
-    assert proc.returncode == 1
-    assert "ci-red" in proc.stderr
-
-
 def test_passes_when_the_table_lacks_a_row_for_a_word(tmp_path: Path) -> None:
     assert run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 戻す |\n", "")).returncode == 0
 
@@ -87,8 +69,12 @@ def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
     assert "ghost-word" in proc.stderr
 
 
-def test_a_missing_vocabulary_line_is_unreadable(tmp_path: Path) -> None:
-    assert run(tmp_path, runbook=RUNBOOK.replace("語彙:", "用語:")).returncode == 3
+def test_a_missing_section_is_unreadable(tmp_path: Path) -> None:
+    assert run(tmp_path, runbook=RUNBOOK.replace("7-2c.", "7-9z.")).returncode == 3
+
+
+def test_a_vocabulary_line_in_the_runbook_is_not_compared(tmp_path: Path) -> None:
+    assert run(tmp_path, runbook=RUNBOOK.replace("\n| `result:` の語", "\n語彙: `ghost`（終了コード 7）。\n\n| `result:` の語", 1)).returncode == 0
 
 
 def test_fails_on_a_word_without_a_kind_or_text(tmp_path: Path) -> None:
