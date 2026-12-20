@@ -3,7 +3,7 @@
 このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=)` が別に持つ（レビュースレッドの読み `FetchThreads` には口を設けない。`threads` のテストは `api` を偽サーバに向ける）。
 通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す）。
 token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
-向き先は環境の `GITHUB_API_URL` で変えられるが、token を送るので `https://api.github.com` と loopback に限る（GHES は使えない。`ready_wait_merge.sh` と同じ規則）。
+向き先は環境の `GITHUB_API_URL` で変えられるが、token を送るので許可する範囲を絞る（規則は `_ALLOWED_API`）。
 """
 
 from __future__ import annotations
@@ -36,16 +36,14 @@ def token_from_env() -> str:
     return token
 
 
-# token を付けて送るので、向き先は本物の GitHub と loopback に限る。`ready_wait_merge.sh` の `READY_MERGE_GH_API` と同じ規則
-# （別実装が並ぶのは判断 0004 の結果。ずれは tests/test_api_endpoint_guard.py の同じ表で止める）。ポートは数字だけ（userinfo 付きで外へ抜けさせない）。
+# token を付けて送るので、向き先は `https://api.github.com` と loopback（`http://127.0.0.1:<ポート>` / `http://localhost:<ポート>`）に限る。GHES は使えない。
+# `ready_wait_merge.sh` の `READY_MERGE_GH_API` と同じ規則（別実装が並ぶのは判断 0004 の結果。ずれは tests/test_api_endpoint_guard.py の同じ表で止める）。
+# ポートは数字だけ（userinfo 付きで外へ抜けさせない）。
 _ALLOWED_API = re.compile(r"https://api\.github\.com|http://(127\.0\.0\.1|localhost):[0-9]+")
 
 
 def api_from_env() -> str:
-    """向き先。環境変数 `GITHUB_API_URL` があればそれ（空なら本物の GitHub）。
-
-    許すのは `https://api.github.com` と loopback（`http://127.0.0.1:<ポート>` / `http://localhost:<ポート>`）だけで、GHES などは `ValueError`。
-    """
+    """向き先。環境変数 `GITHUB_API_URL`（空なら本物の GitHub）が `_ALLOWED_API` に合えばそれ、外れれば `ValueError`。"""
     url = os.environ.get("GITHUB_API_URL") or API
     if not _ALLOWED_API.fullmatch(url):
         raise ValueError(

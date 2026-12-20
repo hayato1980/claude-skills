@@ -47,8 +47,10 @@ ENDPOINT_TABLE: list[tuple[str, bool]] = [
     ("https://ghe.example.com/api/v3", False),  # GHES
 ]
 
+follows_endpoint_table = pytest.mark.parametrize(("value", "allowed"), ENDPOINT_TABLE, ids=[repr(v) for v, _ in ENDPOINT_TABLE])
 
-@pytest.mark.parametrize(("value", "allowed"), ENDPOINT_TABLE, ids=[repr(v) for v, _ in ENDPOINT_TABLE])
+
+@follows_endpoint_table
 def test_python_follows_the_endpoint_table(value: str, allowed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_API_URL", value)
 
@@ -59,7 +61,7 @@ def test_python_follows_the_endpoint_table(value: str, allowed: bool, monkeypatc
             github.api_from_env()
 
 
-@pytest.mark.parametrize(("value", "allowed"), ENDPOINT_TABLE, ids=[repr(v) for v, _ in ENDPOINT_TABLE])
+@follows_endpoint_table
 def test_bash_follows_the_endpoint_table(value: str, allowed: bool, repo: Path, tmp_path: Path) -> None:
     """`curl` を PATH 先頭のスタブに差し、許可なら宛先に curl が呼ばれ、拒否なら 1 度も呼ばれずに設定エラーで止まる。"""
     bindir = tmp_path / "bin"
