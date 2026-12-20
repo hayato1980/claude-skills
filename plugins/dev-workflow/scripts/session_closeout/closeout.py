@@ -1,7 +1,10 @@
-"""既定の締め: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`（先頭の語を付けない呼び出し）。
+"""既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
-セッションの記録（jsonl）の `list_sessions` / `get_session` の結果を束ね、issue / PR の状態で判定した表を出す。
-結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、記録を読めないとき（サブエージェントの中など）の予備。
+既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
+（→ loop.py。ページの続きも `session_context` の補完も同じ）。結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、
+記録を読めないとき（サブエージェントの中など）の予備で、呼び足しは `call` 行と `append-file` になる。
+終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
+GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 """
 
 from __future__ import annotations

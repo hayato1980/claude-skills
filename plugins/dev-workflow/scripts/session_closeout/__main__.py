@@ -1,12 +1,9 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `threads` / `trigger-name` / `trim-hook` で別の問い合わせになり、語が無ければ既定の締め → counterpart.py / events.py / gate.py / dispatch_record.py / self_archive.py / threads.py / trim_hook.py / closeout.py）:
-`session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
+"""CLI（締めの判定）。先頭の語で別の問い合わせになり、語が無ければ既定の締めになる
+（`counterpart` → counterpart.py / `events` → events.py / `gate` → gate.py / `dispatch-record` → dispatch_record.py / `self-archive` → self_archive.py /
+`roundtrip` → roundtrip.py / `threads` → threads.py / `trigger-name` → triggers.py / `trim-hook` → trim_hook.py / 語なし → closeout.py）。
 
-既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
-（→ loop.py。ページの続きも `session_context` の補完も同じ）。結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、
-記録を読めないとき（サブエージェントの中など）の予備で、呼び足しは `call` 行と `append-file` になる。
-終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
-GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。書くのは `dispatch-record` の issue コメント 1 件だけ（判断 0019）。
-対象リポは `--repo`、無ければ `git remote origin`。呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。
+どの問い合わせも、GitHub の読み書きは github.py の adapter が行う（token と書くものは github.py）。対象リポは `--repo`、無ければ `git remote origin`。
+呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。サブコマンドごとの引数・終了コードは、それぞれの `--help` が正本。
 """
 
 from __future__ import annotations
@@ -40,8 +37,8 @@ def _poster(repo: str) -> Post:
 T = TypeVar("T")
 
 
-def _factory(injected: T | None, default: Callable[[str], T]) -> Callable[[str], T]:
-    """差し込まれた取得関数は、対象リポを問わず返す factory にする。無ければ本物の GitHub の factory。"""
+def _injected_or(injected: T | None, default: Callable[[str], T]) -> Callable[[str], T]:
+    """差し込まれた関数があれば、対象リポを問わずそれを返す factory にする。無ければ既定（本物の GitHub）の factory。"""
     return (lambda _repo: injected) if injected is not None else default
 
 
@@ -55,7 +52,7 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     if args_in[:1] == ["threads"]:
         from .threads import run as run_threads
 
-        return run_threads(args_in[1:], _factory(fetch_threads, _threads_fetcher))
+        return run_threads(args_in[1:], _injected_or(fetch_threads, _threads_fetcher))
     if args_in[:1] == ["trim-hook"]:
         from .trim_hook import run as run_trim_hook
 
@@ -79,14 +76,14 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
     if args_in[:1] == ["dispatch-record"]:
         from .dispatch_record import run as run_dispatch_record
 
-        return run_dispatch_record(args_in[1:], _factory(post, _poster))
+        return run_dispatch_record(args_in[1:], _injected_or(post, _poster))
     if args_in[:1] == ["gate"]:
         from .gate import run as run_gate
 
-        return run_gate(args_in[1:], _factory(fetch, _issue_fetcher))
+        return run_gate(args_in[1:], _injected_or(fetch, _issue_fetcher))
     from .closeout import run as run_closeout
 
-    return run_closeout(args_in, _factory(fetch, _issue_fetcher), _factory(fetch_pr, _pr_fetcher))
+    return run_closeout(args_in, _injected_or(fetch, _issue_fetcher), _injected_or(fetch_pr, _pr_fetcher))
 
 
 if __name__ == "__main__":
