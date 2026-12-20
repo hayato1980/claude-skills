@@ -6,7 +6,7 @@
 # ⚠️ このファイルは変えない前提で書いている。hook のプロセスは起動時の版のまま動き続けるので、
 # この中継は古い版に残ったまま、新しい版の本体を呼ぶ側に回る。変えても、すでに動いているセッションには
 # 届かない。ロジックは hooks/impl/ の本体に書く（hooks.json はこの中継だけを指す）。
-# 4 本（update-plugins / deny-mattpocock-implement / pr-review-dispatch / tdd-seam-policy）は同一内容で、
+# hooks/ の中継（scripts/relays/relays.py の HOOK_NAMES）はすべて同一内容で、
 # 名前は自分のファイル名から取る。共通ファイルへの source はしない（古い版と食い違うため）。
 #
 # 新しい版の場所は installed_plugins.json の dev-workflow@hayato の installPath
