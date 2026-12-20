@@ -22,9 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from git_diff import diff_against
+from git_diff import Change, changes
 
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?")
 HINT = "対象を実行した出力か、パーサ・ツールに評価させた値を見る（判断 0007）"
 
 PATH, CONTENT, HANDLE, PATTERN = "path", "content", "handle", "pattern"
@@ -70,25 +69,12 @@ def is_test_file(path: str) -> bool:
     return len(parts) >= 2 and parts[0] == "tests" and name.endswith(".py") and (name.startswith("test_") or name == "conftest.py")
 
 
-def added_lines(diff: str) -> dict[str, set[int]]:
+def added_lines(diff: list[Change]) -> dict[str, set[int]]:
     """差分の追加行を、テストファイルごとの行番号の集合にする。"""
     result: dict[str, set[int]] = {}
-    path = ""
-    number = 0
-    in_hunk = False
-    for raw in diff.splitlines():
-        if raw.startswith("diff --git "):
-            in_hunk = False
-            path = ""
-        elif not in_hunk and raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else ""
-        elif (hunk := HUNK.match(raw)):
-            in_hunk = True
-            number = int(hunk.group(1))
-        elif in_hunk and raw.startswith("+"):
-            if path and is_test_file(path):
-                result.setdefault(path, set()).add(number)
-            number += 1
+    for change in diff:
+        if change.kind == "+" and is_test_file(change.new_path):
+            result.setdefault(change.new_path, set()).add(change.number)
     return result
 
 
@@ -514,7 +500,7 @@ def shell_grep_word(script: str, path_in_command: bool) -> str | None:
     return None
 
 
-def findings_for(root: Path, diff: str) -> list[str]:
+def findings_for(root: Path, diff: list[Change]) -> list[str]:
     analyzer = Analyzer(root)
     problems: list[str] = []
     for relative, lines in sorted(added_lines(diff).items()):
@@ -531,7 +517,7 @@ def main(argv: list[str]) -> int:
         print(f"読めません: {args.root} はディレクトリではありません", file=sys.stderr)
         return 3
     try:
-        problems = findings_for(args.root, diff_against(args.root, args.base, "tests"))
+        problems = findings_for(args.root, changes(args.root, args.base, "tests"))
     except (OSError, UnicodeDecodeError, SyntaxError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3
