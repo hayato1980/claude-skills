@@ -1,7 +1,7 @@
 """MCP の結果を読む規則を 1 か所に置く（封筒の検出・`ccr` の剥がし・素の JSON・ツールごとの必須キー）。
 
 結果のテキストは次のどれかの形で来る: `<other-session …>` の封筒に包まれた `{"ccr":…}` の 1 行、保存ファイル（ラッパー行つき）、
-素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。呼び手は `read_*`だけを使う。`payload` は `PR_HEAD_JQ` の形を含む広い読み取りで、C3 が使う。
+素の JSON、JSON 文字列、content ブロックの配列、`{"content":[…]}`、`{"stdout":…}`。ツールの結果は `read_*` で読み、ツールごとの必須キーを確かめる。`payload` は形を問わない広い読み取りで、本体の dict だけを取り出す。
 """
 
 from __future__ import annotations
@@ -94,9 +94,9 @@ def _body(text: str, tool: str, *, any_json_line: bool = False) -> dict[str, Any
 
 
 def payload(text: str) -> dict[str, Any]:
-    """どの形の結果（content ブロック・JSON 文字列・`stdout` も含む。`PR_HEAD_JQ` が扱う形）からでも本体の dict を取り出す。読めなければ ValueError。
+    """どの形の結果（content ブロック・JSON 文字列・`stdout` も含む）からでも本体の dict を取り出す。読めなければ ValueError。
 
-    ツールごとの `read_*` は、この広い規則を使わず、旧版どおり `ccr` を 1 段だけ剥がす。
+    必須キーを確かめる `read_*`（`read` が読み分けるもの）は、この広い規則を使わず `ccr` を 1 段だけ剥がす。
     """
     try:
         found = _found(text, "")
