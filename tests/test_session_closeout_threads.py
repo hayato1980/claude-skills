@@ -15,6 +15,7 @@ import pytest
 from fake_github import serve_routes
 
 from session_closeout.__main__ import main
+from session_closeout.threads import ReviewThread, ThreadComment
 
 REPO = "acme/widgets"
 PR = 7
@@ -94,3 +95,20 @@ def test_a_failed_read_is_reported_and_exits_1(monkeypatch: pytest.MonkeyPatch, 
 
     assert (code, out) == (1, None)
     assert f"PR #{PR} のレビュースレッドを取れない" in err
+
+
+def test_an_injected_fetch_replaces_github(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 他のサブコマンド（gate / dispatch-record）と同じく、取得関数を差し込める。差し込んだときは GitHub に触れない。
+    monkeypatch.delenv("GH_TOKEN")
+    monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:9")  # 触れたら接続できずに失敗する
+    asked: list[int] = []
+
+    def fetch(pr: int) -> list[ReviewThread]:
+        asked.append(pr)
+        return [ReviewThread("a.py", 3, False, (ThreadComment(11, "[レビュー] 直して"),))]
+
+    code = main(["threads", "--pr", str(PR), "--role", "fixer", "--repo", REPO], fetch_threads=fetch)
+
+    assert code == 0
+    assert asked == [PR]
+    assert [t["thread_id"] for t in json.loads(capsys.readouterr().out)] == [11]
