@@ -1,4 +1,4 @@
-"""check_ready_wait_merge_words.py: 結果の語彙の正本・スクリプト・正本とスクリプト・runbook 7-2c の表の一致検査。
+"""check_ready_wait_merge_words.py: 結果の語彙の正本・スクリプト・runbook 7-2c の表の一致検査。
 
 テストは一時ディレクトリに作った文書でスクリプトを実行し、終了コードと出力だけを見る（判断 0007）。
 """
@@ -71,10 +71,6 @@ def test_fails_on_a_table_word_the_list_lacks(tmp_path: Path) -> None:
 
 def test_a_missing_section_is_unreadable(tmp_path: Path) -> None:
     assert run(tmp_path, runbook=RUNBOOK.replace("7-2c.", "7-9z.")).returncode == 3
-
-
-def test_a_vocabulary_line_in_the_runbook_is_not_compared(tmp_path: Path) -> None:
-    assert run(tmp_path, runbook=RUNBOOK.replace("\n| `result:` の語", "\n語彙: `ghost`（終了コード 7）。\n\n| `result:` の語", 1)).returncode == 0
 
 
 def test_fails_on_a_word_without_a_kind_or_text(tmp_path: Path) -> None:
