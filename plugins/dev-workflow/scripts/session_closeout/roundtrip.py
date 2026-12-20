@@ -24,8 +24,9 @@ from . import results as results_mod
 from . import transcript
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
+from .environment import current_session_id
 from .launch import Env, declare_common, launch
-from .loop import ROUNDTRIP_STEPS, STEP_PREFIX, Ask, Handoff, Need, Results, Solve, TranscriptResults, current_session_id, gather, steps_for
+from .loop import ROUNDTRIP_STEPS, STEP_PREFIX, Ask, Handoff, Need, Results, Solve, TranscriptResults, gather, steps_for
 from .triggers import LADDER, Name, checkin_name, parse_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)

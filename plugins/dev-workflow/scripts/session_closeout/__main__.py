@@ -112,10 +112,6 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .trim_hook import run as run_trim_hook
 
         return run_trim_hook(args_in[1:])
-    if args_in[:1] == ["list-call"]:
-        from .list_call import run as run_list_call
-
-        return run_list_call(args_in[1:])
     if args_in[:1] == ["self-archive"]:
         from .self_archive import run as run_self_archive
 
