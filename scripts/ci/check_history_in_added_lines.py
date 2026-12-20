@@ -61,15 +61,15 @@ def history_in(line: str) -> str | None:
     return None
 
 
-def moved_lines(changes: list[Change]) -> Counter[str]:
+def removed_texts(diff: list[Change]) -> Counter[str]:
     """対象ファイルの削除行の本文の数。対象外のファイルから動いてきた行は移動に数えない。"""
-    return Counter(c.text for c in changes if c.kind == "-" and scope_of(c.old_path))
+    return Counter(c.text for c in diff if c.kind == "-" and scope_of(c.old_path))
 
 
-def findings(changes: list[Change]) -> list[str]:
-    removed = moved_lines(changes)
+def findings(diff: list[Change]) -> list[str]:
+    removed = removed_texts(diff)
     problems = []
-    for change in changes:
+    for change in diff:
         if change.kind != "+":
             continue
         path, number, line = change.new_path, change.number, change.text

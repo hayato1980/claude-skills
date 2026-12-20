@@ -9,6 +9,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)")
 
@@ -22,7 +23,7 @@ class Change:
 
     old_path: str
     new_path: str
-    kind: str
+    kind: Literal["+", "-"]
     number: int
     text: str
 
@@ -30,13 +31,13 @@ class Change:
 def parse(text: str) -> list[Change]:
     """unified diff を、追加行と削除行の列にする。
 
-    `@@` を読むまでの `--- ` / `+++ ` はファイルヘッダ、読んだあとの `+` / `-` で始まる行は本文（`++ ` や `-- ` で始まる行を含む）。
+    行は `\n` だけで割る。`@@` を読むまでの `--- ` / `+++ ` はファイルヘッダ、読んだあとの `+` / `-` で始まる行は本文（`++ ` や `-- ` で始まる行を含む）。
     """
-    changes: list[Change] = []
+    found: list[Change] = []
     old_path = new_path = ""
     old_number = new_number = 0
     in_hunk = False
-    for raw in text.splitlines():
+    for raw in text.split("\n"):  # splitlines は本文の \x0c などでも割って行番号をずらす
         if raw.startswith("diff --git "):
             in_hunk = False
             old_path = new_path = ""
@@ -48,15 +49,15 @@ def parse(text: str) -> list[Change]:
             in_hunk = True
             old_number, new_number = int(hunk.group(1)), int(hunk.group(2))
         elif in_hunk and raw.startswith("+"):
-            changes.append(Change(old_path, new_path, "+", new_number, raw[1:]))
+            found.append(Change(old_path, new_path, "+", new_number, raw[1:]))
             new_number += 1
         elif in_hunk and raw.startswith("-"):
-            changes.append(Change(old_path, new_path, "-", old_number, raw[1:]))
+            found.append(Change(old_path, new_path, "-", old_number, raw[1:]))
             old_number += 1
-        elif in_hunk and (raw.startswith(" ") or raw == ""):
+        elif in_hunk and raw.startswith(" "):
             old_number += 1
             new_number += 1
-    return changes
+    return found
 
 
 def changes(root: Path, base: str, *paths: str) -> list[Change]:

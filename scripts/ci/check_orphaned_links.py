@@ -46,18 +46,18 @@ def targets_of(doc: str, text: str) -> list[str]:
     return found
 
 
-def removed_links(changes: list[Change]) -> dict[str, set[str]]:
+def removed_links(diff: list[Change]) -> dict[str, set[str]]:
     """差分で消えた行のリンク先 -> それを消した文書。"""
     out: dict[str, set[str]] = {}
-    for change in changes:
+    for change in diff:
         if change.kind == "-" and in_scope(change.old_path):
             for dest in targets_of(change.old_path, change.text):
                 out.setdefault(dest, set()).add(change.old_path)
     return out
 
 
-def orphans(root: Path, changes: list[Change]) -> list[str]:
-    removed = removed_links(changes)
+def orphans(root: Path, diff: list[Change]) -> list[str]:
+    removed = removed_links(diff)
     if not removed:
         return []
     referenced: set[str] = set()

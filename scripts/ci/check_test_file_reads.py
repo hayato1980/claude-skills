@@ -69,10 +69,10 @@ def is_test_file(path: str) -> bool:
     return len(parts) >= 2 and parts[0] == "tests" and name.endswith(".py") and (name.startswith("test_") or name == "conftest.py")
 
 
-def added_lines(changes: list[Change]) -> dict[str, set[int]]:
+def added_lines(diff: list[Change]) -> dict[str, set[int]]:
     """差分の追加行を、テストファイルごとの行番号の集合にする。"""
     result: dict[str, set[int]] = {}
-    for change in changes:
+    for change in diff:
         if change.kind == "+" and is_test_file(change.new_path):
             result.setdefault(change.new_path, set()).add(change.number)
     return result
@@ -500,10 +500,10 @@ def shell_grep_word(script: str, path_in_command: bool) -> str | None:
     return None
 
 
-def findings_for(root: Path, changes: list[Change]) -> list[str]:
+def findings_for(root: Path, diff: list[Change]) -> list[str]:
     analyzer = Analyzer(root)
     problems: list[str] = []
-    for relative, lines in sorted(added_lines(changes).items()):
+    for relative, lines in sorted(added_lines(diff).items()):
         problems.extend(finding.render() for finding in check_file(analyzer, relative, lines))
     return problems
 

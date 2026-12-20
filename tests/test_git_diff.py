@@ -29,7 +29,7 @@ def write(repo: Path, rel: str, text: str) -> None:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def diff_repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
     git(tmp_path, "init", "-q", "-b", "main", str(path))
     write(path, "docs/a.md", "one\ntwo\nthree\n")
@@ -118,12 +118,18 @@ def test_context_lines_advance_both_numbers() -> None:
     assert [(c.kind, c.number, c.text) for c in parse(diff)] == [("-", 6, "old"), ("+", 6, "new")]
 
 
-def test_changes_reads_the_diff_between_base_and_head(repo: Path) -> None:
-    write(repo, "docs/a.md", "one\nTWO\nthree\nfour\n")
-    write(repo, "docs/b.md", "new\n")
-    commit(repo, "change")
+def test_form_feed_inside_a_body_line_does_not_shift_later_numbers() -> None:
+    diff = "diff --git a/a.py b/a.py\n--- /dev/null\n+++ b/a.py\n@@ -0,0 +1,3 @@\n+x = 1\x0c\n+\x0c\n+b = 2\n"
 
-    assert changes(repo, "base") == [
+    assert [(c.number, c.text) for c in parse(diff)] == [(1, "x = 1\x0c"), (2, "\x0c"), (3, "b = 2")]
+
+
+def test_changes_reads_the_diff_between_base_and_head(diff_repo: Path) -> None:
+    write(diff_repo, "docs/a.md", "one\nTWO\nthree\nfour\n")
+    write(diff_repo, "docs/b.md", "new\n")
+    commit(diff_repo, "change")
+
+    assert changes(diff_repo, "base") == [
         Change(old_path="docs/a.md", new_path="docs/a.md", kind="-", number=2, text="two"),
         Change(old_path="docs/a.md", new_path="docs/a.md", kind="+", number=2, text="TWO"),
         Change(old_path="docs/a.md", new_path="docs/a.md", kind="+", number=4, text="four"),
@@ -131,14 +137,14 @@ def test_changes_reads_the_diff_between_base_and_head(repo: Path) -> None:
     ]
 
 
-def test_changes_limits_the_diff_to_the_given_paths(repo: Path) -> None:
-    write(repo, "docs/a.md", "changed\n")
-    write(repo, "tests/t.py", "x = 2\n")
-    commit(repo, "change")
+def test_changes_limits_the_diff_to_the_given_paths(diff_repo: Path) -> None:
+    write(diff_repo, "docs/a.md", "changed\n")
+    write(diff_repo, "tests/t.py", "x = 2\n")
+    commit(diff_repo, "change")
 
-    assert {c.new_path for c in changes(repo, "base", "tests")} == {"tests/t.py"}
+    assert {c.new_path for c in changes(diff_repo, "base", "tests")} == {"tests/t.py"}
 
 
-def test_changes_raises_oserror_when_base_does_not_exist(repo: Path) -> None:
+def test_changes_raises_oserror_when_base_does_not_exist(diff_repo: Path) -> None:
     with pytest.raises(OSError):
-        changes(repo, "no-such-base")
+        changes(diff_repo, "no-such-base")
