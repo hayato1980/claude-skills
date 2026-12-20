@@ -1,7 +1,7 @@
 """GitHub REST の adapter。issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
 
 このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=, fetch_threads=, fetch_body=)` が別に持つ（入口で `(repo) -> 取得関数` の factory にして各サブコマンドの `run` へ渡す）。
-通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` / `FetchBody` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す）。
+通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` / `FetchBody` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す。`body-check` だけは 3）。
 token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
 向き先は環境の `GITHUB_API_URL` で変えられるが、token を送るので許可する範囲を絞る（規則は `_ALLOWED_API`）。
 """
