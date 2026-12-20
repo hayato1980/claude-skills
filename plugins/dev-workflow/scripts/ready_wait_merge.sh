@@ -117,8 +117,6 @@ SCRIPT_DIR="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly JUDGE_SCRIPT="${SCRIPT_DIR}/judge_gate_checks.sh"
 readonly AGENT_DOC_SCRIPT="${SCRIPT_DIR}/agent_doc.sh"
-# shellcheck source=/dev/null # 隣のファイル（CI の shellcheck は -x なしで流すので追わない。テストが実行で確かめる）
-source "${SCRIPT_DIR}/blocking_jobs.sh"
 
 if [ -n "${READY_MERGE_REPO_ROOT:-}" ]; then
   REPO_ROOT="$READY_MERGE_REPO_ROOT"
@@ -234,7 +232,9 @@ _call_or_die() {
 # 手元ゲート。draft → ready 化する経路から呼ぶ。失敗したら exit 1 で ready 化に進ませない。
 # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
 # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
+# $1: PR の head SHA（手元の HEAD と突き合わせる）
 run_local_gate() {
+  local pr_head_sha="$1"
   local local_gate_commands comment_payload
   local local_head_sha gate_command gate_exit
   # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
@@ -364,6 +364,8 @@ pr_draft=$(printf '%s' "$pr_body" | jq -r '.draft')
 pr_node_id=$(printf '%s' "$pr_body" | jq -r '.node_id')
 pr_head_sha=$(printf '%s' "$pr_body" | jq -r '.head.sha')
 readonly CHECK_RUNS_URL="${GH_API}/repos/${OWNER}/${REPO}/commits/${pr_head_sha}/check-runs?per_page=100"
+tmp_dir=$(mktemp -d)
+runs_file="${tmp_dir}/check-runs.json"
 
 if [ "$pr_merged" = "true" ]; then
   die already-merged "PR #${PR_NUMBER} は既に merged です。"
@@ -375,7 +377,7 @@ fi
 # ---- ready化（既に ready ならスキップ。冪等性） ----
 if [ "$pr_draft" = "true" ]; then
   # 手元ゲート（draft → ready 化する経路でだけ。ready 化前に手元で落ちるものを落とす）。
-  run_local_gate
+  run_local_gate "$pr_head_sha"
 
   # ready化 **前** に、この head SHA の現在の最大 check run id を控える。
   # 本リポの正規のリカバリ運用（draft に戻して push 無しで再度 ready にする）では、
@@ -432,25 +434,33 @@ else
   # タイムアウトまで 40 分ハングする。ready 化をスキップする経路でだけ、
   # この head SHA にブロッキングジョブの run が1件もないことを早期に検知して
   # 即座に終える（total_count だと無関係な check run の存在で素通りしてしまうため、
-  # ジョブ名で絞る。この名前は judge_gate_checks.sh に渡す GATE_BLOCKING_JOBS と
-  # 同じ変数から取り、空行・空白だけの行を捨てる規則は judge と同じ blocking_jobs.sh を使う）。
+  # ジョブ名で絞る。名前の絞り方は判定と同じ judge_gate_checks.sh --presence に任せる）。
   # PR が最初から非 draft で開かれた直後は、opened イベントの check run 登録が
   # 数秒〜数十秒遅れることがある。1回だけ猶予を置いて再確認し、
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
+  precheck_present=false
   for _attempt in 1 2; do
     _call_or_die "check-runs 取得に失敗しました" GET "$CHECK_RUNS_URL"
-    precheck_count=$(printf '%s' "$API_BODY" | jq -r --arg jobs "$(blocking_jobs_lines "$GATE_BLOCKING_JOBS")" '
-      ($jobs | split("\n")) as $jobs
-      | [.check_runs[] | select(.name as $n | $jobs | index($n))] | length
-    ')
-    if [ "$precheck_count" -gt 0 ]; then
-      break
-    fi
+    printf '%s' "$API_BODY" > "$runs_file"
+    set +e
+    judge_output=$(bash "$JUDGE_SCRIPT" --presence "$runs_file")
+    judge_exit=$?
+    set -e
+    case "$judge_exit" in
+      0)
+        precheck_present=true
+        break
+        ;;
+      2) ;; # まだ 1 件も無い
+      *)
+        die judge-error "判定スクリプトの用法エラー（終了コード ${judge_exit}）: ${judge_output}"
+        ;;
+    esac
     if [ "$_attempt" -eq 1 ]; then
       sleep "$PRECHECK_DELAY_SECONDS"
     fi
   done
-  if [ "$precheck_count" -eq 0 ]; then
+  if [ "$precheck_present" = false ]; then
     die no-ci-run "この head SHA (${pr_head_sha}) に対する CI run がありません。" \
       "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。"
   fi
@@ -460,8 +470,6 @@ fi
 # タイムアウトの起算点はここ（ready化 API 呼び出し / スキップの直後）に統一する。
 echo "CI 完了待ち（最大 ${TIMEOUT_SECONDS} 秒、${POLL_INTERVAL_SECONDS} 秒間隔）..."
 start_ts=$(date +%s)
-tmp_dir=$(mktemp -d)
-runs_file="${tmp_dir}/check-runs.json"
 
 while :; do
   elapsed=$(( $(date +%s) - start_ts ))

@@ -15,6 +15,8 @@ CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.
    （`POST /pulls/{n}/ccr/ready_for_review`）へフォールバックする。プロキシの有無どちらでも動く。
 3. **判定は純粋関数に切り出す。** `judge_gate_checks.sh` は取得済みの check-runs JSON を受けて終了コード
    （0 OK / 1 NG / 2 PENDING / 3 用法）だけを返し、ネットワークに触れない。pytest で検証できる。
+   `--presence` を付けると、結論は見ず、止めるジョブの run が 1 件でも現れているかだけを返す（ある = 0、まだ 1 件も無い = 2）。
+   終了コードは増やさない。CI で止めるジョブ名の絞り込みと分割はこのスクリプトが 1 か所で持つ。
 4. **fail-closed。** 止めるジョブの設定が無い・空なら、ジョブ 0 個 = 常に green にならないよう非ゼロで止まる。
    check-runs の形が想定外（トークン失効のエラー応答等）なら用法エラーで、「CI red」と誤読させない。
    ready 化前に最大 check run id を控え、同一 SHA の前サイクルの結果（stale）を今回の結果として読まない。
