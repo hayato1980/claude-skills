@@ -10,22 +10,11 @@ from pathlib import Path
 
 import pytest
 from conftest import REPO_ROOT
-from fake_github import git
+from gitrepo import commit, git, write
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "ci"))
 
 from git_diff import Change, changes, parse
-
-
-def commit(repo: Path, message: str) -> None:
-    git(repo, "add", "-A")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
-
-
-def write(repo: Path, rel: str, text: str) -> None:
-    path = repo / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 @pytest.fixture
