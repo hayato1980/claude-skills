@@ -98,3 +98,15 @@ def test_lines_は閉じ忘れたフェンスを末尾まで囲みの中とし�
 
 def test_lines_は開きの行に付いた言語名を許す() -> None:
     assert fenced_flags("```python\n中\n```\n外\n") == [True, True, True, False]
+
+
+def test_lines_は改行の_n_だけで行を割り_form_feed_や_u2028_では割らない() -> None:
+    assert lines("a\x0cb\u2028c\x85d\n```\ne\n") == [
+        (1, "a\x0cb\u2028c\x85d\n", False),
+        (2, "```\n", True),
+        (3, "e\n", True),
+    ]
+
+
+def test_lines_は_crlf_の改行を行末に残す() -> None:
+    assert lines("a\r\nb\r\n") == [(1, "a\r\n", False), (2, "b\r\n", False)]

@@ -25,7 +25,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
-from runbook_section import HEADING, lines
+from runbook_section import lines, sections
 
 LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
 PROSE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s#]*\.md)(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\)\s?の?「([^」]+)」")
@@ -42,7 +42,7 @@ def outside_fences(text: str) -> str:
 
 
 def heading_texts(path: Path) -> list[str]:
-    return [m.group(2) for _no, line, fenced in lines(path.read_text(encoding="utf-8")) if not fenced and (m := HEADING.match(line))]
+    return [title for _level, title, _line, _body in sections(path)]
 
 
 def heading_slugs(path: Path) -> set[str]:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """markdown の節を読む。見出しから、次の同じ階層以上の見出しまで（フェンス内の行は見出しにしない）。
 `agent_doc.sh`（利用側 `docs/agents/*.md` の `##` 節の箇条書き用）とは別の規則で、runbook の任意階層の節を本文ごと返す。
+フェンスの扱いも別で、`agent_doc.sh` と `.github/actions/check-agent-headings/check_agent_headings.py` はフェンスの中の `##` で始まる行も見出しにする。
 
 使い方: runbook_section.py <markdown> <見出しの文言>   （節の本文を標準出力へ。見つからなければ何も出さず 1 で終わる）
 """
@@ -13,14 +14,15 @@ from pathlib import Path
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_LINE = re.compile(r"[^\n]*\n|[^\n]+")
 
 
 def lines(text: str) -> list[tuple[int, str, bool]]:
-    """(行番号, 本文, フェンスの中か)。行番号は 1 始まり。本文は改行を残す。開く行・閉じる行も「中」に数える。閉じ忘れは末尾まで中。
+    """(行番号, 本文, フェンスの中か)。行番号は 1 始まり。行は `\\n` だけで割り（`\\x0c`・`\\u2028` などでは割らない）、本文は改行を残す。開く行・閉じる行も「中」に数える。閉じ忘れは末尾まで中。
     フェンスは、同じ文字（`` ` `` か `~`）で 3 つ以上、インデント 0〜3 の行で開き、同じ文字で開きと同じかより長い行で閉じる。"""
     out: list[tuple[int, str, bool]] = []
     fence = ""
-    for no, line in enumerate(text.splitlines(keepends=True), 1):
+    for no, line in enumerate(_LINE.findall(text), 1):
         marker = _FENCE.match(line)
         if fence:
             if marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
