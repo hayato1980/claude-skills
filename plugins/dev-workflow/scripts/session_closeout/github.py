@@ -1,6 +1,6 @@
-"""GitHub REST の adapter。issue / PR / コメントの読みと、issue コメントの書きを、ここ 1 か所で行う。
+"""GitHub REST の adapter。issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
 
-このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=)` が別に持つ。
+このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=)` が別に持つ（レビュースレッドの読み `FetchThreads` には口を設けない。`threads` のテストは `api` を偽サーバに向ける）。
 通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す）。
 token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
 """
@@ -18,6 +18,7 @@ from typing import Any
 from .bundles import issue_branch
 from .dispatch_record import Post, parse as parse_records
 from .judge import DispatchRecord, IssueState, PullRequest
+from .threads import FetchThreads, ReviewThread, ThreadComment
 
 API = "https://api.github.com"
 COMMENTS_PER_PAGE = 100
@@ -111,3 +112,22 @@ def poster(repo: str, token: str, api: str = API) -> Post:
         _guarded(f"#{issue} にコメントを書けない", lambda: _request(api, f"/repos/{repo}/issues/{issue}/comments", token, {"body": body}))
 
     return post
+
+
+def _thread(api: str, repo: str, token: str, row: dict[str, Any]) -> ReviewThread:
+    """`review_threads` の 1 行を、各 comment の本文（`pulls/comments/<id>`）を引いて `ReviewThread` に詰める。"""
+    comments = tuple(ThreadComment(cid, _request(api, f"/repos/{repo}/pulls/comments/{cid}", token)["body"]) for cid in row["comment_ids"])
+    return ReviewThread(path=row["path"], line=row["line"], resolved=row["resolved"], comments=comments)
+
+
+def threads_fetcher(repo: str, token: str, api: str = API) -> FetchThreads:
+    """PR のレビュースレッド（`ccr/review_threads`）を、本文つきで読む。"""
+
+    def fetch(pr: int) -> list[ReviewThread]:
+        def read() -> list[ReviewThread]:
+            rows = _request(api, f"/repos/{repo}/pulls/{pr}/ccr/review_threads", token)
+            return [_thread(api, repo, token, row) for row in rows]
+
+        return _guarded(f"PR #{pr} のレビュースレッドを取れない", read)
+
+    return fetch
