@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,3 +56,26 @@ def test_check_fails_when_an_output_is_missing(tmp_path: Path) -> None:
     assert run_gen("--root", str(tmp_path)).returncode == 0
     (tmp_path / OUTPUTS[-1]).unlink()
     assert run_gen("--check", "--root", str(tmp_path)).returncode == 1
+
+
+# 既知のサブコマンドの列挙（独立した値）。session_closeout/__main__.py に足したら、ここも足す。
+SESSION_CLOSEOUT_SUBCOMMANDS = {
+    "counterpart", "body-check", "threads", "trim-hook", "self-archive",
+    "roundtrip", "trigger-name", "events", "dispatch-record", "gate",
+}
+
+
+@pytest.mark.parametrize("rel", ["plugins/dev-workflow/templates/session_closeout.sh", "scripts/ci/session_closeout.sh"])
+def test_session_closeout_relay_usage_line_names_every_subcommand(tmp_path: Path, rel: str) -> None:
+    assert run_gen("--root", str(tmp_path)).returncode == 0
+    usage = next(line for line in (tmp_path / rel).read_text().splitlines() if line.startswith("# 使い方:"))
+    listed = re.search(r"\[([a-z|-]+)\]", usage)
+    assert listed, usage
+    assert set(listed.group(1).split("|")) == SESSION_CLOSEOUT_SUBCOMMANDS
+
+
+def test_hook_relays_are_identical_so_adding_a_hook_rewrites_no_other_relay(tmp_path: Path) -> None:
+    assert run_gen("--root", str(tmp_path)).returncode == 0
+    relays = sorted((tmp_path / "plugins" / "dev-workflow" / "hooks").glob("*.sh"))
+    assert len(relays) >= 2
+    assert len({p.read_bytes() for p in relays}) == 1
