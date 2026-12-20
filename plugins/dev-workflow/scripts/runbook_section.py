@@ -12,24 +12,35 @@ import sys
 from pathlib import Path
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
+
+
+def lines(text: str) -> list[tuple[int, str, bool]]:
+    """(行番号, 本文, フェンスの中か)。行番号は 1 始まり。本文は改行を残す。開く行・閉じる行も「中」に数える。閉じ忘れは末尾まで中。
+    フェンスは、同じ文字（`` ` `` か `~`）で 3 つ以上、インデント 0〜3 の行で開き、同じ文字で開きと同じかより長い行で閉じる。"""
+    out: list[tuple[int, str, bool]] = []
+    fence = ""
+    for no, line in enumerate(text.splitlines(keepends=True), 1):
+        marker = _FENCE.match(line)
+        if fence:
+            if marker and marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
+                fence = ""
+            out.append((no, line, True))
+        elif marker:
+            fence = marker.group(1)
+            out.append((no, line, True))
+        else:
+            out.append((no, line, False))
+    return out
 
 
 def sections(path: Path) -> list[tuple[int, str, str, list[str]]]:
     """(階層, 見出しの文言, 見出しの行, 本文の行)。本文は次の見出し（階層を問わない）の手前まで。フェンス内の行は見出しにしない。"""
     out: list[tuple[int, str, str, list[str]]] = []
-    fence = ""
-    for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
-        fenced = FENCE.match(line)
-        if fence:
-            if fenced and fenced.group(1)[0] == fence[0] and len(fenced.group(1)) >= len(fence):
-                fence = ""
-        elif fenced:
-            fence = fenced.group(1)
-        elif (m := HEADING.match(line)):
+    for _no, line, fenced in lines(path.read_text(encoding="utf-8")):
+        if not fenced and (m := HEADING.match(line)):
             out.append((len(m.group(1)), m.group(2), line, []))
-            continue
-        if out:
+        elif out:
             out[-1][3].append(line)
     return out
 

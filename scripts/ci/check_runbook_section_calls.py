@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
-from runbook_section import FENCE, read_section
+from runbook_section import lines, read_section
 
 LINK = re.compile(r"\]\(\.?/?runbook\.md[^)]*\)")
 CALL = re.compile(r'runbook_section\.py\s+\S*runbook\.md\s+"([^"]+)"')
@@ -30,16 +30,9 @@ WHOLE_READ = re.compile(r"通して読む|\d+\s*[〜~-]\s*\d+\s*行を読む")
 def paragraphs(text: str) -> list[tuple[int, str]]:
     """(開始行, 本文)。空行で区切る。フェンスの中の空行では切らず、空行の直後に始まるフェンスは直前の段落に含める。"""
     out: list[tuple[int, list[str]]] = []
-    fence = ""
-    for no, line in enumerate(text.splitlines(), 1):
-        m = FENCE.match(line)
-        if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
-                fence = ""
-            out[-1][1].append(line)
-            continue
-        if m:
-            fence = m.group(1)
+    for no, raw, fenced in lines(text):
+        line = raw.rstrip("\r\n")
+        if fenced:
             if not out:
                 out.append((no, []))
             out[-1][1].append(line)
@@ -49,7 +42,7 @@ def paragraphs(text: str) -> list[tuple[int, str]]:
             out[-1][1].append(line)
         elif out and out[-1][1] and out[-1][1][-1] != "":
             out[-1][1].append("")
-    return [(no, "\n".join(lines)) for no, lines in out]
+    return [(no, "\n".join(body)) for no, body in out]
 
 
 def check(skill: Path, runbook: Path) -> list[str]:

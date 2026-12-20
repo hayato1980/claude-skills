@@ -6,9 +6,13 @@ from pathlib import Path
 
 from conftest import PLUGIN
 
-from runbook_section import read_section
+from runbook_section import lines, read_section
 
 RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
+
+
+def fenced_flags(text: str) -> list[bool]:
+    return [fenced for _no, _body, fenced in lines(text)]
 
 
 def doc(tmp_path: Path, text: str) -> Path:
@@ -48,3 +52,49 @@ def test_見出しが無ければ空(tmp_path: Path) -> None:
 
 def test_実物のrunbookに最低限の節があり空でない() -> None:
     assert read_section(RUNBOOK, "hook が差し込む最低限").strip() != ""
+
+
+def test_lines_は行番号と本文と_fenced_を行ごとに返す() -> None:
+    assert lines("前\n```\n中\n```\n後\n") == [
+        (1, "前\n", False),
+        (2, "```\n", True),
+        (3, "中\n", True),
+        (4, "```\n", True),
+        (5, "後\n", False),
+    ]
+
+
+def test_lines_は末尾の改行が無い最後の行もそのまま返す() -> None:
+    assert lines("a\nb") == [(1, "a\n", False), (2, "b", False)]
+
+
+def test_lines_は空の文書に行を返さない() -> None:
+    assert lines("") == []
+
+
+def test_lines_はチルダのフェンスも開閉する() -> None:
+    assert fenced_flags("~~~\n中\n~~~\n外\n") == [True, True, True, False]
+
+
+def test_lines_は違う文字のフェンスでは閉じない() -> None:
+    assert fenced_flags("```\n~~~\n中\n```\n外\n") == [True, True, True, True, False]
+    assert fenced_flags("~~~\n```\n中\n~~~\n外\n") == [True, True, True, True, False]
+
+
+def test_lines_は開きより短いフェンスでは閉じず同じ長さか長いフェンスで閉じる() -> None:
+    assert fenced_flags("````\n```\n中\n````\n外\n") == [True, True, True, True, False]
+    assert fenced_flags("```\n中\n`````\n外\n") == [True, True, True, False]
+
+
+def test_lines_はインデント_0_から_3_のフェンスを認め_4_以上は認めない() -> None:
+    for indent in ("", " ", "  ", "   "):
+        assert fenced_flags(f"{indent}```\n中\n{indent}```\n外\n") == [True, True, True, False]
+    assert fenced_flags("    ```\n外\n") == [False, False]
+
+
+def test_lines_は閉じ忘れたフェンスを末尾まで囲みの中として扱う() -> None:
+    assert fenced_flags("外\n```\n中\nまだ中\n") == [False, True, True, True]
+
+
+def test_lines_は開きの行に付いた言語名を許す() -> None:
+    assert fenced_flags("```python\n中\n```\n外\n") == [True, True, True, False]
