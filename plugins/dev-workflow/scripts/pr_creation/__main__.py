@@ -13,8 +13,9 @@ import sys
 from pathlib import Path
 
 from runbook_section import read_section
+from session_closeout.bundles import issue_of
 
-from .detect import detect, issue_of
+from .detect import detect
 from .render import render
 
 RULES_HEADING = "hook が差し込む最低限"

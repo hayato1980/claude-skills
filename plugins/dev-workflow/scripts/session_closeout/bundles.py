@@ -13,6 +13,7 @@ from . import results
 ARCHIVED = "SESSION_STATUS_ARCHIVED"
 _ISSUE_TAG = re.compile(r"^issue-(\d+)$")
 _PR_TAG = re.compile(r"^pr-(\d+)$")
+_ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
 _BUCKET_PREFIX = "SESSION_STATUS_BUCKET_"
 # 判定表（judge.py）が前提にしている値。これ以外は黙って「終了」に倒さず止める（アーカイブは戻しにくい副作用）。
 BUCKET_WORKING = _BUCKET_PREFIX + "WORKING"
@@ -37,6 +38,22 @@ def repo_from_remote_url(url: str) -> str:
 
 def issue_branch(issue: int) -> str:
     return f"claude/issue-{issue}"
+
+
+def issue_of(head: str | None) -> int | None:
+    """`issue_branch` の逆。`claude/issue-<N>`（`owner:` 付きも可）なら N。"""
+    if not head:
+        return None
+    m = _ISSUE_BRANCH.fullmatch(head.split(":", 1)[-1])
+    return int(m.group(1)) if m else None
+
+
+def issue_tag(issue: int) -> str:
+    return f"issue-{issue}"
+
+
+def pr_tag(pr: int) -> str:
+    return f"pr-{pr}"
 
 
 def bucket_short(bucket: str) -> str:

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, fill_session_context, forget_context, group,
-                      issue_branch, normalize_session_id, page_from, parse_timestamp, session_from)
+                      issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag, session_from)
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
 from .loop import Ask, Need, Results, Solve, TranscriptResults, Verdict, gather, open_results
@@ -80,7 +80,7 @@ def _is_fixer_parent(candidate: Session | None, o: Options, issues: set[int] | N
     親子の手がかりが対象との結びつきなので、対象のタグを補ってから `_confirmed` に通す（アーカイブ・自分・リポ・役割の規則は `group` のまま。#353）。
     別の issue / PR のタグを持つ親には補わないので、従来どおり認めない。"""
     if candidate and not candidate.issue_numbers() and not candidate.pr_numbers():
-        tag = f"issue-{o.target.issue}" if o.target.issue is not None else f"pr-{o.target.pr}"
+        tag = issue_tag(o.target.issue) if o.target.issue is not None else pr_tag(o.target.pr)
         candidate = replace(candidate, tags=(*candidate.tags, tag))
     return _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch))
 
