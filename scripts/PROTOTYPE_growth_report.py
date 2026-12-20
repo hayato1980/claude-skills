@@ -3,13 +3,15 @@
 
 角度: 種類別 / ディレクトリ別 / ソース（コード・コメント）。週次の最終コミットで集計し、
 閾値ルールで「どこが問題か」を定型文にする。閾値は仮（THRESHOLDS）。
-使い方: python3 scripts/PROTOTYPE_growth_report.py [--weeks 8]
+使い方: python3 scripts/PROTOTYPE_growth_report.py [--weeks 8] [--repo PATH]
 """
 import re, subprocess, sys, collections
 from pathlib import Path
 from datetime import date
 
-ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+def _arg(name, default=None):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+ROOT = Path(subprocess.check_output(["git", "-C", _arg("--repo", "."), "rev-parse", "--show-toplevel"], text=True).strip())
 WEEKS = int(sys.argv[sys.argv.index("--weeks") + 1]) if "--weeks" in sys.argv else 8
 
 # 仮の閾値。運用で決める。
@@ -27,31 +29,31 @@ T = dict(
 def sh(*a):
     return subprocess.check_output(a, cwd=ROOT, text=True, errors="replace")
 
+AGENT_DIRS = r"(skills|agents|commands)"
 def classify(path):
     p = path.split("/")
-    if re.match(r"plugins/[^/]+/skills/.*\.md$", path): kind = "手順書"
-    elif re.match(r"plugins/[^/]+/hooks/", path): kind = "hook"
-    elif p[0] == "tests": kind = "テスト"
-    elif re.match(r"plugins/[^/]+/scripts/|scripts/|lib/", path): kind = "スクリプト"
-    elif path.startswith("docs/decisions/"): kind = "判断記録"
+    base = p[-1]
+    if re.search(r"(^|/)(CLAUDE|AGENTS)\.md$", path) or re.match(rf"(\.claude|plugins/[^/]+)/{AGENT_DIRS}/.*\.md$", path): kind = "手順書"
+    elif re.match(r"(\.claude|plugins/[^/]+)/hooks/|hooks/", path): kind = "hook"
+    elif p[0] in ("tests", "test") or "/tests/" in path or re.match(r"test_.*\.py$|.*_test\.py$", base): kind = "テスト"
+    elif re.match(r"docs/(decisions|adr)/", path): kind = "判断記録"
     elif path.startswith("docs/research/"): kind = "research"
-    elif path.startswith("docs/"): kind = "docs他"
-    elif path.endswith(".md"): kind = "ルート文書"
+    elif path.startswith("docs/") or (len(p) == 1 and path.endswith(".md")): kind = "docs他"
+    elif path.endswith((".md", ".rst")): kind = "docs他"
+    elif path.endswith((".csv", ".tsv", ".parquet", ".jsonl", ".txt", ".pkl")): kind = "データ"
+    elif path.endswith((".py", ".sh", ".bash", ".tf", ".bicep", ".sql", ".js", ".ts", ".go", ".rs")): kind = "ソース"
     else: kind = "設定・他"
-    d = "/".join(p[:3]) if p[0] == "plugins" and len(p) > 3 else "/".join(p[:2]) if len(p) > 2 else p[0]
+    d = "/".join(p[:3]) if p[0] in ("plugins", ".claude") and len(p) > 3 else "/".join(p[:2]) if len(p) > 2 else p[0]
     return kind, d
 
 CONTEXT = {"手順書", "hook"}
 
 _cache = {}
-def line_stats(blob, path):
-    """(bytes, lines, code, comment, blank)。コメント集計は .py/.sh のみ。"""
-    if blob in _cache: return _cache[blob]
-    raw = subprocess.check_output(["git", "cat-file", "blob", blob], cwd=ROOT)
-    txt = raw.decode("utf-8", "replace")
-    lines = txt.splitlines()
+SRC_EXT = (".py", ".sh", ".bash")
+def _count(raw, path):
+    txt = raw.decode("utf-8", "replace"); lines = txt.splitlines()
     code = com = blank = 0
-    if path.endswith((".py", ".sh", ".bash")):
+    if path.endswith(SRC_EXT):
         in_doc = False
         for i, l in enumerate(lines):
             s = l.strip()
@@ -67,18 +69,33 @@ def line_stats(blob, path):
             else: code += 1
     else:
         blank = sum(1 for l in lines if not l.strip()); code = len(lines) - blank
-    r = (len(raw), len(lines), code, com, blank)
-    _cache[blob] = r
-    return r
+    return (len(raw), len(lines), code, com, blank)
 
 def snapshot(sha):
-    files = {}
-    for l in sh("git", "ls-tree", "-r", sha).splitlines():
+    files, need = {}, []
+    for l in sh("git", "ls-tree", "-r", "-l", sha).splitlines():
         meta, path = l.split("\t", 1)
-        mode, typ, blob = meta.split()
-        if typ != "blob" or path.endswith((".png", ".jpg", ".lock")): continue
-        files[path] = line_stats(blob, path)
-    return files
+        mode, typ, blob, size = meta.split()
+        if typ != "blob" or path.endswith((".png", ".jpg", ".lock", ".gz", ".zip", ".xlsx")): continue
+        size = int(size) if size.isdigit() else 0
+        if path.endswith(SRC_EXT) or path.endswith((".md", ".rst", ".yaml", ".yml", ".json", ".sql", ".tf", ".bicep")) and size < 400_000:
+            if blob not in _cache: need.append((blob, path))
+            files[path] = ("blob", blob, size)
+        else:
+            files[path] = ("size", None, size)   # 巨大データ等は中身を読まない
+    if need:
+        proc = subprocess.Popen(["git", "cat-file", "--batch"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        paths = dict(need)
+        proc.stdin.write(("\n".join(b for b, _ in need) + "\n").encode()); proc.stdin.close()
+        for b, _ in need:
+            hdr = proc.stdout.readline().split(); n = int(hdr[2])
+            raw = proc.stdout.read(n); proc.stdout.read(1)
+            _cache[b] = _count(raw, paths[b])
+        proc.wait()
+    out = {}
+    for path, (k, blob, size) in files.items():
+        out[path] = _cache[blob] if k == "blob" else (size, 0, 0, 0, 0)
+    return out
 
 # 週次サンプル: 各週の最終 first-parent コミット + HEAD
 log = [l.split() for l in sh("git", "log", "--first-parent", "--format=%H %cs").splitlines()]
@@ -97,7 +114,7 @@ def agg(files, key):
         a = out[k]; a[0] += b; a[1] += 1; a[2] += ln; a[3] += code; a[4] += com; a[5] += blank
     return out
 
-kinds = ["手順書", "hook", "スクリプト", "テスト", "判断記録", "research", "docs他", "ルート文書", "設定・他"]
+kinds = ["手順書", "hook", "ソース", "テスト", "判断記録", "research", "docs他", "データ", "設定・他"]
 def series(key, idx=0):
     return {k: [agg(f, key).get(k, [0]*6)[idx] for _, f in samples] for k in set(key(p) for _, f in samples for p in f)}
 
@@ -137,14 +154,14 @@ src = lambda f: {p: s for p, s in f.items() if p.endswith((".py", ".sh", ".bash"
 P("| 種類 | 時点 | コード行 | コメント行 | コメント率 |")
 P("|---|---|---:|---:|---:|")
 cr = {}
-for k in ["スクリプト", "テスト", "hook"]:
+for k in ["ソース", "テスト", "hook"]:
     for idx in (0, len(samples) - 1):
         d, f = samples[idx]
         a = agg({p: s for p, s in src(f).items() if classify(p)[0] == k}, lambda p: k).get(k, [0]*6)
         rate = a[4] / max(a[3] + a[4], 1)
         if idx == len(samples) - 1: cr[k] = (rate, a[3], a[4])
         P(f"| {k} | {d[5:]} | {a[3]:,} | {a[4]:,} | {rate*100:.0f}% |")
-src_lines = cr.get("スクリプト", (0, 0, 0))[1] + cr.get("hook", (0, 0, 0))[1]
+src_lines = cr.get("ソース", (0, 0, 0))[1] + cr.get("hook", (0, 0, 0))[1]
 test_lines = cr.get("テスト", (0, 0, 0))[1]
 P(f"\nテスト / ソース（コード行）= **{test_lines/max(src_lines,1):.1f}** 倍")
 
@@ -168,7 +185,7 @@ del_ratio = dele / max(add, 1)
 # ---- research の孤立 ----
 corpus = ""
 for p in latest:
-    if classify(p)[0] in ("手順書", "判断記録", "docs他", "ルート文書") or p == "README.md":
+    if classify(p)[0] in ("手順書", "判断記録", "docs他"):
         corpus += (ROOT / p).read_text(errors="replace") if (ROOT / p).exists() else ""
 res = [p for p in latest if classify(p)[0] == "research"]
 orphans = [p for p in res if Path(p).name not in corpus and not p.endswith("instructions-audit-2026-12.md") or (Path(p).name not in corpus)]
