@@ -35,7 +35,7 @@ def local_head(repo: Path) -> str:
 def set_gate_doc(repo: Path, body: str) -> None:
     (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(body, encoding="utf-8")
     git(repo, "add", "-A")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "gate doc", "--allow-empty")
+    git(repo, "commit", "-q", "-m", "gate doc", "--allow-empty")
 
 
 def sync_fake_head_to_local(repo: Path, fake: FakeGitHub) -> None:
@@ -297,7 +297,7 @@ def publish_merge_commit(tmp_path: Path, repo: Path) -> tuple[str, dict[str, str
     git(tmp_path, "clone", "-q", str(repo), str(other))
     (other / "marker.txt").write_text(MERGED_MARKER + "\n", encoding="utf-8")
     git(other, "add", "-A")
-    git(other, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "merge commit")
+    git(other, "commit", "-q", "-m", "merge commit")
     git(tmp_path, "init", "-q", "--bare", str(origin))
     git(other, "push", "-q", str(origin), "HEAD:refs/heads/main")
     env = {"READY_MERGE_GIT_REMOTE": str(origin)}

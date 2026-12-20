@@ -298,7 +298,7 @@ class TestPostMerge:
             return run_script(repo, api, "7", extra_env={**FAST, "READY_MERGE_GIT_REMOTE": str(repo)}), github
 
     def test_red_command_on_main_is_merged_post_merge_red_with_exit_0(self, repo: Path) -> None:
-        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "base")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
         sha = git(repo, "rev-parse", "HEAD")
         proc, github = self.merged_with(repo, "false", sha)
         assert outcome(proc, github) == ("result: merged-post-merge-red", 0, 1)
@@ -309,7 +309,7 @@ class TestPostMerge:
 
     def test_405_then_merged_runs_the_check_on_the_merge_commit_of_the_refetched_pr(self, repo: Path) -> None:
         # PUT の 405 の応答に sha は無い。取り直した PR の merge_commit_sha を取って確認が流れたから red になる。
-        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "base")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
         sha = git(repo, "rev-parse", "HEAD")
         (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(self.POST_MERGE_DOC.format(command="false"), encoding="utf-8")
         github = FakeGitHub(merge=(405, {"message": "Merge already in progress"}), merged_after_merge_put=True, merge_sha=sha)
@@ -319,7 +319,7 @@ class TestPostMerge:
         assert f"  マージのコミット: {sha}（PR #7 のマージは完了済み）" in proc.stderr.splitlines()
 
     def test_green_command_stays_merged(self, repo: Path) -> None:
-        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "--allow-empty", "-m", "base")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
         sha = git(repo, "rev-parse", "HEAD")
         proc, github = self.merged_with(repo, "true", sha)
         assert outcome(proc, github) == ("result: merged", 0, 1)
@@ -330,7 +330,7 @@ class TestLocalGate:
         doc = GATE_DOC + f"\n## ready 前に実行するコマンド\n\n- `{command}`\n"
         (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(doc, encoding="utf-8")
         git(repo, "add", "-A")
-        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-q", "-m", "doc")
+        git(repo, "commit", "-q", "-m", "doc")
         return FakeGitHub(draft=True, check_runs=DRAFT_RUNS, head_sha=git(repo, "rev-parse", "HEAD"))
 
     def test_failing_command_is_local_gate_failed_and_never_readies(self, repo: Path) -> None:
@@ -417,7 +417,7 @@ class TestHumanMessages:
         github = FakeGitHub(draft=True, check_runs=DRAFT_RUNS, comment_status=403)
         doc = GATE_DOC + "\n## ready 前に実行するコマンド\n\n- `true`\n"
         (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(doc, encoding="utf-8")
-        git(repo, "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qam", "doc")
+        git(repo, "commit", "-qam", "doc")
         github.head_sha = git(repo, "rev-parse", "HEAD")
         with serve(github) as api:
             proc = run_script(repo, api, "--skip-local-gate", "理由", "7", extra_env=FAST)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fake_github import serve_routes
-from gitrepo import commit, git
+from gitrepo import commit, git, write
 
 from session_closeout.__main__ import main
 
@@ -32,9 +32,7 @@ def work(tmp_path: Path) -> Path:
 
 def _change(repo: Path, files: dict[str, str]) -> None:
     for rel, text in files.items():
-        path = repo / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write(repo, rel, text)
     commit(repo, "change")
 
 
