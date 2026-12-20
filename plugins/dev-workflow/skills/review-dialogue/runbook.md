@@ -108,10 +108,9 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 チェックインで起きたら、`roundtrip wait` で次を決め、出力の行に従う。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--open-threads <数>] [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--cursor <直前の rerun 行の値>]
 ```
 
-- 修正側で未対応スレッドが残っているときは `--open-threads <数>` を付ける（レビュー側では付けない。[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）。
 - 修正側で PR に `needs-owner-merge` が付き、未対応のスレッドが無い（承認依頼スレッドを除く。待つ相手がオーナー）ときは `--owner-merge-pending` を付ける。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。
 
@@ -388,7 +387,7 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
-修正側は `roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` で次を決める。未対応スレッド数は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` の `resolved=false` から承認依頼スレッドを除いた数で、レビュー側の番のスレッドも数える（`threads --role fixer` の件数は自分の番だけなので使わない）。出力の語ごとの動き方:
+未対応のスレッドが残ったまま段を使い切ると、修正側の `roundtrip wait` はレビュー側に確かめる語を出す。出力の語ごとの動き方:
 
 - `do send_message …` と `do send_later …`（段 4）→ そのまま呼ぶ。レビュー側に「まだ待つべきか」を確かめ、最後の段をもう一度張る。黙って止まらない。
 - `give-up unanswered`（確認のあとの 1 段でも進まない）→ 人へ渡す（6 と同じ形）。
