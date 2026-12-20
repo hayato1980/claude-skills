@@ -2,12 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
-
 import pytest
 
 from session_closeout import triggers
@@ -46,7 +40,6 @@ def test_is_roundtrip_matches_only_the_same_pr() -> None:
     assert not triggers.is_roundtrip(triggers.checkin_name(950, 1), 95)
     assert not triggers.is_roundtrip(triggers.checkin_name(9, 1), 95)
     assert not triggers.is_roundtrip("来週の dispatch", 95)
-
 
 from session_closeout.__main__ import main
 

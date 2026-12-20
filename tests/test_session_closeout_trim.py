@@ -5,11 +5,7 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import HOOKS, SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
+from conftest import HOOKS
 
 import json
 import subprocess

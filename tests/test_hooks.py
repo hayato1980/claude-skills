@@ -19,8 +19,6 @@ import pytest
 
 from conftest import HOOKS, PLUGIN, SCRIPTS
 
-sys.path.insert(0, str(SCRIPTS))
-
 from runbook_section import read_section
 
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"

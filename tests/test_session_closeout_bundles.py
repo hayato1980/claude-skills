@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import REMOTE_URL_FORMS, SCRIPTS, UNREADABLE_REMOTE_URLS
-
-sys.path.insert(0, str(SCRIPTS))
+from conftest import REMOTE_URL_FORMS, UNREADABLE_REMOTE_URLS
 
 import json
 from typing import Any
