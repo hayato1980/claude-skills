@@ -169,7 +169,9 @@ if [ -z "$TOKEN" ]; then
 fi
 
 remote_url=$(git -C "$REPO_ROOT" remote get-url origin)
-owner_repo=$(printf '%s\n' "$remote_url" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
+# remote の形（https・認証付き https・ssh://・scp 形・プロキシ経由・末尾の `/`）によらず、`.git` を外した末尾 2 要素
+# （`[/:]` 区切り）を owner/repo とする。session_closeout の bundles.repo_from_remote_url と同じ規則。
+owner_repo=$(printf '%s\n' "$remote_url" | sed -E 's#\.git$##; s#[/:]+$##; s#^.*[/:]([^/:]+[/:][^/:]+)$#\1#; s#:#/#')
 readonly OWNER="${owner_repo%%/*}"
 readonly REPO="${owner_repo##*/}"
 

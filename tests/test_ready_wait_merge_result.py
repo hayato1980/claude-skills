@@ -5,6 +5,7 @@ GitHub には触れない: READY_MERGE_GH_API を tests/fake_github.py の偽サ
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -142,6 +143,29 @@ class TestMergeResponse:
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: api-error", 1, 0)
+
+
+# `url.<base>.insteadOf` が origin を書き換える環境でも、書いたとおりの形で本体に渡す。
+NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_COUNT": "0"}
+
+
+class TestRemoteUrlForms:
+    @pytest.mark.parametrize(
+        "origin",
+        [
+            "http://local_proxy@127.0.0.1:41234/git/acme/widgets",
+            "https://x-access-token:abc@github.com/acme/widgets.git",
+            "ssh://git@github.com/acme/widgets.git",
+            "https://github.com/acme/widgets/",
+            "git@github.com:acme/widgets.git",
+        ],
+    )
+    def test_owner_and_repo_come_from_the_last_two_segments_of_origin(self, repo: Path, origin: str) -> None:
+        git(repo, "remote", "set-url", "origin", origin)
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=NO_GIT_CONFIG)
+        assert outcome(proc, github) == ("result: merged", 0, 1)
 
 
 class TestPrState:
