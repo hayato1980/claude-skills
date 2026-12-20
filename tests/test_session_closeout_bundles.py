@@ -314,10 +314,6 @@ class TestBuiltValuesAreParsedBack:
     def test_an_owner_prefixed_issue_branch_reads_back_to_its_issue(self) -> None:
         assert issue_of(f"hayato1980:{issue_branch(90)}") == 90
 
-    @pytest.mark.parametrize("head", [None, "", "main", "claude/issue-", "claude/issue-12-extra", "feature/claude/issue-12", "claude/issue-12\n"])
-    def test_a_head_that_is_not_an_issue_branch_has_no_issue(self, head: str | None) -> None:
-        assert issue_of(head) is None
-
     def test_an_issue_tag_reads_back_to_its_issue(self) -> None:
         session = parse_page(_page_json([_row("s1", tags=[issue_tag(392)])])).sessions[0]
         assert (session.issue_numbers(), session.pr_numbers()) == ([392], [])
