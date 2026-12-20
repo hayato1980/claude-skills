@@ -46,7 +46,7 @@
   - counterpart の `call` / `rerun` の手順: 正本は runbook「1. 相手を引く」。ほかに `session-closeout`・`create-ccw-session`・`child-review-dispatch.md`・`retro-closeout`・`after-dispatch.md` に再説明がある。0008 は、prose に残すものを「出力では決められない判断だけ」に狭めた（`fa00b8c`。状態ごとの次の動きは出力の `次:` 行が言う。`f9e1ecb`）。
   - `ready_wait_merge.sh` の呼び方の注意: 5 行（数え方を参照。正本は runbook の 7-2b）。
   - `<根>` の定義: 5 つの段落と `ready-merge` の 1 文。
-- 原因 C3: 規則の正本をスクリプトに置いたが、スクリプトの出力が「次にやること」を自己説明していないため、文書が補っている。
+- 原因 C3（解消済み）: 規則の正本をスクリプトに置いたが、出力が「次にやること」を自己説明していなかったため、文書が補っていた。`counterpart` と `roundtrip` は `f9e1ecb`、`ready_wait_merge` は `1ede073` で、状態ごとの次の動きを出力に出すようにした。
 - 原因 C4: 文書側の写しを検出する仕組みが、一部（見出し一覧・結果語・リンク）にしか無い。
 
 ### P3. 経緯・その場限りの制約が残る
