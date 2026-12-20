@@ -41,7 +41,6 @@ _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
-_ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 
 
@@ -52,14 +51,6 @@ class PrCreation:
 
 
 ReadFile = Callable[[str], "str | None"]
-
-
-def issue_of(head: str | None) -> int | None:
-    """`claude/issue-<N>`（`owner:` 付きも可）なら N。"""
-    if not head:
-        return None
-    m = _ISSUE_BRANCH.fullmatch(head.split(":", 1)[-1])
-    return int(m.group(1)) if m else None
 
 
 def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, read_file: ReadFile) -> PrCreation | None:

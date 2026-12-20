@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from session_closeout.bundles import ARCHIVED, group, is_truncated, next_after_id, parse_page, repo_from_remote_url, validate_buckets
+from session_closeout.bundles import (ARCHIVED, group, is_truncated, issue_branch, issue_of, issue_tag, next_after_id, parse_page, pr_tag,
+                                      repo_from_remote_url, validate_buckets)
 
 REPO = "acme/widgets"
 
@@ -301,3 +302,22 @@ class TestPrTaggedSessions:
         assert [s.id for s in g.pr_bundles[36]] == ["rev"]
         assert g.bundles == {}
         assert g.excluded == []
+
+
+class TestBuiltValuesAreParsedBack:
+    """構築した対象ブランチ・タグを、解析側が同じ番号に戻す（構築と解析の規則が 1 か所にある。#392）。"""
+
+    @pytest.mark.parametrize("issue", [0, 7, 392])
+    def test_an_issue_branch_reads_back_to_its_issue(self, issue: int) -> None:
+        assert issue_of(issue_branch(issue)) == issue
+
+    def test_an_owner_prefixed_issue_branch_reads_back_to_its_issue(self) -> None:
+        assert issue_of(f"hayato1980:{issue_branch(90)}") == 90
+
+    def test_an_issue_tag_reads_back_to_its_issue(self) -> None:
+        session = parse_page(_page_json([_row("s1", tags=[issue_tag(392)])])).sessions[0]
+        assert (session.issue_numbers(), session.pr_numbers()) == ([392], [])
+
+    def test_a_pr_tag_reads_back_to_its_pr(self) -> None:
+        session = parse_page(_page_json([_row("s1", tags=[pr_tag(36)])])).sessions[0]
+        assert (session.issue_numbers(), session.pr_numbers()) == ([], [36])
