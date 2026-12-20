@@ -120,6 +120,15 @@ def pr_fetcher(repo: str, token: str, api: str = API) -> FetchPr:
     return fetch
 
 
+def body_fetcher(repo: str, token: str, api: str = API) -> Callable[[int], str]:
+    """PR の本文（無ければ空文字）。"""
+
+    def fetch(number: int) -> str:
+        return _guarded(f"PR #{number} の本文を取れない", lambda: _request(api, f"/repos/{repo}/pulls/{number}", token).get("body") or "")
+
+    return fetch
+
+
 def poster(repo: str, token: str, api: str = API) -> Post:
     def post(issue: int, body: str) -> None:
         _guarded(f"#{issue} にコメントを書けない", lambda: _request(api, f"/repos/{repo}/issues/{issue}/comments", token, {"body": body}))
