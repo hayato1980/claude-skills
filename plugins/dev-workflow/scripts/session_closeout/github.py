@@ -18,6 +18,7 @@ from typing import Any
 from .bundles import issue_branch
 from .dispatch_record import Post, parse as parse_records
 from .judge import DispatchRecord, IssueState, PullRequest
+from .threads import ReviewThread, ThreadComment
 
 API = "https://api.github.com"
 COMMENTS_PER_PAGE = 100
@@ -111,3 +112,19 @@ def poster(repo: str, token: str, api: str = API) -> Post:
         _guarded(f"#{issue} にコメントを書けない", lambda: _request(api, f"/repos/{repo}/issues/{issue}/comments", token, {"body": body}))
 
     return post
+
+
+def threads_fetcher(repo: str, token: str, api: str = API) -> Callable[[int], list[ReviewThread]]:
+    """PR のレビュースレッド（`ccr/review_threads`）と、各スレッドの comment の本文（`pulls/comments/<id>`）を読む。"""
+
+    def fetch(pr: int) -> list[ReviewThread]:
+        def read() -> list[ReviewThread]:
+            rows = _request(api, f"/repos/{repo}/pulls/{pr}/ccr/review_threads", token)
+            return [ReviewThread(path=r["path"], line=r["line"], resolved=r["resolved"],
+                                 comments=tuple(ThreadComment(i, _request(api, f"/repos/{repo}/pulls/comments/{i}", token)["body"])
+                                                for i in r["comment_ids"]))
+                    for r in rows]
+
+        return _guarded(f"PR #{pr} のレビュースレッドを取れない", read)
+
+    return fetch

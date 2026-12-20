@@ -1,4 +1,4 @@
-"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / dispatch_record.py / self_archive.py / trim_hook.py）:
+"""CLI（締めの判定。先頭の語 `counterpart` / `events` / `gate` / `dispatch-record` / `self-archive` / `roundtrip` / `threads` / `trigger-name` / `trim-hook` で別の問い合わせになる → counterpart.py / events.py / gate.py / dispatch_record.py / self_archive.py / threads.py / trim_hook.py）:
 `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
 既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
@@ -26,6 +26,7 @@ from .github import Fetch, FetchPr
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .listing import read_details, read_pages
 from .launch import Env, declare_common, launch
+from .threads import ReviewThread
 from .loop import Report, Results, Solve, open_results
 
 
@@ -35,6 +36,10 @@ def _issue_fetcher(repo: str) -> Fetch:
 
 def _pr_fetcher(repo: str) -> FetchPr:
     return github.pr_fetcher(repo, github.token_from_env(), api=github.api_from_env())
+
+
+def _threads_fetcher(repo: str) -> Callable[[int], list[ReviewThread]]:
+    return github.threads_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
 def _poster(repo: str) -> Post:
@@ -99,6 +104,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .counterpart import run as run_counterpart
 
         return run_counterpart(args_in[1:])
+    if args_in[:1] == ["threads"]:
+        from .threads import run as run_threads
+
+        return run_threads(args_in[1:], _threads_fetcher)
     if args_in[:1] == ["trim-hook"]:
         from .trim_hook import run as run_trim_hook
 
