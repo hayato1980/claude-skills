@@ -97,6 +97,20 @@ class TestWaitForCi:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: no-ci-run", 1, 0)
 
+    def test_ready_pr_with_only_an_unrelated_run_for_its_head_is_no_ci_run(self, repo: Path) -> None:
+        # 止めるジョブ（gate）ではない run があっても、CI が走ったとは見ない。
+        github = FakeGitHub(check_runs=[[run(5, "success", name="unrelated")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: no-ci-run", 1, 0)
+
+    def test_ready_pr_with_a_malformed_check_runs_response_is_judge_error(self, repo: Path) -> None:
+        # 事前確認でも待機ループでも、形が想定外の応答（トークン失効のエラー応答など）は judge の用法エラー。
+        github = FakeGitHub(check_runs_body={"message": "Bad credentials"})
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: judge-error", 1, 0)
+
     def test_green_with_no_merge_stops_without_merging(self, repo: Path) -> None:
         github = FakeGitHub()
         with serve(github) as api:

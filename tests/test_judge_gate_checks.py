@@ -109,6 +109,49 @@ class TestDuplicateRunsAndBaseline:
         assert run(str(write(tmp_path, [check_run("gate")])), "abc").returncode == USAGE
 
 
+class TestPresenceMode:
+    """`--presence`: 止めるジョブの run が 1 件でも現れているかだけを見る（結論は見ない）。
+
+    ある = OK(0)、まだ 1 件も無い = PENDING(2)。終了コードの意味は通常モードと同じ。
+    """
+
+    def test_a_run_of_a_blocking_job_is_ok_whatever_its_conclusion(self, tmp_path: Path) -> None:
+        runs = [check_run("gate", conclusion="failure")]
+        assert run("--presence", str(write(tmp_path, runs))).returncode == OK
+
+    def test_a_run_still_in_progress_counts_as_present(self, tmp_path: Path) -> None:
+        runs = [check_run("gate", conclusion=None, status="in_progress")]
+        assert run("--presence", str(write(tmp_path, runs))).returncode == OK
+
+    def test_no_run_at_all_is_pending(self, tmp_path: Path) -> None:
+        assert run("--presence", str(write(tmp_path, []))).returncode == PENDING
+
+    def test_only_unrelated_runs_is_pending(self, tmp_path: Path) -> None:
+        assert run("--presence", str(write(tmp_path, [check_run("unrelated")]))).returncode == PENDING
+
+    def test_any_one_of_several_blocking_jobs_is_enough(self, tmp_path: Path) -> None:
+        runs = [check_run("test", rid=2)]
+        assert run("--presence", str(write(tmp_path, runs)), jobs="lint\ntest").returncode == OK
+
+    def test_name_with_spaces_is_one_job(self, tmp_path: Path) -> None:
+        runs = [check_run("test (3.13)")]
+        assert run("--presence", str(write(tmp_path, runs)), jobs="test (3.13)").returncode == OK
+
+    def test_blank_lines_in_the_job_list_are_dropped(self, tmp_path: Path) -> None:
+        # 空行を「名前が空のジョブ」として数えない（無名の run があっても在るとは見ない）。
+        runs = [check_run("", rid=3)]
+        assert run("--presence", str(write(tmp_path, runs)), jobs="\n  \ngate\n").returncode == PENDING
+
+    def test_run_at_or_below_baseline_is_not_present(self, tmp_path: Path) -> None:
+        assert run("--presence", str(write(tmp_path, [check_run("gate", rid=5)])), "5").returncode == PENDING
+
+    def test_run_above_baseline_is_present(self, tmp_path: Path) -> None:
+        assert run("--presence", str(write(tmp_path, [check_run("gate", rid=6)])), "5").returncode == OK
+
+    def test_empty_blocking_jobs_is_still_usage_error(self, tmp_path: Path) -> None:
+        assert run("--presence", str(write(tmp_path, [check_run("gate")])), jobs="").returncode == USAGE
+
+
 class TestUsage:
     def test_missing_blocking_jobs_is_usage_error(self, tmp_path: Path) -> None:
         proc = run(str(write(tmp_path, [check_run("gate")])), jobs=None)
@@ -132,9 +175,13 @@ class TestUsage:
         bad.write_text("{not json")
         assert run(str(bad)).returncode == USAGE
 
+    @pytest.mark.parametrize("mode", [[], ["--presence"]], ids=["verdict", "presence"])
     @pytest.mark.parametrize("body", ['{"message": "Bad credentials"}', '{"check_runs": {"a": 1}}', '{"check_runs": [1, 2]}'])
-    def test_api_error_shapes_are_usage_not_ng(self, tmp_path: Path, body: str) -> None:
-        # トークン失効のエラー応答を「CI red」と誤読させない。
+    def test_api_error_shapes_are_usage_not_ng_or_pending(self, tmp_path: Path, body: str, mode: list[str]) -> None:
+        # トークン失効のエラー応答を「CI red」や「まだ無い」と誤読させない。
         path = tmp_path / "x.json"
         path.write_text(body)
-        assert run(str(path)).returncode == USAGE
+        assert run(*mode, str(path)).returncode == USAGE
+
+    def test_unknown_option_is_usage_error(self, tmp_path: Path) -> None:
+        assert run("--bogus", str(write(tmp_path, [check_run("gate")]))).returncode == USAGE
