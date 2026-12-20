@@ -20,14 +20,13 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from git_diff import diff_against
+from git_diff import Change, changes
 
 REFERENCE = re.compile(r"(?:→|->)\s*#\d+|[（(]#\d+[）)]")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}|\d{4}年\d{1,2}月")
 PHRASE = re.compile(r"以前は|で見つかった|例がある")
 FILE_NAME_WITH_DATE = re.compile(r"[\w./-]*\d{4}-\d{2}(?:-\d{2})?[\w./-]*\.md")
 COMMENT = re.compile(r"\s*#")
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)")
 HINT = "経緯は判断記録・research・issue へ移し、手順と理由 1 文だけを残す（判断 0021）"
 
 
@@ -62,40 +61,18 @@ def history_in(line: str) -> str | None:
     return None
 
 
-def parse_diff(diff: str) -> tuple[list[tuple[str, int, str]], Counter[str]]:
-    """差分を、追加行 (パス, 行番号, 本文) と、対象ファイルの削除行の本文の数に分ける。
-
-    `@@` を読むまでの `--- ` / `+++ ` はファイルヘッダ、読んだあとの `+` / `-` で始まる行は本文（`++ ` や `-- ` で始まる行を含む）。
-    削除行は対象のファイルのものだけ数える（対象外のファイルから動いてきた行は移動に数えない）。
-    """
-    added: list[tuple[str, int, str]] = []
-    removed: Counter[str] = Counter()
-    old_path = new_path = ""
-    number = 0
-    in_hunk = False
-    for raw in diff.splitlines():
-        if raw.startswith("diff --git "):
-            in_hunk = False
-            old_path = new_path = ""
-        elif not in_hunk and raw.startswith("--- "):
-            old_path = raw[6:] if raw.startswith("--- a/") else ""
-        elif not in_hunk and raw.startswith("+++ "):
-            new_path = raw[6:] if raw.startswith("+++ b/") else ""
-        elif (hunk := HUNK.match(raw)):
-            in_hunk = True
-            number = int(hunk.group(1))
-        elif in_hunk and raw.startswith("+"):
-            added.append((new_path, number, raw[1:]))
-            number += 1
-        elif in_hunk and raw.startswith("-") and scope_of(old_path):
-            removed[raw[1:]] += 1
-    return added, removed
+def moved_lines(changes: list[Change]) -> Counter[str]:
+    """対象ファイルの削除行の本文の数。対象外のファイルから動いてきた行は移動に数えない。"""
+    return Counter(c.text for c in changes if c.kind == "-" and scope_of(c.old_path))
 
 
-def findings(diff: str) -> list[str]:
-    added, removed = parse_diff(diff)
+def findings(changes: list[Change]) -> list[str]:
+    removed = moved_lines(changes)
     problems = []
-    for path, number, line in added:
+    for change in changes:
+        if change.kind != "+":
+            continue
+        path, number, line = change.new_path, change.number, change.text
         scope = scope_of(path)
         if scope is None:
             continue
@@ -119,7 +96,7 @@ def main(argv: list[str]) -> int:
         print(f"読めません: {args.root} はディレクトリではありません", file=sys.stderr)
         return 3
     try:
-        problems = findings(diff_against(args.root, args.base))
+        problems = findings(changes(args.root, args.base))
     except (OSError, UnicodeDecodeError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3
