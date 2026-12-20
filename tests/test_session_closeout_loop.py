@@ -5,12 +5,7 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import SCRIPTS
 from transcript_fixture import bash_call, envelope, tool_call, tool_result, write_transcript
-
-sys.path.insert(0, str(SCRIPTS))
 
 from pathlib import Path
 from typing import Any

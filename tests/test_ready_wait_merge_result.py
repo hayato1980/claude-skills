@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from conftest import REMOTE_URL_FORMS, UNREADABLE_REMOTE_URLS
-from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
+from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, run, run_script, serve
+from gitrepo import git
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
     lines = [line for line in proc.stdout.splitlines() if line.startswith("result:")]

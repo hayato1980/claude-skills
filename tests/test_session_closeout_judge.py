@@ -2,12 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
-
 import pytest
 
 from session_closeout.bundles import Session

@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from fake_github import DRAFT_RUNS, GATE_DOC, FakeGitHub, git, run, run_script, serve, serve_handler
+from fake_github import DRAFT_RUNS, GATE_DOC, FakeGitHub, run, run_script, serve, serve_handler
+from gitrepo import git
 
 PR = 7
 GATE_DOC_WITH_COMMANDS = GATE_DOC + "\n## ready 前に実行するコマンド\n\n{commands}\n"

@@ -8,13 +8,8 @@ bash は `ready_wait_merge.sh` の `READY_MERGE_GH_API`、Python は `session_cl
 from __future__ import annotations
 
 import os
-import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-
-from conftest import SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
 
 import pytest
 from fake_github import run_script, serve_handler

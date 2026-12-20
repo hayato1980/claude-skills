@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-from conftest import PLUGIN, SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
+from conftest import PLUGIN
 
 from runbook_section import read_section
 
