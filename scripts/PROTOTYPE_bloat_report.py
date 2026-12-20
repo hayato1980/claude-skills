@@ -107,3 +107,29 @@ for d in decisions:
     refs = sum(1 for k, t in corpus.items() if d.name[:4] in t and k != rel(d))
     flag = "改訂注記あり" if note else ""
     if note or refs == 0: print(f"  {d.name[:48]:<48} 被参照 {refs:>2} {flag}")
+
+# ---- 6. 推移（日ごとの最終コミット時点のサイズ）----
+h("6. 推移: 日ごとの最終コミット時点（バイト）")
+log = sh("git", "log", "--first-parent", "--format=%H %cs").splitlines()
+byday = {}
+for l in log:  # 新しい順。最初に出たものがその日の最終コミット
+    sha, day = l.split()
+    byday.setdefault(day, sha)
+def sizes(sha):
+    c = dict(skills=0, hooks=0, research=0, decisions=0, ndec=0, tests=0)
+    for l in sh("git", "ls-tree", "-r", "-l", sha).splitlines():
+        meta, path = l.split("\t", 1)
+        size = int(meta.split()[3]) if meta.split()[3].isdigit() else 0
+        if re.match(r"plugins/[^/]+/skills/.*\.md$", path): c["skills"] += size
+        elif re.match(r"plugins/[^/]+/hooks/", path): c["hooks"] += size
+        elif path.startswith("docs/research/"): c["research"] += size
+        elif re.match(r"docs/decisions/0", path): c["decisions"] += size; c["ndec"] += 1
+        elif path.startswith("tests/"): c["tests"] += size
+    return c
+print(f"{'日付':<11}{'手順書':>9}{'hook':>8}{'文脈計':>9}{'research':>10}{'判断(本)':>11}{'tests':>9}")
+prev = None
+for day in sorted(byday):
+    c = sizes(byday[day]); ctx = c["skills"] + c["hooks"]
+    d = "" if prev is None else f" ({ctx-prev:+,})"
+    print(f"{day:<11}{c['skills']:>9,}{c['hooks']:>8,}{ctx:>9,}{c['research']:>10,}{c['decisions']:>8,}({c['ndec']:>2}){c['tests']:>9,}{d}")
+    prev = ctx
