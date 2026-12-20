@@ -6,6 +6,7 @@
 
 切れ方の種類:
   - リンク先のファイルが無い
+  - `plugins/<プラグイン>/` 配下の文書のリンク先が、そのプラグインの根の外にある（利用側ではキャッシュに入った根の中だけが読まれる。外の文書は GitHub の絶対 URL で指す）
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
   - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
     （リンク先がこのリポ `hayato1980/claude-skills` の GitHub の blob URL なら、リポ内のパスに読み替える。ほかの外部 URL は見ない）
@@ -73,17 +74,27 @@ def documents(root: Path, names: tuple[str, ...] = SCANNED) -> list[Path]:
     return sorted(found)
 
 
+def plugin_root(root: Path, doc: Path) -> Path | None:
+    """文書が `plugins/<プラグイン>/` 配下なら、そのプラグインの根。それ以外は None。"""
+    parts = doc.relative_to(root).parts
+    return root / parts[0] / parts[1] if parts[0] == "plugins" and len(parts) > 2 else None
+
+
 def broken_links(root: Path) -> list[str]:
     problems = []
     for doc in documents(root):
+        plugin = plugin_root(root, doc)
         for target, anchor in LINK.findall(outside_fences(doc.read_text(encoding="utf-8"))):
             if SCHEME.match(target):
                 continue
-            dest = (doc.parent / target).resolve() if target else doc
-            if not dest.exists() or (
+            dest = (doc.parent / target).resolve() if target else doc.resolve()
+            label = f"{doc.relative_to(root)} -> {target}"
+            if plugin is not None and not dest.is_relative_to(plugin.resolve()):
+                problems.append(f"{label}（プラグインの根の外）")
+            elif not dest.exists() or (
                 anchor and dest.suffix == ".md" and unquote(anchor) not in heading_slugs(dest)
             ):
-                problems.append(f"{doc.relative_to(root)} -> {target}" + (f"#{anchor}" if anchor else ""))
+                problems.append(label + (f"#{anchor}" if anchor else ""))
     return problems
 
 
