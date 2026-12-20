@@ -1,4 +1,8 @@
-"""呼び出し環境から読む既定値（自分の session id・対象リポ）。"""
+"""呼び出し環境から読む既定値（自分の session id 2 種・対象リポ）。
+
+セッションの識別子を持つ環境変数は 2 つあり、別物。`CLAUDE_CODE_SESSION_ID` はローカルの UUID で、記録ファイル `projects/*/<uuid>.jsonl` の名前と一致する（`current_session_id`）。
+`CLAUDE_CODE_REMOTE_SESSION_ID` は `cse_…` で、`normalize_session_id` が `session_…` にして API に使う（`default_self_id`）。
+"""
 
 from __future__ import annotations
 
@@ -22,3 +26,10 @@ def default_repo() -> str:
     except (OSError, subprocess.CalledProcessError) as e:
         raise ValueError(f"git remote origin を読めない（--repo owner/repo で渡す）: {e}") from e
     return repo_from_remote_url(url)
+
+
+def current_session_id() -> str:
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session_id:
+        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
+    return session_id

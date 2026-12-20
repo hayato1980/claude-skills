@@ -10,7 +10,6 @@ stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファ�
 from __future__ import annotations
 
 import json
-import os
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from typing import Any, Protocol
 
 from . import results as results_mod
 from . import transcript
+from .environment import current_session_id
 from .results import Body
 
 EXIT_VERDICT = 0
@@ -257,13 +257,6 @@ def require_self_id(self_id: str | None) -> str:
         raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
                          "自分の除外が黙って無効になるので止める")
     return self_id
-
-
-def current_session_id() -> str:
-    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if not session_id:
-        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
-    return session_id
 
 
 def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
