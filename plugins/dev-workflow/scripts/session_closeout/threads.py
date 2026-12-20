@@ -43,17 +43,21 @@ FetchThreads = Callable[[int], list[ReviewThread]]
 ROLE_MARKS = {"fixer": FIXER_MARK, "reviewer": REVIEWER_MARK}
 
 
+def _is_open(t: ReviewThread) -> bool:
+    """未対応のスレッド: `resolved=false` で、承認依頼スレッドでない。"""
+    return not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK)
+
+
 def select(threads: list[ReviewThread], role: str) -> list[dict[str, object]]:
     if role not in ROLE_MARKS:
         raise ValueError(f"役割は {' / '.join(ROLE_MARKS)} のどちらか: {role}")
     mark = ROLE_MARKS[role]
-    return [_row(t) for t in threads
-            if not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK) and not t.comments[-1].body.startswith(mark)]
+    return [_row(t) for t in threads if _is_open(t) and not t.comments[-1].body.startswith(mark)]
 
 
 def count_open(threads: list[ReviewThread]) -> int:
     """未対応のスレッドの数（`roundtrip wait` が使う）: `resolved=false` で承認依頼スレッドを除く。`select` と違い、末尾の発言が誰かは問わない（レビュー側の番のスレッドも数える）。"""
-    return sum(1 for t in threads if not t.resolved and not t.comments[0].body.startswith(APPROVAL_REQUEST_MARK))
+    return sum(1 for t in threads if _is_open(t))
 
 
 def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:

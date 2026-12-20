@@ -4,7 +4,7 @@
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
 `hold owner-merge`（`wait --owner-merge-pending`。オーナーのマージ待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
-`wait` は修正側で、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
+修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。拒否されたら `close` を再実行する。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
@@ -195,11 +195,11 @@ def _hold_owner_merge(record: transcript.Record, pr: int) -> Plan:
     return Plan((*_delete_own_checkin(record, pr), "hold owner-merge"))
 
 
-def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, open_threads: Callable[[], int] = lambda: 0) -> Plan:
+def wait(results: Results, record: transcript.Record, pr: int, role: str, now: datetime, count_open_threads: Callable[[], int]) -> Plan:
     step = _last_checkin_step(record.calls("send_later"), pr)
     pokes = _round_pokes(record, pr)
     if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(pr, role, step, now, [], _exhausted(open_threads, None, False, pr, role))
+        return _advance(pr, role, step, now, [], _exhausted(count_open_threads, None, False, pr, role))
     last = pokes[-1]
     trigger_id = _trigger_id(last)
     if not trigger_id:
@@ -217,22 +217,22 @@ def wait(results: Results, record: transcript.Record, pr: int, role: str, now: d
     retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
     partner = str(last.input.get("persistent_session_id", "")) or None
     confirmed = bool(partner) and _sent_confirmation(record, pr, partner or "")
-    return _advance(pr, role, step, now, retry, _exhausted(open_threads, partner, confirmed, pr, role))
+    return _advance(pr, role, step, now, retry, _exhausted(count_open_threads, partner, confirmed, pr, role))
 
 
 def _ask_args(pr: int, partner: str, open_threads: int) -> dict[str, Any]:
     return {"session_id": partner, "message": f"PR #{pr} に未対応のスレッドが {open_threads} 件残ったまま、チェックインを使い切った。まだ待つべきか返答がほしい。"}
 
 
-def _exhausted(open_threads: Callable[[], int], partner: str | None, confirmed: bool, pr: int, role: str) -> Callable[[int, datetime], Plan]:
+def _exhausted(count_open_threads: Callable[[], int], partner: str | None, confirmed: bool, pr: int, role: str) -> Callable[[int, datetime], Plan]:
     """段を使い切ったときの判定: 確認する / 確認後も進まない（unanswered） / 従来どおり exhausted。未対応の数は、ここ（段を使い切ったとき）で初めて数える。"""
     def decide(step: int, now: datetime) -> Plan:
-        count = open_threads() if partner else 0
-        if count > 0 and confirmed:
+        count = count_open_threads() if partner else 0
+        if not partner or count == 0:
+            return Plan(("give-up exhausted",))
+        if confirmed:
             return Plan(("give-up unanswered",))
-        if count > 0 and partner:
-            return Plan((_do("send_message", _ask_args(pr, partner, count)), *_checkin(pr, role, step, now)))
-        return Plan(("give-up exhausted",))
+        return Plan((_do("send_message", _ask_args(pr, partner, count)), *_checkin(pr, role, step, now)))
     return decide
 
 
@@ -261,9 +261,9 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         record = transcript.Record.read(current_session_id())
         results = TranscriptResults.from_record(record, args.cursor)
-        if args.open_threads is not None and (args.action != "wait" or args.role != "fixer"):
+        if args.open_threads and (args.action != "wait" or args.role != "fixer"):
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
-        if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads is not None):
+        if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads):
             raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（未対応のスレッドが無い、承認依頼スレッドを除く）")
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, record, None, args.pr, args.role, now)
@@ -275,11 +275,13 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
             return results, lambda r: end(record, args.pr, now)
         if args.owner_merge_pending:
             return results, lambda r: _hold_owner_merge(record, args.pr)
-        def count() -> int:
+        def count_open_threads() -> int:
+            if args.role == "reviewer":
+                return 0  # レビュー側は数えない（`--open-threads` も付けられない）
             if args.open_threads is not None:
                 return args.open_threads
-            return count_open(make_fetch(env.repo)(args.pr)) if args.role == "fixer" else 0
+            return count_open(make_fetch(env.repo)(args.pr))
 
-        return results, lambda r: wait(r, record, args.pr, args.role, now, count)
+        return results, lambda r: wait(r, record, args.pr, args.role, now, count_open_threads)
 
     return launch(args, setup, with_next_steps=True)
