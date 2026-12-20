@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
-from conftest import REPO_ROOT, SCRIPTS, check_all_env
-
-sys.path.insert(0, str(SCRIPTS))
+from conftest import REPO_ROOT, check_all_env
 
 from runbook_section import read_section
 

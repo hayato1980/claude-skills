@@ -198,10 +198,6 @@ def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Respon
         yield f"http://127.0.0.1:{port}", seen
 
 
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
-
-
 def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # PRECHECK_DELAY の既定は 5 秒（本番の待ち）。待ちを見るテストは extra_env で上書きする。
     env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_PRECHECK_DELAY": "0", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}

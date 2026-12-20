@@ -6,13 +6,8 @@
 
 from __future__ import annotations
 
-import sys
-
-from conftest import SCRIPTS
 from transcript_fixture import SESSION_ID
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
-
-sys.path.insert(0, str(SCRIPTS))
 
 import json
 from pathlib import Path

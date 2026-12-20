@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 from conftest import REPO_ROOT, check_all_env
+from gitrepo import commit, git, write
 
 # 検査ツールは呼び出しを記録するだけ。python だけは、差分を取る検査が受け取った --base で、実際に見える変更ファイル名を記録する。
 FAKE_PYTHON = """#!/bin/sh
@@ -20,16 +20,10 @@ exit 0
 """
 
 
-def git(cwd: Path, *args: str) -> str:
-    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-    done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
-    return done.stdout.strip()
-
-
-def commit(cwd: Path, name: str) -> None:
-    (cwd / name).write_text(name, encoding="utf-8")
-    git(cwd, "add", name)
-    git(cwd, "commit", "-q", "-m", name)
+def commit_file(cwd: Path, name: str) -> None:
+    """name というファイルを（中身も name で）作り、name をメッセージに 1 コミットにする。"""
+    write(cwd, name, name)
+    commit(cwd, name)
 
 
 class Setup:
@@ -39,15 +33,14 @@ class Setup:
         self.work = tmp_path / "work"
         git(tmp_path, "clone", "-q", str(self.remote), str(self.work))
         git(self.work, "checkout", "-q", "-b", "main")
-        commit(self.work, "base.txt")
+        commit_file(self.work, "base.txt")
         git(self.work, "push", "-q", "-u", "origin", "main")
         (self.work / "scripts" / "ci").mkdir(parents=True)
         shutil.copy(REPO_ROOT / "scripts" / "ci" / "check_all.sh", self.work / "scripts" / "ci" / "check_all.sh")
-        git(self.work, "add", "scripts")
-        git(self.work, "commit", "-q", "-m", "scripts")
+        commit(self.work, "scripts")
         git(self.work, "push", "-q", "origin", "main")
         git(self.work, "checkout", "-q", "-b", "feature")
-        commit(self.work, "feature.txt")
+        commit_file(self.work, "feature.txt")
         self.other = tmp_path / "other"
         git(tmp_path, "clone", "-q", str(self.remote), str(self.other))
         self.log = tmp_path / "calls.log"
@@ -62,7 +55,7 @@ class Setup:
 
     def advance_main(self, *names: str) -> None:
         for name in names:
-            commit(self.other, name)
+            commit_file(self.other, name)
         git(self.other, "push", "-q", "origin", "main")
 
     def run(self, **extra: str) -> subprocess.CompletedProcess[str]:

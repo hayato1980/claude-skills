@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-from conftest import SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
-
 import pytest
-from fake_github import git, serve_routes
+from fake_github import serve_routes
+from gitrepo import commit, git, write
 
 from session_closeout.__main__ import main
 
@@ -23,28 +19,21 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GH_TOKEN", "tok")
 
 
-def _commit(repo: Path, message: str) -> None:
-    git(repo, "add", "-A")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
-
-
 @pytest.fixture
 def work(tmp_path: Path) -> Path:
     """main に 1 コミットあり、`feature` ブランチを checkout した一時リポ。差分は各テストが足す。"""
     repo = tmp_path / "repo"
     git(tmp_path, "init", "-q", "-b", "main", str(repo))
     (repo / "README.md").write_text("# base\n", encoding="utf-8")
-    _commit(repo, "base")
+    commit(repo, "base")
     git(repo, "switch", "-q", "-c", "feature")
     return repo
 
 
 def _change(repo: Path, files: dict[str, str]) -> None:
     for rel, text in files.items():
-        path = repo / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    _commit(repo, "change")
+        write(repo, rel, text)
+    commit(repo, "change")
 
 
 def _check(repo: Path, body: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str = "main") -> tuple[int, str]:
@@ -110,11 +99,11 @@ def test_warns_when_the_file_count_in_the_body_differs_from_the_diff(work: Path,
 def test_a_renamed_file_counts_as_one_file(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     git(work, "switch", "-q", "main")
     (work / "old.txt").write_text("同じ中身の長めのテキスト\n" * 5, encoding="utf-8")
-    _commit(work, "add old")
+    commit(work, "add old")
     git(work, "switch", "-q", "feature")
     git(work, "merge", "-q", "--ff-only", "main")
     git(work, "mv", "old.txt", "new.txt")
-    _commit(work, "rename")
+    commit(work, "rename")
 
     assert _check(work, "1 ファイルを改名した。", monkeypatch, capsys) == (0, "")
 

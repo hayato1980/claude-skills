@@ -5,12 +5,7 @@ list_sessions の実測の行には session_context が無い（#31）ので、�
 
 from __future__ import annotations
 
-import sys
-
-from conftest import SCRIPTS
 from transcript_fixture import write_transcript
-
-sys.path.insert(0, str(SCRIPTS))
 
 import json
 import subprocess
@@ -551,7 +546,6 @@ class TestTarget:
     def test_a_pr_without_an_issue_needs_head(self) -> None:
         with pytest.raises(ValueError, match="--head"):
             Target.of(None, 95, None)
-
 
 
 def _next_steps(err: str) -> list[str]:

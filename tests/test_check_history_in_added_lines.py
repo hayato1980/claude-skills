@@ -11,22 +11,11 @@ from pathlib import Path
 
 import pytest
 from conftest import REPO_ROOT
-from fake_github import git
+from gitrepo import commit, git, write
 
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_history_in_added_lines.py"
 SKILL = "plugins/p/skills/s/SKILL.md"
 HOOK = "plugins/p/hooks/impl/inject.sh"
-
-
-def commit(repo: Path, message: str) -> None:
-    git(repo, "add", "-A")
-    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
-
-
-def write(repo: Path, rel: str, text: str) -> None:
-    path = repo / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 @pytest.fixture

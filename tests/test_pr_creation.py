@@ -10,9 +10,7 @@ import pytest
 
 from pathlib import Path
 
-from conftest import PLUGIN, SCRIPTS
-
-sys.path.insert(0, str(SCRIPTS))
+from conftest import PLUGIN
 
 from pr_creation import PrCreation, detect, issue_of, render
 

@@ -10,18 +10,13 @@ import sys
 from pathlib import Path
 
 from conftest import REPO_ROOT
+from gitrepo import write
 
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_link_anchors.py"
 
 
 def run(root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root)], capture_output=True, text=True, check=False)
-
-
-def write(root: Path, rel: str, text: str) -> None:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def test_passes_when_every_link_and_anchor_resolves(tmp_path: Path) -> None:

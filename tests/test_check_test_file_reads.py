@@ -11,23 +11,12 @@ from pathlib import Path
 
 import pytest
 from conftest import REPO_ROOT
-from fake_github import git
+from gitrepo import commit, git, write
 
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_test_file_reads.py"
 TEST = "tests/test_sample.py"
 
 HEADER = "from pathlib import Path\n\nDOC = Path(__file__).parent / 'doc.md'\n\n"
-
-
-def commit(reads_repo: Path, message: str) -> None:
-    git(reads_repo, "add", "-A")
-    git(reads_repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
-
-
-def write(reads_repo: Path, rel: str, text: str) -> None:
-    path = reads_repo / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 @pytest.fixture

@@ -6,16 +6,12 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from conftest import SCRIPTS
 from transcript_fixture import tool_call, tool_result, write_transcript
-
-sys.path.insert(0, str(SCRIPTS))
 
 from fake_github import serve_routes
 
