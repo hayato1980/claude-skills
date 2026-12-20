@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import REMOTE_URL_FORMS, UNREADABLE_REMOTE_URLS
 from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, git, run, run_script, serve
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
@@ -150,22 +151,22 @@ NO_GIT_CONFIG = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnul
 
 
 class TestRemoteUrlForms:
-    @pytest.mark.parametrize(
-        "origin",
-        [
-            "http://local_proxy@127.0.0.1:41234/git/acme/widgets",
-            "https://x-access-token:abc@github.com/acme/widgets.git",
-            "ssh://git@github.com/acme/widgets.git",
-            "https://github.com/acme/widgets/",
-            "git@github.com:acme/widgets.git",
-        ],
-    )
+    @pytest.mark.parametrize("origin", REMOTE_URL_FORMS)
     def test_owner_and_repo_come_from_the_last_two_segments_of_origin(self, repo: Path, origin: str) -> None:
         git(repo, "remote", "set-url", "origin", origin)
         github = FakeGitHub()
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=NO_GIT_CONFIG)
         assert outcome(proc, github) == ("result: merged", 0, 1)
+
+    @pytest.mark.parametrize("origin", UNREADABLE_REMOTE_URLS)
+    def test_origin_without_owner_and_repo_stops_before_calling_the_api(self, repo: Path, origin: str) -> None:
+        git(repo, "remote", "set-url", "origin", origin)
+        github = FakeGitHub()
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=NO_GIT_CONFIG)
+        assert outcome(proc, github) == ("result: config-error", 1, 0)
+        assert github.requests == []
 
 
 class TestPrState:

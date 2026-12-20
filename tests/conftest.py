@@ -17,6 +17,23 @@ HOOKS = PLUGIN / "hooks"
 TEMPLATES = PLUGIN / "templates"
 
 
+# origin（remote の URL）から owner/repo を読む規則の入力表。規則は 2 か所にある:
+# bash の `ready_wait_merge.sh`（sed）と Python の `session_closeout.bundles.repo_from_remote_url`。
+# 両側のテストがこの表を使うので、片方だけ形を足す・ずれる、ができない。
+REMOTE_URL_FORMS = (
+    "https://github.com/acme/widgets",
+    "https://github.com/acme/widgets.git",
+    "https://github.com/acme/widgets/",
+    "https://github.com/acme//widgets",
+    "https://x-access-token:abc@github.com/acme/widgets.git",
+    "ssh://git@github.com/acme/widgets.git",
+    "git@github.com:acme/widgets.git",
+    "http://local_proxy@127.0.0.1:34567/git/acme/widgets",
+)
+# owner/repo の 2 要素が取れない形。Python は ValueError、bash は config-error で止まる。
+UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
+
+
 # check_all.sh が読む環境変数。ここに足せば、check_all.sh を流すテストの env から全部外れる。
 CHECK_ALL_ENV_VARS = ("CHECK_HISTORY_BASE", "CHECK_DIFF_BASE", "CHECK_PR_NUMBER", "CHECK_GITHUB_TOKEN", "GITHUB_TOKEN")
 

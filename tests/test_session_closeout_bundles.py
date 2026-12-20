@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from conftest import SCRIPTS
+from conftest import REMOTE_URL_FORMS, SCRIPTS, UNREADABLE_REMOTE_URLS
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -196,21 +196,14 @@ class TestRepoScope:
 
 
 class TestRepoFromRemoteUrl:
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://github.com/acme/widgets",
-            "https://github.com/acme/widgets.git",
-            "git@github.com:acme/widgets.git",
-            "http://local_proxy@127.0.0.1:34567/git/acme/widgets",
-        ],
-    )
+    @pytest.mark.parametrize("url", REMOTE_URL_FORMS)
     def test_extracts_owner_and_name(self, url: str) -> None:
         assert repo_from_remote_url(url) == "acme/widgets"
 
-    def test_unreadable_url_names_the_url(self) -> None:
+    @pytest.mark.parametrize("url", UNREADABLE_REMOTE_URLS)
+    def test_unreadable_url_names_the_url(self, url: str) -> None:
         with pytest.raises(ValueError, match="widgets-only"):
-            repo_from_remote_url("widgets-only")
+            repo_from_remote_url(url)
 
 
 def _list_row(sid: str, *, tags: list[str], status: str = "SESSION_STATUS_IDLE") -> dict[str, Any]:

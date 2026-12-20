@@ -169,9 +169,13 @@ if [ -z "$TOKEN" ]; then
 fi
 
 remote_url=$(git -C "$REPO_ROOT" remote get-url origin)
-# remote の形（https・認証付き https・ssh://・scp 形・プロキシ経由・末尾の `/`）によらず、`.git` を外した末尾 2 要素
-# （`[/:]` 区切り）を owner/repo とする。session_closeout の bundles.repo_from_remote_url と同じ規則。
-owner_repo=$(printf '%s\n' "$remote_url" | sed -E 's#\.git$##; s#[/:]+$##; s#^.*[/:]([^/:]+[/:][^/:]+)$#\1#; s#:#/#')
+# remote の形（https・認証付き https・ssh://・scp 形・プロキシ経由・末尾の `/`・空の要素）によらず、`.git` を外した
+# 末尾 2 要素（`[/:]` 区切り）を owner/repo とする。session_closeout の bundles.repo_from_remote_url と同じ規則で、
+# 2 要素が取れないときは Python の ValueError と同じく止める。入力表は tests/conftest.py の REMOTE_URL_FORMS が両側で共有する。
+owner_repo=$(printf '%s\n' "$remote_url" | sed -E 's#\.git$##; s#[/:]+#/#g; s#/$##; s#^.*/([^/]+/[^/]+)$#\1#')
+if ! [[ "$owner_repo" =~ ^[^/]+/[^/]+$ ]]; then
+  die config-error "origin の URL から owner/repo を読めません: ${remote_url}"
+fi
 readonly OWNER="${owner_repo%%/*}"
 readonly REPO="${owner_repo##*/}"
 
