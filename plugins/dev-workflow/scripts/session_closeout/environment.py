@@ -17,13 +17,26 @@ def default_self_id() -> str | None:
     return normalize_session_id(raw) if raw else None
 
 
-def default_repo() -> str:
-    # 中継が SESSION_CLOSEOUT_REPO_ROOT で対象リポを渡す（cwd は変えない: 結果ファイルの相対パスを保つため）。
+def git_in_repo(*args: str) -> str:
+    """対象リポで `git <args>` を流した標準出力。失敗は `ValueError`（標準エラーつき）。
+
+    中継が SESSION_CLOSEOUT_REPO_ROOT で対象リポを渡す（cwd は変えない: 結果ファイルの相対パスを保つため）。
+    """
     root = os.environ.get("SESSION_CLOSEOUT_REPO_ROOT")
-    cmd = ["git", *(["-C", root] if root else []), "remote", "get-url", "origin"]
+    cmd = ["git", *(["-C", root] if root else []), *args]
     try:
-        url = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as e:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+    except OSError as e:
+        raise ValueError(f"git {' '.join(args)} を流せない: {e}") from e
+    if result.returncode != 0:
+        raise ValueError(f"git {' '.join(args)} が失敗: {result.stderr.strip()}")
+    return result.stdout
+
+
+def default_repo() -> str:
+    try:
+        url = git_in_repo("remote", "get-url", "origin").strip()
+    except ValueError as e:
         raise ValueError(f"git remote origin を読めない（--repo owner/repo で渡す）: {e}") from e
     return repo_from_remote_url(url)
 

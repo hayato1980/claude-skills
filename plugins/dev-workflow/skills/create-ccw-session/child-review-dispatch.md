@@ -40,7 +40,7 @@
    # CI 赤・マージコンフリクト
    <根>/scripts/runbook_section.py <base>/runbook.md "4. CI 赤・マージコンフリクトを自分で直す"
 
-   # push の直前
+   # push の前後
    <根>/scripts/runbook_section.py <base>/runbook.md "9. push の前後に"
    <根>/scripts/runbook_section.py <base>/runbook.md "7. やらないこと"
 
