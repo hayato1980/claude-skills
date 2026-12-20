@@ -4,6 +4,8 @@ kind: "hook" は hook.bash.in、"ci" は ci.bash.in を骨組みにする。
 """
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Literal, TypedDict
 
 
@@ -22,6 +24,14 @@ class CiRelay(TypedDict):
 
 
 Relay = HookRelay | CiRelay
+
+
+SESSION_CLOSEOUT_MAIN = Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts" / "session_closeout" / "__main__.py"
+
+
+def session_closeout_subcommands() -> list[str]:
+    """session_closeout の実在のサブコマンドを、本体の振り分け（`args_in[:1] == ["<語>"]`）から引く。使い方の行が実物とずれない。"""
+    return re.findall(r'args_in\[:1\] == \["([a-z-]+)"\]', SESSION_CLOSEOUT_MAIN.read_text())
 
 
 HOOK_NAMES = ["update-plugins", "deny-mattpocock-implement", "pr-review-dispatch", "tdd-seam-policy", "trim-list-sessions"]
@@ -49,8 +59,8 @@ SESSION_CLOSEOUT_HEADER = """\
 # プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
-# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|events|gate|self-archive] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
-"""
+# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [@@SUBCOMMANDS@@] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
+""".replace("@@SUBCOMMANDS@@", "|".join(session_closeout_subcommands()))
 
 RELAYS: list[Relay] = [
     {"kind": "hook", "outputs": [f"plugins/dev-workflow/hooks/{n}.sh" for n in HOOK_NAMES]},

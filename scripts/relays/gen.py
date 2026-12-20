@@ -51,7 +51,9 @@ def render(relay: Relay) -> str:
     }
     if relay["kind"] == "hook":
         filt = indent(frag["jq-filter"].replace("@@PROJ_VAR@@", "proj"), "  ")
+        names = [Path(rel).stem for rel in relay["outputs"]]
         text = skeleton("hook.bash.in").replace("@@JQ_FILTER@@", filt)
+        text = text.replace("@@HOOK_COUNT@@", str(len(names))).replace("@@HOOK_NAMES@@", " / ".join(names))
         for key, value in shared.items():
             text = text.replace(key, value)
         return text
