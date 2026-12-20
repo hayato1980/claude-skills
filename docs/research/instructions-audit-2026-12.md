@@ -9,7 +9,7 @@
 - 歪みの中心は、「規則の正本は 1 か所（スクリプト）に置き、文書に写さない」（[0008](../decisions/0008-counterpart-rule-lives-in-one-script.md)・[0010](../decisions/0010-dispatch-gate-lives-in-one-script.md)・[0018](../decisions/0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）と決めたのに、文書側に写しが残っていること。
 - 経緯の掃除と、強制を `standards.md` から CI へ移すことは、0021 の現行版が決めている（I7）。手順書の経緯は見つけたら消し、追加行は CI（`scripts/ci/check_history_in_added_lines.py`）が止める。
 - **今回の ID が止められるのは、経緯の再混入（M1）だけ。** 手順書に足すばかりで消す規律が無いこと・分ける規則が無いこと・外す契機が無いこと（C1・C2・C7）は、既存の ID では扱っていない。I8 として別に起票する。
-- 起票単位は、片付いたものを除いて T4〜T8・T12〜T15 と調査 1 件が残る（番号は起票時のまま）。順序と衝突は「起票単位」に書いた。判断の変更を含むものは、基準表の「判断の新設・変更」に当たり、オーナーマージの対象になる。
+- 起票単位は、片付いたものを除いて T7・T8・T12〜T16 と調査 1 件が残る（T1〜T6・T9〜T11 は片付き、T16 は D5 の残りで足した。番号は起票時のまま）。確かめきれなかった ID は起票時のまま残してある。順序と衝突は「起票単位」に書いた。判断の変更を含むものは、基準表の「判断の新設・変更」に当たり、オーナーマージの対象になる。
 
 ## 数え方
 
@@ -32,16 +32,18 @@
 
 ## 問題と原因
 
+以下の「現れ方」は 2026-12-19 時点の調査の記録で、解消した分は「課題と解決方法」の表で解消済みにしてある。
+
 ### P1. 手順書が長く、必要な手順が埋もれる
 
-- 現れ方: 1 つの文書に複数の役割と分岐が同居している。`retro-closeout` は `session-closeout` の手順 3〜6 に従うと書きながら、23KB 全体を読ませる。runbook は修正側・レビュー側・結果表（7-2c）が 1 ファイルで、`runbook_section.py` と `check_runbook_section_calls.py` と見出しの逐語引用 23 行で部分読みしている。
+- 現れ方（2026-12-19 時点の例。S2〜S4 の分割で `session-closeout/SKILL.md` は 23KB から 10,967 バイトになった）: 1 つの文書に複数の役割と分岐が同居している。runbook は修正側・レビュー側・結果表（7-2c）が 1 ファイルで、`runbook_section.py` と `check_runbook_section_calls.py` と見出しの逐語引用 23 行で部分読みしている。
 - 原因 C1: 改善案を足す経路はあるが、消す規律が無い（起票の基準は「足すもの」を絞るだけで、既存の文を減らす導線が無い）。
-- 原因 C2: 文書を役割・分岐ごとに分ける規則が無く、`SKILL.md` に足され続ける。分けた先（`child-*.md`、`after-dispatch.md`）は一部にしか無い。
+- 原因 C2: 文書を役割・分岐ごとに分ける規則が無く、`SKILL.md` に足され続ける。分け方の規則は無い（S2〜S4 は個別に分けた）。
 
 ### P2. 同じ規則が複数の場所にある
 
 - 現れ方（例）:
-  - counterpart の `call` / `rerun` の手順: 正本は runbook「1. 相手を引く」。ほかに `session-closeout`・`create-ccw-session`・`child-review-dispatch.md`・`retro-closeout`・`after-dispatch.md` に再説明がある。**ただし 0008 は「`call` 行を呼んで同じコマンドを再実行する手順だけが prose に残る」と決めている**ので、この写しは決定どおりの形でもある（D8・I1）。
+  - counterpart の `call` / `rerun` の手順: 正本は runbook「1. 相手を引く」。ほかに `session-closeout`・`create-ccw-session`・`child-review-dispatch.md`・`retro-closeout`・`after-dispatch.md` に再説明がある。0008 は、prose に残すものを「出力では決められない判断だけ」に狭めた（`fa00b8c`。状態ごとの次の動きは出力の `次:` 行が言う。`f9e1ecb`）。
   - `ready_wait_merge.sh` の呼び方の注意: 5 行（数え方を参照。正本は runbook の 7-2b）。
   - `<根>` の定義: 5 つの段落と `ready-merge` の 1 文。
 - 原因 C3: 規則の正本をスクリプトに置いたが、スクリプトの出力が「次にやること」を自己説明していないため、文書が補っている。
@@ -49,14 +51,14 @@
 
 ### P3. 経緯・その場限りの制約が残る
 
-- 現れ方: 偽陽性への対策の重ね書き（「迷ったら付けない」が 3 か所、起票前の重複確認が 3 種 + 2 段フォールバック、「ready の間は push しない」の例外の例外）。起きていない事態への備え（runbook「環境の前提」の「チェックインまで焚かれなくなったら…」など）。
+- 現れ方: 偽陽性への対策の重ね書き（「迷ったら付けない」が 3 か所、起票前の重複確認が 3 種 + 2 段フォールバック、「ready の間は push しない」の例外の例外）。起きていない事態への備え（2026-12-19 時点では runbook「環境の前提」など。`5bf6837` で消えた）。
 - 原因 C5（解消済み）: 0021 は「手順書・差し込み文に残る経緯は、見つけた書き換えのついでに消す」と定めた（`docs/decisions/0021-skill-docs-do-not-carry-history.md`「既存の経緯」）。
 - 原因 C6（解消済み）: 0021 の強制は CI の追加行検査（`scripts/ci/check_history_in_added_lines.py`、`check_all.sh` の 1 項目）で、`review-dialogue/standards.md` に項目は無い。
 - 原因 C7: 偽陽性や事故が起きるたびに、その場の制約を足し、不要になっても外す契機が無い。
 
 ### P4. コードや CI で強制できることを、散文で指示している
 
-- 現れ方（例）: 「rebase・amend・force-push はしない」、「AskUserQuestion を出さない」、テストの検査（0007）を LLM レビューが見ている。
+- 現れ方（例）: 「rebase・amend・force-push はしない」、「AskUserQuestion を出さない」（2026-12-19 時点の例。テストの検査は M2 で CI に移った）。
 - 原因 C8: 散文に書くほうが手軽で、hook・lint に移す導線が無い。
 - 原因 C9: hook は `hooks.json` への新しい登録がスナップショットが作り直されるまで効かない。そのため、既にある登録の本体を広げる回避策が取られ、新しい強制を足しにくい。
 
@@ -73,19 +75,19 @@
 
 | ID | 課題 | 解決方法 | 問題 |
 |---|---|---|---|
-| D1 | **解消済み。** 手順書: `grep -rnE '#[0-9]+' plugins/dev-workflow/skills` に残るのは例示の番号（`create-ccw-session/SKILL.md`・`create-session-args.md`・`session-closeout/landing.md`）だけで、`after-dispatch.md` の「例がある」も無い（`c54c83d`）。差し込み文: `plugins/dev-workflow/hooks/impl/update-plugins.sh` の出力する文に issue 番号は無く、「#234」は 6 行目と 21 行目のコメントにだけ残る（0021 はスクリプトのコメントを対象外とする） | 対応不要 | P3 |
+| D1 | **解消済み。** 手順書: `grep -rnE '#[0-9]+' plugins/dev-workflow/skills` に残るのは例示の番号（`create-ccw-session/SKILL.md`・`create-session-args.md`・`session-closeout/landing.md`・`issue-inventory/SKILL.md:58`）と、`runbook.md`・`session-closeout/SKILL.md` のアンカーリンクだけで、`after-dispatch.md` の「例がある」も無い（`c54c83d`）。差し込み文: 出力する文から issue 参照を消したのは `5bf6837`。「#234」は `plugins/dev-workflow/hooks/impl/update-plugins.sh` の 6 行目と 21 行目のコメントにだけ残る（0021 はスクリプトのコメントを対象外とする） | 対応不要 | P3 |
 | D2 | **解消済み。** `grep -rn '発動トリガー' plugins/dev-workflow/skills` が 0 件。`804a1f2` | 対応不要 | P2 |
 | D3 | **解消済み。** `grep -rn 'Use this skill when' plugins/dev-workflow/skills` が 0 件。`804a1f2` | 対応不要 | P2 |
-| D4 | `issue-inventory`「この設計の理由」（約 2.5KB）が、手順を変えない理由と否定の列挙 | 理由は 1 文までにし、残りは判断記録へ | P1・P3 |
-| D5 | **解消済み。** `session-closeout/SKILL.md` に「スクリプトがやっていること」の節は無い（`grep -rn 'スクリプトがやっていること' plugins/dev-workflow/skills` が 0 件。`c54c83d`） | 対応不要 | P2 |
-| D6 | runbook 7-2c 冒頭の「語彙:」行と `READY_MERGE_*` の説明が `ready_wait_merge.words` と二重 | 削除する。**ただし `scripts/ci/check_ready_wait_merge_words.py` の `vocabulary_line()` は「語彙:」行が無いと `ValueError` になり、この検査は `ci.yml` で走る。** 検査スクリプト（と `SECTION_HEADING`・`--runbook`）、`ci.yml`、テストも同時に直す。7-2c は S1 で移るので、T7 の後に行う | P2 |
-| D7 | `<根>` の定義が 5 つの段落と 1 文 | 各 1 行にし、版の食い違いの説明は README に任せる | P2 |
-| D8 | 再説明の統合。(a) `ready_wait_merge.sh` の呼び方の注意と「CI は draft では回らない」: 正本を 1 か所に決め、残りは 1 行のポインタ。(b) counterpart の `call` / `rerun` 手順: **0008 が prose に残すと決めた部分**なので、I1 と一緒に 0008 の該当項目を変える | (a) は通常の削除。(b) は I1 とセット（T7） | P2 |
-| D9 | 環境が自分で拒否・訂正することの注意書き。`create-ccw-session/SKILL.md:150` の「`/` 始まりの prompt は `create_session` が拒む」、gh のポーセリン・GraphQL が使えないという説明 | 該当の文を削除。**判断との照合:** 0014 が「`create_session` は `/` で始まる prompt を拒む」という理由を持つので、理由の正本は 0014 に残り、0014 は直さない。0012 は「`gh api` の呼び方だけを書く」と決めているので、使えない理由の説明を消しても矛盾しない | P3 |
-| D10 | 起きていない事態への備え（runbook「環境の前提」の逐次型への切り替え、autoMode の散文ルール、MCP connector 警告） | 削除。必要なら research に既にある | P3 |
-| D11 | `ready-merge` の「何をするか」「手動確認手順」がスクリプトの写し。前提表も README・`agent-headings.json` と三重 | 呼び方と禁則だけ残す | P2 |
-| D12 | 偽陽性対策の重ね書き（「迷ったら付けない」の 3 重、起票前の重複確認 3 種 + 2 段フォールバック、runbook 修正側 4 の ready 中の push の例外） | 各 1 つの規則に畳む | P3 |
-| D13 | 旧名の移行期間の分岐（`## 払い出しを止めるラベル` の旧名フォールバック、`former_headings`） | 利用側の移行を確かめてから撤去。**要確認** | P3 |
+| D4 | **解消済み。** `grep -rn 'この設計の理由' plugins/dev-workflow/skills` が 0 件（`5067ee4`） | 対応不要 | P1・P3 |
+| D5 | **一部解消。** 「スクリプトがやっていること」の節は無い（`grep -rn 'スクリプトがやっていること' plugins/dev-workflow/skills` が 0 件。`c54c83d`）。残り: `session-closeout/SKILL.md` の「束ね方:」の箇条（38 行〜）と判定表 2 枚（47 行・54 行〜）が判定の再説明として残る | 判定表を削り、判定はスクリプトの出力に従うとだけ書く（T16）。表を残すなら、残す理由を 1 文添える | P2 |
+| D6 | runbook 7-2c 冒頭の「語彙:」行と `READY_MERGE_*` の説明が `ready_wait_merge.words` と二重 | 削除する。**ただし `scripts/ci/check_ready_wait_merge_words.py` の `vocabulary_line()` は「語彙:」行が無いと `ValueError` になり、この検査は `scripts/ci/check_all.sh` が `--runbook` を渡して走らせる。** 検査スクリプト（と `SECTION_HEADING`・`--runbook`）、`check_all.sh`、テストも同時に直す。7-2c は S1 で移るので、T7 の後に行う | P2 |
+| D7 | **解消済み。** `<根>` の定義は 5 ファイルとも 1 行（`create-ccw-session/SKILL.md:10`・`child-review-dispatch.md:5`・`runbook.md:48`・`session-closeout/SKILL.md:12`・`retro-closeout/SKILL.md:12`。`804a1f2`） | 対応不要 | P2 |
+| D8 | 再説明の統合。(a) `ready_wait_merge.sh` の呼び方の注意と「CI は draft では回らない」: 正本を 1 か所に決め、残りは 1 行のポインタ。(b) **解消済み。** counterpart の `call` / `rerun` は出力の `次:` 行が言い、0008・0018 は更新済み（`f9e1ecb`・`fa00b8c`） | (a) は通常の削除（T7）。(b) は対応不要 | P2 |
+| D9 | **解消済み。** 環境が自分で拒否・訂正することの注意書きを削った（`5067ee4`。`create-ccw-session/SKILL.md` は 119 行になった）。理由の正本は 0014 に残る（0012・0014 と矛盾しない） | 対応不要 | P3 |
+| D10 | **解消済み。** runbook「環境の前提」は `5bf6837` で消えた。ほかの備えは `5067ee4` | 対応不要 | P3 |
+| D11 | **解消済み。** `grep -rn '手動確認手順' plugins/dev-workflow/skills` が 0 件（`5067ee4`） | 対応不要 | P2 |
+| D12 | **解消済み。** `grep -rn '迷ったら付けない' plugins/dev-workflow/skills` が 0 件（`5067ee4`） | 対応不要 | P3 |
+| D13 | **一部解消。** `## 払い出しを止めるラベル` の旧名フォールバックは `c40955f` で外れ、`agent-headings.json` の `former_headings` は 0 件。残り: `.github/actions/check-agent-headings/check_agent_headings.py` の `former_headings` の読み取り・`README.md:65`・`tests/test_agent_headings.py`・`tests/test_check_heading_references.py` | 利用側の移行を確かめてから撤去。**要確認** | P3 |
 
 ### スキルへ分離（S）
 
@@ -108,21 +110,21 @@
 
 **M6・M7 は取り下げた**（レビューの指摘を実物で確かめた結果）。
 
-- 旧 M6（`skip`・`xfail`・`noqa`・`type: ignore` の追加行検査）: このリポ自身の `tests/` と `.github/actions/` に `type: ignore`・`noqa` の正当な使い方が 15 行ある。元の散文（`runbook.md:402`）が止めているのは「黙らせて緑にする」使い方だけで、一律の検査は正当な使い方を拒む。さらに、この散文は利用側リポで直す修正側への指示で、このリポの CI は利用側に届かない。**散文のまま残す。**
+- 旧 M6（`skip`・`xfail`・`noqa`・`type: ignore` の追加行検査）: このリポ自身の `tests/` と `.github/actions/` に `type: ignore`・`noqa` の正当な使い方が 15 行ある。元の散文（runbook 修正側 4 の「テストを skip・xfail・削除して緑にしない」）が止めているのは「黙らせて緑にする」使い方だけで、一律の検査は正当な使い方を拒む。さらに、この散文は利用側リポで直す修正側への指示で、このリポの CI は利用側に届かない。**散文のまま残す。**
 - 旧 M7（公開リポの禁止語）: 語リストは `ci.yml` の 1 か所だけで、`docs/agents/review-dialogue.md` も「語の一覧はそこにだけ置く」。README・`session-closeout`・`retro-closeout` の散文は、固定語でなく「非公開リポの名前・業務ドメインの語」という分類を、コミットメッセージ・PR 本文・コメント・起票に当てる指示で、このリポの `git grep` からは見えない。**散文のまま残す。**
 
 ### Issue 化（I）
 
 | ID | 課題 | 解決方法 | 問題 |
 |---|---|---|---|
-| I1 | `call` / `rerun` の説明が文書に散るのは、スクリプトの出力が自己説明的でないため | 各 `call` 行の直後に「次にやること」を出す（0018 の延長）。D8(b) の写しが要らなくなる。**0008 の「手順だけが prose に残る」を変える判断の更新を伴う** | P2 |
-| I2 | `ready_wait_merge` の結果語が 24 個、対応表が約 10KB | スクリプトが「次にやること」を出す、または `api-error` 系の語を統合する | P1・P2 |
-| I3 | 「PR は bash の `gh api` で直接作る」を hook が毎回差し込む | `pr-review-dispatch` の検出側を直す | P5 |
+| I1 | **解消済み。** 出力が状態ごとの次の動きを出し（`f9e1ecb`）、0008・0018 を更新した（`fa00b8c`） | 対応不要 | P2 |
+| I2 | **解消済み。** `result:` の語ごとに次にやることを出し（`1ede073`）、runbook 7-2c の対応表を判断が要る行だけにした（`662ea48`）。語は 24 のまま | 対応不要 | P1・P2 |
+| I3 | **解消済み。** heredoc の中から作った PR も検出する（`8d893d2`） | 対応不要 | P5 |
 | I4 | `tdd-seam-policy.sh` が 2 役で、`pr-review-dispatch` と差し込みが重複。コメントが経緯だらけ | 新しい登録が効く状態になったら分割する | P5 |
 | I5 | **解消済み。** `docs/agents/ccw-dispatch.md` の `deferred` の行に「ラベルは未作成」は無い（`1bb9a90`） | 対応不要 | P3 |
 | I6 | 中継スクリプト 2 本・`gen.py`・`check_relays.py`・`stale-relay`・`--plugin-root` の仕組み | プラグイン側の仕組みで代替できるかを調べる（**要調査。可否は断定しない**）。**0017 を取り消す・置き換える判断を伴う** | P5 |
 | I7 | **解消済み。** (a) 既存の経緯: 0021「既存の経緯」が「見つけた書き換えのついでに消す」と定めた。(b) 受け皿: 一括の掃除をしないので不要。(c) hook の差し込み文: 0021「対象」に含まれる（`plugins/*/hooks/` と `plugins/*/scripts/pr_creation/`）。(d) 強制の手段: 0021「効かせ方」が CI の追加行検査に改め、0007 も AST 検査に改めた（`docs/decisions/0021-skill-docs-do-not-carry-history.md`・`0007-*.md` の冒頭の引用ブロック） | 対応不要 | P3・P4 |
-| I8 | C1・C2・C7 への手当てが無い。改善案を足す経路はあるが、消す規律・分ける規則・外す契機が無く、掃除（T4〜T8）をしても再び肥大する | 起票・承認の流れで「足す文に対して消す文を示す」「手順書の長さに上限を置き、超えたら分ける」を求めるか、棚卸しを定期に回すかを決める。**案の段階。先に `/grill-with-docs`** | P1・P3 |
+| I8 | C1・C2・C7 への手当てが無い。改善案を足す経路はあるが、消す規律・分ける規則・外す契機が無く、掃除（T7・T8 など）をしても再び肥大する | 起票・承認の流れで「足す文に対して消す文を示す」「手順書の長さに上限を置き、超えたら分ける」を求めるか、棚卸しを定期に回すかを決める。**案の段階。先に `/grill-with-docs`** | P1・P3 |
 
 ## 原因ごとの手当て
 
@@ -132,24 +134,24 @@
 |---|---|
 | C1 消す規律が無い | I8（案の段階） |
 | C2 分ける規則が無い | S1〜S4 は個別の分離だけ。規則は I8 |
-| C3 スクリプトの出力が自己説明的でない | I1・I2 |
+| C3 スクリプトの出力が自己説明的でない | 解消済み（I1・I2） |
 | C4 写しを検出する仕組みが一部だけ | M3 は解消済み（`check_all.sh`）。ほかの写しは検出しない（未対応） |
 | C5 0021 の範囲と受け皿 | 解消済み（I7） |
 | C6 強制が LLM レビュー頼み | 解消済み（M1・M2） |
 | C7 外す契機が無い | I8（案の段階） |
-| C8 hook・lint に移す導線が無い | M4・M5（M3 は解消済み）。導線そのものは I8 の検討に含める |
+| C8 hook・lint に移す導線が無い | M4・M5（M2・M3 は解消済み）。導線そのものは I8 の検討に含める |
 | C9 hook の新しい登録が効かない | I4（解消できる時点で分割）。制約自体は直せない |
 | C10 許可ルールが固定パスを要する | I6（調査） |
 
 ## 判断との照合
 
-0001〜0022 の「決めたこと」を読んで、各 ID が既存の判断と矛盾しないかを見た（「なぜか」「変えないもの」の節は全部は読んでいない）。
+0001〜0022 の「決めたこと」を読んで（0023 は「決めたこと」だけ確かめた。`standards.md` を足さない判断で、M1 の記述と合う）、各 ID が既存の判断と矛盾しないかを見た（「なぜか」「変えないもの」の節は全部は読んでいない）。
 
 | ID | 関係する判断 | 結果 |
 |---|---|---|
-| M1 | 0021 | 解消済み（I7）。0020 が決めた差し込み文の文言を変えるときは 0020 も確かめる |
-| D5・D8(a) | 0008・0010 | 「写さない」の方向と一致。変更不要 |
-| D8(b)・I1 | 0008・0018 | 0008 の「手順だけが prose に残る」を変える。判断の更新が要る |
+| M1 | 0021・0023 | 解消済み（I7）。`standards.md` に項目は足さない（0023） |
+| D5・D8(a) | 0008・0010 | 「写さない」の方向と一致。変更不要（D5 は一部解消。残りは T16） |
+| D8(b)・I1 | 0008・0018 | 解消済み。0008・0018 は出力が次の動きを言う形に更新済み（`fa00b8c`） |
 | D9 | 0012・0014 | 矛盾しない。理由の正本は 0014 に残る |
 | M2 | 0007 | 解消済み。範囲は追加・変更したテストに限る |
 | M4・M5 | 0001（hook では止めない）・0009 | 子のレビュー側にも効くかを確かめる。M5 は 0009 の手順の本文も直す |
@@ -161,15 +163,13 @@
 
 | 単位 | 要約 | 含む ID |
 |---|---|---|
-| T4 | `<根>` の定義の段落を 1 行にする | D7 |
-| T5 | スキルごとの写しと理由を消す（`issue-inventory`・`ready-merge`） | D4・D11 |
-| T6 | no-op・備え・過剰な制約を消す | D9・D10・D12 |
-| T7 | runbook を役割ごとのファイルに分け、`call` / `rerun` の説明をスクリプトの出力へ移す（判断 0008 の更新を含む）。**範囲が大きい。先に `/grill-with-docs`** | S1・D8・I1 |
-| T8 | `ready_wait_merge` の結果語の語彙行と対応表を整理する（検査スクリプト・`ci.yml`・テストも直す） | D6・I2 |
+| T7 | runbook を役割ごとのファイルに分け、`ready_wait_merge.sh` の呼び方の写しを 1 か所にする。**範囲が大きい。先に `/grill-with-docs`** | S1・D8(a) |
+| T8 | `ready_wait_merge` の結果語の語彙行を整理する（検査スクリプト・`check_all.sh`・テストも直す） | D6 |
 | T12 | hook で `rebase`・`force-push`・AskUserQuestion を止める | M4・M5 |
-| T13 | hook の検出の取りこぼしと 2 役を直す | I3・I4 |
-| T14 | 旧名の移行期間の撤去 | D13 |
+| T13 | hook の 2 役を直す | I4 |
+| T14 | 旧名の移行期間の撤去 | D13 の残り |
 | T15 | 手順書を足すばかりにしない規律（消す・分ける・外す）を決める。**先に `/grill-with-docs`** | I8 |
+| T16 | `session-closeout/SKILL.md` の判定の再説明（束ね方の箇条と判定表 2 枚）を、スクリプトの出力に任せる | D5 の残り |
 | （調査） | 中継の仕組みをプラグイン側で代替できるか調べる。**先に `/grill-with-docs`** | I6 |
 
 ### 依存と衝突
@@ -178,12 +178,11 @@
 
 | 関係 | 理由 |
 |---|---|
-| T6 と T7 | D10・D12 が runbook「環境の前提」と修正側 4 を変え、S1 がそこを分割する。T6 の runbook 部分は T7 の後 |
-| T7 → T8 | 7-2c が移る。`check_ready_wait_merge_words.py` の `SECTION_HEADING` と `--runbook` を両方が変える |
+| T7 → T8 | 7-2c が移る。D6 は T7 の後に行う。`check_ready_wait_merge_words.py` の `SECTION_HEADING` と `--runbook` を両方が変える |
 | T7 と T13 | `scripts/pr_creation/` を両方が触る（T7 は `read_section` の参照先、T13 は `tdd-seam-policy.sh` が呼ぶ `render`） |
 | T12 と T13 | `tdd-seam-policy.sh` の AskUserQuestion の文面を M5 が置き換え、I4 がファイルを分割する |
-| T14 | `agent-headings.json` のみ。独立 |
-| T15 → T4〜T8 | 掃除の後に同じ肥大を繰り返さないための規律。決定が先なら掃除の範囲が決まる |
+| T14 | `check_agent_headings.py`・`README.md`・`tests/test_agent_headings.py`・`tests/test_check_heading_references.py`。独立 |
+| T15 → T7・T8 | 掃除の後に同じ肥大を繰り返さないための規律。決定が先なら掃除の範囲が決まる |
 
 ## 要確認だった項目の結論
 
