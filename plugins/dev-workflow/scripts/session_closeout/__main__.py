@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from . import github
+from .body_check import FetchBody
 from .dispatch_record import Post
 from .github import Fetch, FetchPr
 from .threads import FetchThreads
@@ -30,7 +31,7 @@ def _threads_fetcher(repo: str) -> FetchThreads:
     return github.threads_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
-def _body_fetcher(repo: str) -> Callable[[int], str]:
+def _body_fetcher(repo: str) -> FetchBody:
     return github.body_fetcher(repo, github.token_from_env(), api=github.api_from_env())
 
 
@@ -47,7 +48,7 @@ def _injected_or(injected: T | None, default: Callable[[str], T]) -> Callable[[s
 
 
 def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: FetchPr | None = None, post: Post | None = None,
-         fetch_threads: FetchThreads | None = None, fetch_body: Callable[[int], str] | None = None) -> int:
+         fetch_threads: FetchThreads | None = None, fetch_body: FetchBody | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
     if args_in[:1] == ["counterpart"]:
         from .counterpart import run as run_counterpart
