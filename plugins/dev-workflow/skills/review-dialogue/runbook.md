@@ -384,7 +384,7 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
-修正側は `roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` で次を決める。出力の語ごとの動き方:
+修正側は `roundtrip wait --pr <PR 番号> --role fixer --open-threads <未対応スレッド数>` で次を決める。未対応スレッド数は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review_threads` の `resolved=false` から承認依頼スレッドを除いた数で、レビュー側の番のスレッドも数える（`threads --role fixer` の件数は自分の番だけなので使わない）。出力の語ごとの動き方:
 
 - `do send_message …` と `do send_later …`（段 4）→ そのまま呼ぶ。レビュー側に「まだ待つべきか」を確かめ、最後の段をもう一度張る。黙って止まらない。
 - `give-up unanswered`（確認のあとの 1 段でも進まない）→ 人へ渡す（6 と同じ形）。
