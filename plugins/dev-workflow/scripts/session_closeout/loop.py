@@ -111,6 +111,16 @@ class Handoff(Exception):
         self.step = step
 
 
+HANDOFF_ERRORS = (Handoff, OSError, ValueError, KeyError)  # 人へ渡す例外の組。`launch`（setup）と `drive`（solve）が同じ組を捕まえ、`hand_off` で出す
+
+
+def hand_off(error: Exception, note: str, with_verdict_steps: bool) -> int:
+    """人へ渡す: 理由と `note` を標準エラーに出し、次の動きを足して終了コード 1。出し方はここだけが持つ（失敗した段・例外の種類によらず同じ言い分）。"""
+    print(f"{error}{note}", file=sys.stderr)
+    say_next_steps(with_verdict_steps, error.step if isinstance(error, Handoff) else HANDOFF_STEP)
+    return EXIT_HANDOFF
+
+
 class Results(Protocol):
     def get(self, need: Need) -> Body | None:
         """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗・引数の書き換えは Handoff。"""
@@ -150,8 +160,9 @@ def gather(results: Results, needs: list[Need]) -> None:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False) -> int:
-    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。"""
+def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False, note: str = "") -> int:
+    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。
+    人へ渡すときは、理由の末尾に `note` を足す。"""
     try:
         try:
             out = solve(results)
@@ -162,14 +173,8 @@ def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False) -
             print(out.line())
             say_next_steps(with_verdict_steps, *out.next_steps())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
-    except Handoff as e:
-        print(e, file=sys.stderr)
-        say_next_steps(with_verdict_steps, e.step)
-        return EXIT_HANDOFF
-    except (OSError, ValueError, KeyError) as e:
-        print(f"結果を読めない: {e}", file=sys.stderr)
-        say_next_steps(with_verdict_steps, HANDOFF_STEP)
-        return EXIT_HANDOFF
+    except HANDOFF_ERRORS as e:
+        return hand_off(e, note, with_verdict_steps)
     print("\n".join([*(n.line() for n in needs), last]))
     print(RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP, file=sys.stderr)
     return EXIT_CALL
@@ -209,11 +214,19 @@ class TranscriptResults:
         """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
         lines = [n.line() for n in needs]
-        same = [c for c in self._since.bash_calls()
-                if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in c.text.splitlines() for line in lines)]
+        same = [c for c in self._since.bash_calls() if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and _has_lines(c.text, lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
         return f"rerun --cursor {self.cursor}"
+
+
+def _has_lines(text: str, lines: list[str]) -> bool:
+    """出力（保存ファイルに落ちていれば、その中身）に `lines` がすべて載っているか。読めない出力は「同じ呼び足しではない」として数えない。"""
+    try:
+        shown = transcript.result_text(text).splitlines()
+    except (OSError, ValueError):
+        return False
+    return all(line in shown for line in lines)
 
 
 class FileResults:

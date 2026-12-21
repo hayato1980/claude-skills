@@ -90,12 +90,23 @@ def test_repo_is_resolved_only_when_read(monkeypatch: pytest.MonkeyPatch) -> Non
         seen[0].repo
 
 
-@pytest.mark.parametrize("error", [ValueError("bad input"), Handoff("bad input"), OSError("bad input")])
+@pytest.mark.parametrize("error", [ValueError("bad input"), Handoff("bad input"), OSError("bad input"), KeyError("bad input")])
 def test_a_setup_failure_is_printed_to_stderr_with_exit_code_1(error: Exception, capsys: pytest.CaptureFixture[str]) -> None:
     def setup(env: Env):
         raise error
 
     assert launch(_parser().parse_args(["--repo", "acme/widgets"]), setup, note="。続けない") == 1
     cap = capsys.readouterr()
-    assert cap.err.strip() == "bad input。続けない"
+    assert cap.err.strip() == f"{error}。続けない"
+    assert cap.out == ""
+
+
+@pytest.mark.parametrize("error", [ValueError("bad input"), Handoff("bad input"), OSError("bad input"), KeyError("bad input")])
+def test_a_solve_failure_is_handed_over_in_the_same_words_as_a_setup_failure(error: Exception, capsys: pytest.CaptureFixture[str]) -> None:
+    def raise_error(results: _Results) -> Verdict:
+        raise error
+
+    assert launch(_parser().parse_args(["--repo", "acme/widgets"]), lambda env: (_Results(), raise_error), note="。続けない") == 1
+    cap = capsys.readouterr()
+    assert cap.err.strip() == f"{error}。続けない"
     assert cap.out == ""
