@@ -67,7 +67,7 @@ class RoundFacts:
         未起動でありうるのは最後の 1 本だけ: `close` は張り直す前に消し、`wait` は前の段が起動してから次を張る。
         結果から id を読めないときは、消し漏らして後で起動しえるので人へ渡す。"""
         if not self.checkins:
-            return NoCheckin(f"記録に PR #{self.pr} のチェックイン（send_later）が無い。名前が往復の規則（`trigger-name checkin` が出す形）の外の予約は拾えない")
+            return NoCheckin(f"記録に PR #{self.pr} のチェックイン（send_later）が無い。名前が往復の規則（`triggers.checkin_name` の形）の外の予約は拾えない")
         tid = trigger_id(self.checkins[-1])
         if tid is None:
             raise Handoff("最後のチェックイン（send_later）の結果から予約の id を読めない。消し漏らして後で起動しえるので、人へ渡す")

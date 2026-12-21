@@ -808,3 +808,51 @@ def test_the_do_lines_next_step_says_to_stop_at_the_first_failed_line(tmp_path: 
     write_transcript(tmp_path, monkeypatch, _fixer_found())
     _, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert "最初に失敗した" in _next_steps(err)[0]
+
+
+# --- マージ後の閉じ方: `end --merged` は修正側を retro-closeout でポークし、自分のチェックインを消す ---
+
+MERGED_PROMPT = "PR #95 がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
+
+
+def test_end_merged_pokes_the_fixer_for_retro_closeout_then_deletes_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                               capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 2, "trig_a"), *_fixer_found()])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
+    assert rc == 0 and len(out) == 2
+    assert _do(out[0]) == ("create_trigger", {"name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix",
+                                              "run_once_at": "2026-12-12T10:02:00Z", "initiation": "own_followup", "prompt": MERGED_PROMPT})
+    assert _do(out[1]) == ("delete_trigger", {"trigger_id": "trig_a"})
+
+
+def test_end_merged_without_a_fixer_skips_the_poke_but_still_deletes_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *_no_counterpart([], {})])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
+    assert (rc, out) == (0, ["none", 'do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+def test_end_merged_with_two_candidates_hands_off_without_poking_or_deleting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *_no_counterpart(listing, {"session_a": "main", "session_b": "main"})])
+    rc, out, err = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
+    assert (rc, out) == (1, [])
+    assert "ambiguous" in err and "session_a,session_b" in err
+
+
+def test_end_merged_rerun_after_the_poke_succeeded_does_not_poke_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    merged_poke = {**POKE_ARGS, "name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix", "prompt": MERGED_PROMPT}
+    events = [*_sent("s1", 1, "trig_a"), *_fixer_found(), *_x("m1", "create_trigger", merged_poke, envelope({"trigger": {"id": "trig_m"}}))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
+    assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+@pytest.mark.parametrize("action,role", [("wait", "reviewer"), ("close", "reviewer"), ("end", "fixer")])
+def test_merged_is_only_for_end_by_the_reviewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                action: str, role: str) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *_fixer_found()])
+    rc, out, err = _roundtrip(capsys, action, "--role", role, "--issue", "49", "--merged")
+    assert (rc, out) == (1, []) and "--merged" in err
