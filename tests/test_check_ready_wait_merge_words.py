@@ -38,6 +38,7 @@ def run(tmp_path: Path, *, words: str = WORDS, script: str = SCRIPT, runbook: st
 
 
 def test_passes_when_all_three_agree(tmp_path: Path) -> None:
+    """既定の表は judge の語 `ci-red` の行だけを持ち、do の語 `api-error` の行を持たない（do の語の行は無くてよい）。"""
     assert run(tmp_path).returncode == 0
 
 
@@ -51,10 +52,6 @@ def test_fails_on_a_listed_word_the_script_never_emits(tmp_path: Path) -> None:
     proc = run(tmp_path, script='RESULT="merged"\ndie ci-red "x"\n')
     assert proc.returncode == 1
     assert "api-error" in proc.stderr
-
-
-def test_passes_when_the_table_lacks_a_row_for_a_do_word(tmp_path: Path) -> None:
-    assert run(tmp_path).returncode == 0
 
 
 def test_fails_when_the_table_lacks_a_row_for_a_judge_word(tmp_path: Path) -> None:
@@ -93,5 +90,11 @@ def test_fails_on_a_kind_that_is_neither_do_nor_judge(tmp_path: Path) -> None:
 
 def test_fails_on_a_judge_word_whose_text_does_not_point_at_the_table(tmp_path: Path) -> None:
     proc = run(tmp_path, words=WORDS.replace("runbook 7-2c の表の `ci-red` の行で決める", "指摘を読む"))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr
+
+
+def test_fails_on_a_judge_word_whose_text_points_at_another_words_row(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("runbook 7-2c の表の `ci-red` の行で決める", "runbook 7-2c の表の `merged` の行で決める"))
     assert proc.returncode == 1
     assert "ci-red" in proc.stderr
