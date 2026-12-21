@@ -334,7 +334,7 @@ class TestRender:
     def test_names_the_issue_branch_and_the_child_file(self) -> None:
         ctx = render(1429, "/p", self.RULES)
         assert "#1429" in ctx and "claude/issue-1429" in ctx
-        assert "/p/skills/create-ccw-session/child-review-dispatch.md" in ctx
+        assert "/p/skills/review-dialogue/child-review-dispatch.md" in ctx
         assert "PR 作成後の自動レビュー dispatch" in ctx
 
     def test_hands_the_lookup_to_the_counterpart_script(self) -> None:

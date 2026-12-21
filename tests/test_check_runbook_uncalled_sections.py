@@ -65,7 +65,7 @@ def test_the_real_runbook_has_no_uncalled_numbered_section() -> None:
         [
             sys.executable, str(SCRIPT), "--runbook", str(skills / "review-dialogue" / "runbook.md"),
             "--reached-by", str(skills / "review-dialogue" / "SKILL.md"),
-            "--reached-by", str(skills / "create-ccw-session" / "child-review-dispatch.md"),
+            "--reached-by", str(skills / "review-dialogue" / "child-review-dispatch.md"),
             "--reached-by", str(skills / "review-dialogue" / "runbook.md"),
         ],
         capture_output=True, text=True, check=False,

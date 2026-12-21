@@ -3,7 +3,7 @@
 # PostToolUse hook (matcher: Skill):
 # この本体は 2 つの役目を持つ。hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
 #   1. （本来の役目・判断 0009）dispatch された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
-#      「シームをユーザーと合意する」を置き換える手順（create-ccw-session の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
+#      「シームをユーザーと合意する」を置き換える手順（review-dialogue の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
 #   2. （#74 の保険・判断 0009 の追記・判断 0023）PR を開くフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
 #      「## PR を開くフローに足す行」に挙がったスキル。#235）が claude/issue-<N> で発動されたとき、
 #      PR 作成後のレビュー dispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
@@ -22,7 +22,7 @@
 #   - 現在のブランチが `claude/issue-<N>`（対象ブランチ）のときだけ。prompt では判定しない（#35）。
 #     ブランチは入力の `cwd`（無ければ CLAUDE_PROJECT_DIR、さらに無ければ $PWD）で git に聞く。
 #     直接作業のセッションはブランチ名が乱数なので反応しない（上流どおりオーナーと合意する）。
-# 手順の本文は create-ccw-session/child-tdd-seam.md の 1 か所にだけあり（判断 0009）、ここには写さない。差し込むのは、上流の合意手順を
+# 手順の本文は review-dialogue/child-tdd-seam.md の 1 か所にだけあり（判断 0009）、ここには写さない。差し込むのは、上流の合意手順を
 # 置き換えることと、読む先（child-tdd-seam.md と standards.md の絶対パス）だけ。
 # 上流 tdd の本文とこの差し込みのどちらが先に読まれるかは文書化されていないので、文面はどちらの順でも
 # 上流の合意手順を置き換えるように書く。
@@ -30,7 +30,7 @@
 set -uo pipefail
 
 if ! command -v jq >/dev/null 2>&1; then
-  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、create-ccw-session スキルの child-tdd-seam.md「dispatch された tdd のシーム」を読んでください。" >&2
+  echo "tdd-seam-policy: jq が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、dev-workflow の skills/review-dialogue/child-tdd-seam.md「dispatch された tdd のシーム」を読んでください。" >&2
   exit 1
 fi
 
@@ -60,8 +60,8 @@ if [[ "$FLOWS_THAT_OPEN_A_PR" != *" ${skill} "* ]]; then
   [ -n "$skill" ] && grep -Fxq -- "$skill" <<<"$extra" || exit 0
 fi
 
-section="${root}/skills/create-ccw-session/child-tdd-seam.md"
-dispatch="${root}/skills/create-ccw-session/child-review-dispatch.md"
+section="${root}/skills/review-dialogue/child-tdd-seam.md"
+dispatch="${root}/skills/review-dialogue/child-review-dispatch.md"
 standards="${root}/skills/review-dialogue/standards.md"
 
 msg=""
