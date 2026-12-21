@@ -1,6 +1,6 @@
-"""往復の今ラウンドの事実（今の段・ポーク・未消化のチェックイン・送った確認・消した予約）を、セッションの記録から 1 度だけ引く。
+"""往復の今ラウンドの事実（今の段・ポーク・未消化のチェックイン・送った確認・消した予約。`end` が警告する規則の外の予約も）を、セッションの記録から 1 度だけ引く。
 
-規則は 1 つ: 失敗した呼び出し（`is_error`）は無かったことにする。`roundtrip` の `close` / `wait` / `end` は、すべてこの事実を読む（判断 0008）。
+規則は 1 つ: 失敗した呼び出し（`is_error`）は無かったことにする。`roundtrip` の `close` / `wait` / `end` は、記録の読みをすべてここに任せる（判断 0008）。
 """
 
 from __future__ import annotations
@@ -37,18 +37,26 @@ class RoundFacts:
     pending_poke: bool  # 最後のチェックインより後に、成功したポークがある（`close` が途中で止まった）
     deleted: frozenset[str]  # 消した（`delete_trigger` が成功した）予約の id
     messages: tuple[transcript.Call, ...]  # 成功した `send_message`
+    outside_rule: tuple[transcript.Call, ...]  # 名前が往復の規則の外の、成功した `send_later`（`end` が警告する）
 
     @classmethod
     def read(cls, record: transcript.Record, pr: int) -> RoundFacts:
         sends = [c for c in record.calls("send_later") if not c.is_error]
         triggers = [c for c in record.calls("create_trigger") if not c.is_error]
-        checkins = tuple(c for c in sends if (n := name_of(c)) and n.pr == pr and n.kind == "checkin")
-        firsts = [c.line for c in checkins if name_of(c).step == 1]  # type: ignore[union-attr]
+        named = [(c, n) for c in sends if (n := name_of(c)) and n.pr == pr and n.kind == "checkin"]
+        checkins = tuple(c for c, _ in named)
+        firsts = [c.line for c, n in named if n.step == 1]
         last_checkin = checkins[-1].line if checkins else -1
         pending = any(_is_poke(c, pr) and c.line > last_checkin for c in triggers)
         deleted = frozenset(str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error)
         messages = tuple(c for c in record.calls("send_message") if not c.is_error)
-        return cls(pr, checkins, firsts[-1] if firsts else -1, _round_pokes(sends, triggers, pr), pending, deleted, messages)
+        outside = tuple(c for c in sends if name_of(c) is None)
+        return cls(pr, checkins, firsts[-1] if firsts else -1, _round_pokes(sends, triggers, pr), pending, deleted, messages, outside)
+
+    @property
+    def first_close(self) -> bool:
+        """この PR で最初の `close` か（記録に、この PR の段 1 のチェックインがまだ無い）。"""
+        return self.start < 0
 
     def sent_confirmation(self, partner: str) -> bool:
         """今ラウンドに、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""

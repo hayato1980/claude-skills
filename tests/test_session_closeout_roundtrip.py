@@ -761,7 +761,7 @@ def test_wait_finds_the_poke_when_a_failed_first_checkin_comes_right_before_the_
 def test_wait_asks_the_partner_again_when_the_earlier_confirmation_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                            capsys: pytest.CaptureFixture[str]) -> None:
     failed_ask = _failed("ask", "send_message", {"session_id": "session_rev", "message": "m"})
-    events = [*_waiting(4, None)[:-1], *failed_ask, *_sent("s5", 4), START,
+    events = [*_waiting(4, None)[:-1], *failed_ask, START,
               *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
@@ -778,3 +778,33 @@ def test_close_rerun_does_not_poke_again_when_the_poke_succeeded_but_the_checkin
     assert rc == 0
     assert [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"]
     assert out[-1] == "next-checkin 2026-12-12T10:05:00Z"
+
+
+def test_wait_rerun_after_a_failed_retry_poke_fires_the_retry_and_the_next_step_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 撃ち直しの `create_trigger` が失敗して止まった記録（次の段の `send_later` は呼んでいない）。
+    events = [*_waiting(1, None)[:-1], *_failed("k2", "create_trigger", POKE_ARGS), START,
+              *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("FAILED"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0
+    assert [_do(line)[0] for line in out if line.startswith("do ")] == ["create_trigger", "send_later"]
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
+
+
+def test_close_rerun_after_a_failed_delete_deletes_the_same_checkin_and_pokes_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 1 回目の `close` は最初の `delete_trigger` が失敗して止まった記録（ポークと 1/4 は呼んでいない）。
+    first_run = [*_sent("s0", 3, "trig_old"), *_failed("del", "delete_trigger", {"trigger_id": "trig_old"})]
+    write_transcript(tmp_path, monkeypatch, [*first_run, *_fixer_found()])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
+    assert [_do(line)[0] for line in out if line.startswith("do ")] == ["delete_trigger", "create_trigger", "send_later"]
+
+
+def test_the_do_lines_next_step_says_to_stop_at_the_first_failed_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    _, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert "最初に失敗した" in _next_steps(err)[0]

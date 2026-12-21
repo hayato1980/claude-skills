@@ -6,7 +6,7 @@
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
-`run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が失敗したら（拒否を含む）、同じサブコマンドを再実行する。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。
+`run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が最初に失敗した行で止め、残りは呼ばずに同じサブコマンドを再実行する（拒否を含む）。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。失敗が常に最後の行になるので、`wait` が前の段を消さずに次の段を張る前提も崩れない。
 終了コード: 0 = 判定 / 2 = 呼び足し（loop.py）/ 1 = 人へ渡す。
 標準エラーに、状態ごとの次の動きを `次:` で始まる行で出す（標準出力の行頭の語・終了コードとは独立）。
 """
@@ -29,7 +29,7 @@ from .threads import FetchThreads, count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts, trigger_id
 from .loop import ROUNDTRIP_STEPS, Ask, Handoff, Need, Results, Solve, TranscriptResults, gather, steps_for
-from .triggers import LADDER, checkin_name, parse_name, poke_name
+from .triggers import LADDER, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
@@ -74,7 +74,7 @@ def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now
     pr = facts.pr
     if o is None:
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    if role == "fixer" and facts.start < 0:  # この PR で最初の `close`
+    if role == "fixer" and facts.first_close:
         # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
         return Plan(("none", *_checkin(pr, role, 1, now)))
     if facts.pending_poke:  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
@@ -93,11 +93,11 @@ def _delete_own_checkin(facts: RoundFacts) -> tuple[str, ...]:
     return () if isinstance(tid, NoCheckin) else (_do("delete_trigger", {"trigger_id": tid}),)
 
 
-def _outside_rule(record: transcript.Record, facts: RoundFacts, now: datetime) -> list[str]:
+def _outside_rule(facts: RoundFacts, now: datetime) -> list[str]:
     """名前が往復の規則の外で、記録の中で消されていない、まだ起動していない `send_later` の警告。`end` は名前の規則でしか自分の予約を探さないので拾えず、アーカイブ後に届く。
     起動時刻（結果の `fire_at`）が今より前なら起動済みで届かないので出さない。読めないときは出す。"""
     out: list[str] = []
-    for c in record.calls("send_later"):
+    for c in facts.outside_rule:
         name = str(c.input.get("name", ""))
         try:
             text = transcript.result_text(c.text)
@@ -105,16 +105,16 @@ def _outside_rule(record: transcript.Record, facts: RoundFacts, now: datetime) -
             text = ""
         tid = results_mod.read_trigger_id(text)
         fire_at = results_mod.read_fire_at(text)
-        if c.is_error or parse_name(name) or tid in facts.deleted or (fire_at is not None and fire_at <= now):
+        if tid in facts.deleted or (fire_at is not None and fire_at <= now):
             continue
         out.append(f"warn {tid or '(id を読めない)'} 名前（{name or '無し'}）が往復の規則の外で `end` は拾えない。往復の予約なら `delete_trigger` で手で消す（往復と無関係なら無視してよい）")
     return out
 
 
-def end(record: transcript.Record, facts: RoundFacts, now: datetime) -> Plan:
+def end(facts: RoundFacts, now: datetime) -> Plan:
     own = facts.own_checkin()
     head = (f"nothing {own.why}",) if isinstance(own, NoCheckin) else (_do("delete_trigger", {"trigger_id": own}),)
-    return Plan((*head, *_outside_rule(record, facts, now)))
+    return Plan((*head, *_outside_rule(facts, now)))
 
 
 def _hold_owner_merge(facts: RoundFacts) -> Plan:
@@ -201,7 +201,7 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
                         repo=env.repo, self_id=self_id, auto=True)
             return results, lambda r: close(r, facts, o, args.role, now)
         if args.action == "end":
-            return results, lambda r: end(record, facts, now)
+            return results, lambda r: end(facts, now)
         if args.owner_merge_pending:
             return results, lambda r: _hold_owner_merge(facts)
         def count_open_threads() -> int:

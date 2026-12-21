@@ -79,7 +79,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
-- **`do` 行が失敗したら、張り直さずに同じサブコマンドを再実行する。** 成功済みのポークは張り直されない。
+- **`do` 行が失敗したら、残りを呼ばず、手で張り直さずに同じサブコマンドを再実行する。**
 - **ポークの本文には PR 番号だけを載せる。** 一次情報は PR にあり、指摘の要約を載せると情報源が 2 つになって食い違う。
 - **`fire_trigger`・`ListAgents`・`SendMessage`（ハーネスのピアメッセージ）は使わない。** 相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
 
