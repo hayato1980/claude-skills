@@ -1,7 +1,7 @@
 """agent_doc.sh: docs/agents/*.md の「## 見出し」の下の箇条書き ``- `x` `` を読む（CLI を実行して確かめる）。
 
 必須か任意かは引数ではなく agent-headings.json（headings = 必須 / optional_headings = 任意）から引く。
-終了コード: 0 = 読めた（任意で無ければ何も出さず 0）/ 1 = ファイル無し・必須が無い・空・任意はあるのに空 / 3 = 用法エラー・一覧に無い見出し。
+終了コード: 0 = 読めた（任意で無ければ何も出さず 0）/ 1 = ファイル無し・必須が無い・空・任意はあるのに空・フェンスの外の行を取り出せない（python3 が動かない。任意の見出しでも 1）/ 3 = 用法エラー・一覧に無い見出し。
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SCRIPTS
+from conftest import CLOSING_FENCES, NON_CLOSING_FENCES, SCRIPTS
 
 SCRIPT = SCRIPTS / "agent_doc.sh"
 
@@ -119,19 +119,10 @@ def test_effort_rows_are_read_one_per_line(tmp_path: Path) -> None:
     assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high\n")
 
 
-# フェンスの中の `## x` は見出しにしない（runbook_section.lines と同じ規則）。フェンスの細部の正しさは
-# test_runbook_section.py が持つので、ここでは「agent_doc.sh が見出しとして読まない」ことだけを、規則の軸ごとに確かめる。
-FENCE_CASES = [
-    pytest.param("```", "```", id="backtick"),
-    pytest.param("~~~", "~~~", id="tilde"),
-    pytest.param("````", "````", id="long-open-long-close"),
-    pytest.param("```", "`````", id="close-longer-than-open"),
-    pytest.param("   ```", "   ```", id="indent-3"),
-]
-
-
+# フェンスの中の `## x` は見出しにしない（runbook_section.lines と同じ規則）。開き・閉じの組は conftest の共有表（CLOSING_FENCES /
+# NON_CLOSING_FENCES）。ここは「agent_doc.sh がその規則で読む」ことだけを確かめる。
 @pytest.mark.parametrize("heading", HEADINGS)
-@pytest.mark.parametrize(("opener", "closer"), FENCE_CASES)
+@pytest.mark.parametrize(("opener", "closer"), CLOSING_FENCES)
 def test_heading_inside_a_fence_is_not_a_heading(tmp_path: Path, heading: str, opener: str, closer: str) -> None:
     """フェンスの中の `## 見出し` は節の始まりにならず、その下の箇条書きも読まない。"""
     body = f"{opener}\n## {heading}\n- `inside`\n{closer}\n\n## {heading}\n- `outside`\n"
@@ -152,19 +143,13 @@ def test_a_bullet_inside_a_fence_is_not_read(tmp_path: Path, heading: str) -> No
 
 
 @pytest.mark.parametrize("heading", HEADINGS)
-@pytest.mark.parametrize(
-    ("opener", "closer"),
-    [
-        pytest.param("```", "~~~", id="other-char-does-not-close"),
-        pytest.param("````", "```", id="shorter-does-not-close"),
-        pytest.param("    ```", "    ```", id="indent-4-is-not-a-fence"),
-    ],
-)
-def test_a_fence_that_does_not_open_or_close_keeps_the_rule(tmp_path: Path, heading: str, opener: str, closer: str) -> None:
-    """閉じない・開かないフェンスの組は、規則どおりに読む。閉じない場合は、後ろの見出しも「中」になる。"""
+@pytest.mark.parametrize(("opener", "closer", "hides_following"), NON_CLOSING_FENCES)
+def test_a_fence_that_does_not_open_or_close_keeps_the_rule(
+    tmp_path: Path, heading: str, opener: str, closer: str, hides_following: bool
+) -> None:
+    """閉じない組は後ろの見出しも「中」になり、開かない組（インデント 4）は普通の行として読む。"""
     body = f"{opener}\n{closer}\n## {heading}\n- `x`\n"
-    expected = ["x"] if opener.startswith("    ") else []
-    assert read(tmp_path, body, heading).stdout.splitlines() == expected
+    assert read(tmp_path, body, heading).stdout.splitlines() == ([] if hides_following else ["x"])
 
 
 @pytest.mark.parametrize("heading", [JOBS])

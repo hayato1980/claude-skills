@@ -73,8 +73,8 @@ def declared_headings(entry: dict[str, object]) -> list[str]:
 
 def level_two_headings(doc: Path) -> set[str]:
     # 改行は LF だけで割る（CRLF の CR を行末に残す）。スキル側（awk / grep）が見る行と同じにするため。
-    # `lines` は行末の LF を残すので、見出しの文言からは LF だけを外す。
-    return {line[3:].removesuffix("\n") for _no, line, fenced in lines(doc.read_bytes().decode("utf-8")) if not fenced and line.startswith("## ")}
+    # `lines` は行末の LF を残すので、見出しの文言からは LF だけを外す。不正な UTF-8 は落とさずそのまま読む（agent_doc.sh と同じ）。
+    return {line[3:].removesuffix("\n") for _no, line, fenced in lines(doc.read_bytes().decode("utf-8", errors="surrogateescape")) if not fenced and line.startswith("## ")}
 
 
 def check(files: list[dict[str, object]], root: Path, ignore: set[str]) -> list[str]:
