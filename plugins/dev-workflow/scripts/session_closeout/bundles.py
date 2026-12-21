@@ -218,9 +218,15 @@ def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
     return False
 
 
-def should_stop(pages: list[Page], since: datetime | None) -> bool:
-    """続きがあっても、これ以上ページを読まずに判定してよいか（`is_truncated` か `is_older_than`）。判定はここの 1 か所。"""
-    return is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS) or is_older_than(pages, since)
+TRUNCATED = "truncated"
+OLDER = "older"
+
+
+def stop_reason(pages: list[Page], since: datetime | None) -> str | None:
+    """続きがあっても、これ以上ページを読まずに判定してよいなら、その理由（`TRUNCATED`: `is_truncated`、`OLDER`: `is_older_than`）。読み続けるなら None。判定はここの 1 か所。"""
+    if is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS):
+        return TRUNCATED
+    return OLDER if is_older_than(pages, since) else None
 
 
 def is_older_than(pages: list[Page], since: datetime | None) -> bool:
@@ -239,7 +245,7 @@ def next_after_id(pages: list[Page]) -> str | None:
 
     ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
     検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `should_stop` が 1 か所で判定する（呼ぶのは `listing.read_pages`（`counterpart` / `gate` / 既定の締め））。
+    打ち切るかどうかは `stop_reason` が 1 か所で判定する（呼ぶのは `listing.read_bundles`（`counterpart` / `gate` / 既定の締め））。
     """
     for i, page in enumerate(pages[:-1]):
         if not page.has_more:

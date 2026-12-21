@@ -15,13 +15,16 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from .bundles import (CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, Grouping, Page, bucket_short,
-                      fill_session_context, group, is_truncated, load_pages, next_after_id, validate_buckets)
+from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short, load_pages, next_after_id
 from .github import Fetch, FetchPr
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
-from .listing import read_details, read_pages
+from .listing import Policy, read_bundles
 from .loop import Report, Results, Solve, open_results
+
+
+# 締めは行の `session_context` を信じ、`status_bucket` を検証し、打ち切りを表に出す。全ページを読むので `limit` を大きく取る（呼び足しを増やさないため）。
+POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=True, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
 
 
 def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: dict[int, Verdict],
@@ -104,18 +107,8 @@ def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str |
     """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
 
     GitHub は、MCP の結果（ページと `get_session`）が揃った後にだけ読む（`loop.py` の「純粋関数」の例外）。"""
-    pages = read_pages(results, None, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
-    validate_buckets(pages)
-    truncated = is_truncated(pages, STOP_AFTER_ARCHIVED_SESSIONS)
     only_issues, only_prs = (set(args.issue) if args.issue else None), (set(args.pr) if args.pr else None)
-    truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
-
-    def regroup(p: list[Page]) -> Grouping:
-        return group(p, self_id, only_issues, repo, truncated_after=truncated_after, prs=only_prs)
-
-    grouping = regroup(pages)
-    if grouping.needs_context:
-        grouping = regroup(fill_session_context(pages, read_details(results, grouping.needs_context)))
+    grouping = read_bundles(results, None, policy=POLICY, self_id=self_id, issues=only_issues, repo=repo, prs=only_prs)
     states: dict[int, IssueState] = {}
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}
