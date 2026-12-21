@@ -35,10 +35,16 @@ def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         skill.write_text("---\nname: x\n---\n\n本文\n", encoding="utf-8")
 
 
-def _detail(tmp_path: Path, sid: str, *, archived: bool = False) -> Path:
+ISSUE_BRANCH = "claude/issue-72"
+
+
+def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str | None = None) -> Path:
     p = tmp_path / f"{sid}.json"
+    repo: dict[str, Any] = {"url": REPO_URL}
+    if revision is not None:
+        repo["revision"] = revision
     p.write_text(json.dumps({"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
-                             "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}}), encoding="utf-8")
+                             "session_context": {"sources": [{"git_repository": repo}]}}), encoding="utf-8")
     return p
 
 
@@ -91,17 +97,21 @@ def test_recorded_session_of_this_very_session_is_not_a_duplicate(tmp_path: Path
     assert _gate(capsys, "tdd", fetch, _detail(tmp_path, "cse_me")) == (0, ["pass"])
 
 
-@pytest.mark.parametrize(("recorded", "dispatching", "stops"), [
-    ("tdd", "tdd", True),
-    ("writing-for-agents", "tdd", True),  # 修正側は、フロー語が違っても同じブランチへ push する
-    ("review-dialogue", "tdd", False),  # レビュー側は push しない
-    ("tdd", "review-dialogue", False),
-    ("review-dialogue", "review-dialogue", True),
+@pytest.mark.parametrize(("recorded", "revision", "dispatching", "stops"), [
+    ("tdd", None, "tdd", True),
+    ("writing-for-agents", None, "tdd", True),  # 修正側は、フロー語が違っても同じブランチへ push する
+    ("review-dialogue", ISSUE_BRANCH, "tdd", False),  # レビュー側は push しない
+    ("tdd", ISSUE_BRANCH, "review-dialogue", False),
+    ("review-dialogue", ISSUE_BRANCH, "review-dialogue", True),
+    # 記録のフロー語と revision が食い違うとき、push する側かどうかは revision で決める（フロー語は同じフローかどうかにだけ使う）
+    ("tdd", ISSUE_BRANCH, "writing-for-agents", False),  # 記録は修正側のフロー語だが、revision は対象ブランチ＝レビュー側
+    ("review-dialogue", "main", "tdd", True),  # 記録はレビューのフロー語だが、revision は別＝push する側
+    ("tdd", ISSUE_BRANCH, "tdd", True),  # 同じフロー語なら、revision がレビュー側でも重複
 ])
-def test_which_recorded_flow_blocks_which_dispatch(tmp_path: Path, capsys: pytest.CaptureFixture[str], recorded: str,
-                                                   dispatching: str, stops: bool) -> None:
+def test_which_recorded_session_blocks_which_dispatch(tmp_path: Path, capsys: pytest.CaptureFixture[str], recorded: str,
+                                                      revision: str | None, dispatching: str, stops: bool) -> None:
     fetch = _recorded(DispatchRecord("session_A", recorded, "t"))
-    rc, out = _gate(capsys, dispatching, fetch, _detail(tmp_path, "session_A"))
+    rc, out = _gate(capsys, dispatching, fetch, _detail(tmp_path, "session_A", revision=revision))
     assert (rc == EXIT_STOP) is stops
     assert stops or out == ["pass"]
 

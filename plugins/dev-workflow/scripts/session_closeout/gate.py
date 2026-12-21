@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, fill_session_context, group, issue_branch, parse_timestamp, validate_buckets
-from .listing import read_details, read_pages, read_statuses
+from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, issue_branch, parse_timestamp
+from .listing import Policy, read_bundles, read_sessions
 from .judge import DispatchRecord, IssueState
 from .launch import Env, declare_common, launch
 from .loop import Results, Solve, Stop, Verdict, open_results
@@ -25,6 +25,9 @@ from .loop import Results, Solve, Stop, Verdict, open_results
 # 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
 REVIEW_FLOW = "review-dialogue"
+
+# 門は行の `session_context` を信じ、`status_bucket` を検証し、打ち切りは表に出さない（一覧は issue の作成時刻で切る）。
+POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=False)
 
 
 def find_skills(flow: str) -> list[Path]:
@@ -69,13 +72,7 @@ def solve(results: Results, o: Options) -> Verdict | Stop:
     if o.records:
         # dispatch の記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
         return _verdict(_stops(o, _recorded_duplicates(results, o)))
-    pages = read_pages(results, o.since)
-    validate_buckets(pages)
-    grouping = group(pages, o.self_id, {o.issue}, o.repo)
-    if grouping.needs_context:
-        details = read_details(results, grouping.needs_context)
-        pages = fill_session_context(pages, details)
-        grouping = group(pages, o.self_id, {o.issue}, o.repo)
+    grouping = read_bundles(results, o.since, policy=POLICY, self_id=o.self_id, issues={o.issue}, repo=o.repo)
     return _verdict(_stops(o, _listed_duplicates(grouping.bundles.get(o.issue, []), o)))
 
 
@@ -102,9 +99,11 @@ def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
 
 def _recorded_duplicates(results: Results, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
-    statuses = read_statuses(results, [r.session_id for r in recorded])
-    return [_duplicate_line(o, r.session_id, "記録あり")  for r in recorded
-            if statuses[r.session_id] != ARCHIVED and _blocks(o, r.flow == o.flow, r.flow != REVIEW_FLOW)]
+    sessions = read_sessions(results, [r.session_id for r in recorded])
+    # 同じフローかは記録のフロー語、push する側かは一覧の経路と同じく revision で決める。
+    return [_duplicate_line(o, r.session_id, "記録あり") for r in recorded
+            if sessions[r.session_id].status != ARCHIVED
+            and _blocks(o, r.flow == o.flow, not sessions[r.session_id].reviews(issue_branch(o.issue)))]
 
 
 def _stops(o: Options, duplicates: list[str]) -> list[str]:
