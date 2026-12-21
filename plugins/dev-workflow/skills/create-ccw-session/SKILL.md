@@ -50,9 +50,9 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 | 同上（任意） | `## effort 表に足す行` | 共通の effort 表に足す・上書きするフロー語の `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ共通の表だけで引く） |
 | 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。子がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー dispatch と push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧だけ） |
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
-| `docs/agents/issue-tracker.md` | — | 課題管理先の owner/repo |
+| `docs/agents/issue-tracker.md`（任意） | — | 課題管理先の owner/repo（ファイルが無ければ `## source_url` の owner/repo） |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行` と `## PR を開くフローに足す行` は任意**で、見出しが無ければ止めずに進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行`・`## PR を開くフローに足す行`・`docs/agents/issue-tracker.md` は任意**で、無ければ表に書いた扱いで進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
 
 ## 手順
 
