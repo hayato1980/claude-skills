@@ -9,7 +9,7 @@
 # プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
-# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|body-check|threads|trim-hook|self-archive|roundtrip|trigger-name|events|dispatch-record|gate] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
+# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [counterpart|body-check|threads|trim-hook|record-hook|self-archive|roundtrip|trigger-name|events|dispatch-record|gate] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
 set -euo pipefail
 
 readonly PLUGIN_KEY="dev-workflow@hayato"

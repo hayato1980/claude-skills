@@ -189,11 +189,12 @@ class TestHooksJson:
             "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "mcp__claude-code-remote__list_sessions": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh",
+            "mcp__claude-code-remote__create_session": "${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh",
             "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
         }
 
     def test_registered_scripts_exist_and_are_executable(self) -> None:
-        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
+        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "record-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
             assert os.access(HOOKS / name, os.X_OK), name
             assert os.access(HOOKS / "impl" / name, os.X_OK), name
 
