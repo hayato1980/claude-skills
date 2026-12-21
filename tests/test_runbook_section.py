@@ -6,7 +6,7 @@ from pathlib import Path
 
 from conftest import PLUGIN
 
-from runbook_section import lines, read_section
+from runbook_section import calls, duplicate_headings, lines, read_section, sections, span
 
 RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
 
@@ -110,3 +110,35 @@ def test_lines_は改行の_n_だけで行を割り_form_feed_や_u2028_では�
 
 def test_lines_は_crlf_の改行を行末に残す() -> None:
     assert lines("a\r\nb\r\n") == [(1, "a\r\n", False), (2, "b\r\n", False)]
+
+
+def test_calls_は_runbook_を引く呼び出しの見出しを出現順に返す() -> None:
+    text = (
+        '`<根>/scripts/runbook_section.py <base>/runbook.md "1. 一つ目"` を引く。\n'
+        '```bash\n<根>/scripts/runbook_section.py ./runbook.md "親"\n```\n'
+    )
+    assert calls(text) == ["1. 一つ目", "親"]
+
+
+def test_calls_は_runbook_以外の文書への呼び出しと呼び出しの無い文書に何も返さない() -> None:
+    assert calls('runbook_section.py <base>/other.md "A"\n') == []
+    assert calls("runbook_section.py には触れない\n") == []
+
+
+def test_span_は見出しと下位の見出しの添字を返し_同じ階層以上で終わる(tmp_path: Path) -> None:
+    found = sections(doc(tmp_path, "# T\n## A\n### A-1\n#### A-1-1\n### A-2\n## B\n"))
+    titles = [title for _level, title, _line, _body in found]
+    assert titles == ["T", "A", "A-1", "A-1-1", "A-2", "B"]
+    assert span(found, titles.index("A")) == range(1, 5)
+    assert span(found, titles.index("A-1")) == range(2, 4)
+    assert span(found, titles.index("B")) == range(5, 6)
+    assert span(found, titles.index("T")) == range(0, 6)
+
+
+def test_duplicate_headings_は階層を問わず同名の見出しを一度ずつ返す(tmp_path: Path) -> None:
+    path = doc(tmp_path, "## A\n本文\n### B\n## C\n### B\n## A\n### B\n")
+    assert duplicate_headings(path) == ["A", "B"]
+
+
+def test_duplicate_headings_は同名が無ければ空でフェンス内の見出し風の行は数えない(tmp_path: Path) -> None:
+    assert duplicate_headings(doc(tmp_path, "## A\n```\n## A\n```\n## B\n")) == []

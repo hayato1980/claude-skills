@@ -97,6 +97,7 @@ run link-anchors python scripts/ci/check_link_anchors.py --root .
 run runbook-section-calls-review-dialogue python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run runbook-section-calls-child-review-dispatch python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run runbook-uncalled-sections python scripts/ci/check_runbook_uncalled_sections.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md --reached-by plugins/dev-workflow/skills/review-dialogue/SKILL.md --reached-by plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md --reached-by plugins/dev-workflow/skills/review-dialogue/runbook.md
+run runbook-duplicate-headings python scripts/ci/check_runbook_duplicate_headings.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run injected-rules python scripts/ci/check_injected_rules.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run decision-numbers decision_numbers

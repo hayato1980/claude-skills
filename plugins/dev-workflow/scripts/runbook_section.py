@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _LINE = re.compile(r"[^\n]*\n|[^\n]+")
+_CALL = re.compile(r'runbook_section\.py\s+\S*runbook\.md\s+"([^"]+)"')
 
 
 def lines(text: str) -> list[tuple[int, str, bool]]:
@@ -36,6 +38,11 @@ def lines(text: str) -> list[tuple[int, str, bool]]:
     return out
 
 
+def calls(text: str) -> list[str]:
+    """`runbook_section.py <…>/runbook.md "<見出し>"` の呼び出しの見出しを、出現順に返す。手順書が runbook の節を引く書き方の規則。"""
+    return _CALL.findall(text)
+
+
 def sections(path: Path) -> list[tuple[int, str, str, list[str]]]:
     """(階層, 見出しの文言, 見出しの行, 本文の行)。本文は次の見出し（階層を問わない）の手前まで。フェンス内の行は見出しにしない。"""
     out: list[tuple[int, str, str, list[str]]] = []
@@ -47,17 +54,30 @@ def sections(path: Path) -> list[tuple[int, str, str, list[str]]]:
     return out
 
 
+def span(found: list[tuple[int, str, str, list[str]]], index: int) -> range:
+    """`sections` の `index` 番目の節が占める添字の範囲。見出し自身から、同階層以上の次の見出しの手前まで（下の階層は含む）。"""
+    level = found[index][0]
+    end = index + 1
+    while end < len(found) and found[end][0] > level:
+        end += 1
+    return range(index, end)
+
+
+def duplicate_headings(path: Path) -> list[str]:
+    """同じ文言の見出しを 2 つ以上持つ文言（階層は問わない）を、最初に現れた順に 1 度ずつ返す。`read_section` は最初の 1 つしか返せないので、同名の 2 つ目以降は引けない。"""
+    counts = Counter(title for _level, title, _line, _body in sections(path))
+    return [title for title, n in counts.items() if n > 1]
+
+
 def read_section(path: Path, heading: str) -> str:
     """`heading` と文言が一致する最初の見出しの次の行から、同階層以上の次の見出しの手前までを返す。無ければ空文字。"""
     found = sections(path)
-    for i, (level, title, _line, body) in enumerate(found):
+    for i, (_level, title, _line, body) in enumerate(found):
         if title != heading:
             continue
         text = list(body)
-        for sub_level, _sub_title, sub_line, sub_body in found[i + 1 :]:
-            if sub_level <= level:
-                break
-            text += [sub_line, *sub_body]
+        for j in span(found, i)[1:]:
+            text += [found[j][2], *found[j][3]]
         return "".join(text)
     return ""
 

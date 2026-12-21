@@ -20,10 +20,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
-from runbook_section import lines, read_section
+from runbook_section import calls, lines, read_section
 
 LINK = re.compile(r"\]\(\.?/?runbook\.md[^)]*\)")
-CALL = re.compile(r'runbook_section\.py\s+\S*runbook\.md\s+"([^"]+)"')
 WHOLE_READ = re.compile(r"通して読む|\d+\s*[〜~-]\s*\d+\s*行を読む")
 
 
@@ -49,9 +48,9 @@ def check(skill: Path, runbook: Path) -> list[str]:
     text = skill.read_text(encoding="utf-8")
     problems = []
     for no, para in paragraphs(text):
-        if LINK.search(para) and not CALL.search(para):
+        if LINK.search(para) and not calls(para):
             problems.append(f"{skill}:{no}: runbook を指す段落に runbook_section.py の呼び出しが無い")
-        for heading in CALL.findall(para):
+        for heading in calls(para):
             if not read_section(runbook, heading).strip():
                 problems.append(f"{skill}:{no}: runbook に見出し「{heading}」が無い")
     for m in WHOLE_READ.finditer(text):
