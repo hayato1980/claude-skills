@@ -721,3 +721,60 @@ def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_p
     assert rc == 0 and out[0].split()[0] == "nothing" and out[1].startswith("warn trig_wait ")
     steps = _next_steps(err)
     assert len(steps) == 2 and "拾えない" in steps[0] and "消すものは無い" in steps[1]
+
+
+# --- 失敗した呼び出しは、今ラウンドの事実に数えない ---
+
+def _failed(call_id: str, tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
+    return [tool_call(tool, call_id, args), tool_result(call_id, "failed", is_error=True)]
+
+
+def _failed_send_later(call_id: str, step: int) -> list[dict[str, Any]]:
+    return _failed(call_id, "send_later", {"delay_minutes": 5, "message": "m", "name": f"[往復] PR #95 チェックイン {step}/4"})
+
+
+def test_wait_does_not_count_a_failed_checkin_as_the_last_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    events = [*_waiting(2, None)[:-1], *_failed_send_later("s3", 3), START,
+              *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 3/4"
+
+
+def test_wait_does_not_count_a_failed_poke_as_the_last_poke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    events = [*_poked("k1", "trig_poke1"), *_sent("s1", 1), *_failed("k2", "create_trigger", POKE_ARGS), START]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out[0]) == (2, 'call get_trigger {"trigger_id":"trig_poke1"}')
+
+
+def test_wait_finds_the_poke_when_a_failed_first_checkin_comes_right_before_the_retried_one(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    events = [*_poked("k1", "trig_poke1"), *_failed_send_later("s0", 1), *_sent("s1", 1), START]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert (rc, out[0]) == (2, 'call get_trigger {"trigger_id":"trig_poke1"}')
+
+
+def test_wait_asks_the_partner_again_when_the_earlier_confirmation_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    failed_ask = _failed("ask", "send_message", {"session_id": "session_rev", "message": "m"})
+    events = [*_waiting(4, None)[:-1], *failed_ask, *_sent("s5", 4), START,
+              *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
+    assert rc == 0 and _do(out[0])[0] == "send_message" and _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4"
+
+
+def test_close_rerun_does_not_poke_again_when_the_poke_succeeded_but_the_checkin_failed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    first_run = [*_sent("s0", 3, "trig_old"), *_x("del", "delete_trigger", {"trigger_id": "trig_old"}, "ok"),
+                 *_x("k1", "create_trigger", {**POKE_ARGS, "name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix"}, envelope({"trigger": {"id": "trig_poke1"}})),
+                 *_failed_send_later("s1", 1)]
+    write_transcript(tmp_path, monkeypatch, [*first_run, *_fixer_found()])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    assert [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"]
+    assert out[-1] == "next-checkin 2026-12-12T10:05:00Z"
