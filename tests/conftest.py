@@ -34,6 +34,24 @@ REMOTE_URL_FORMS = (
 UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
 
 
+# フェンスの規則の細部（開き・閉じの組）。`agent_doc.sh` と `check_agent_headings.py` の 2 つのテストが同じ表を使う。
+# 規則そのもの（`runbook_section.lines`）の正しさは test_runbook_section.py が持ち、ここは「利用側がその規則で読む」ことの確認用。
+# 閉じる組: 開きと閉じの後ろの行はフェンスの外に戻る。
+CLOSING_FENCES = (
+    pytest.param("```", "```", id="backtick"),
+    pytest.param("~~~", "~~~", id="tilde"),
+    pytest.param("````", "````", id="long-open-long-close"),
+    pytest.param("```", "`````", id="close-longer-than-open"),
+    pytest.param("   ```", "   ```", id="indent-3"),
+)
+# 閉じない・開かない組: (開き, 閉じのつもりの行, その後ろの行がフェンスの中に隠れるか)。
+NON_CLOSING_FENCES = (
+    pytest.param("```", "~~~", True, id="other-char-does-not-close"),
+    pytest.param("````", "```", True, id="shorter-does-not-close"),
+    pytest.param("    ```", "    ```", False, id="indent-4-is-not-a-fence"),
+)
+
+
 # check_all.sh が読む環境変数。ここに足せば、check_all.sh を流すテストの env から全部外れる。
 CHECK_ALL_ENV_VARS = ("CHECK_HISTORY_BASE", "CHECK_DIFF_BASE", "CHECK_PR_NUMBER", "CHECK_GITHUB_TOKEN", "GITHUB_TOKEN")
 
