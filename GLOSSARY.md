@@ -34,10 +34,10 @@ _Avoid_: 実行行
 
 **次にやること行**:
 `ready_wait_merge.sh` が最後の `result:` 行の直前に出す 1 行（`do <文>` か `judge <文>`）。`do` は条件を持たずそのまま行う操作、`judge` は分岐や中身の判断を含み文書の基準で決める操作。文は `ready_wait_merge.words` の第 4 列。`roundtrip` の `do` 行（`do <tool> <json>`、引数のまま呼ぶ）とは形も扱いも別で、行頭の語が同じだけ。
-_Avoid_: do 行（`roundtrip` の行を指す語）、次の動きの行（`counterpart`・`roundtrip` の標準エラーの `次:` 行を指す語）
+_Avoid_: do 行（`roundtrip` の行を指す語）、次の動きの行（`loop.py` に乗るサブコマンドの標準エラーの `次:` 行を指す語）
 
 **次の動きの行**:
-`counterpart` と `roundtrip` が標準エラーに出す、`次:` で始まる行。出力の状態（呼び足し・判定・人へ渡す）ごとに、呼び手が次に何をするかを言う。標準出力の行頭の語と終了コードとは別に出る（→ 判断 0018）。`ready_wait_merge.sh` の次にやること行とは別。
+`loop.py` に乗る全サブコマンド（`counterpart`・`roundtrip`・`gate`・既定の締め・`self-archive`）が標準エラーに出す、`次:` で始まる行。呼び足しの行は全サブコマンドが出し、判定と人へ渡す行は `counterpart` と `roundtrip` だけが出す。呼び手が次に何をするかを言う。標準出力の行頭の語と終了コードとは別に出る（→ 判断 0018）。`ready_wait_merge.sh` の次にやること行とは別。
 _Avoid_: 次にやること行（`ready_wait_merge.sh` の行を指す語）、次行
 
 **起点**:

@@ -311,6 +311,35 @@ def test_record_mode_asks_for_the_first_page_and_names_the_cursor(
     assert out == ['call list_sessions {"mine":true,"limit":%d}' % LIST_SESSIONS_LIMIT, "rerun --cursor r-t0"]
 
 
+def _next_steps(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("次:")]
+
+
+def test_a_call_asked_in_record_mode_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo_skill(tmp_path, "tdd")
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_events", "t0"), tool_result("t0", "ok")])
+    rc, _, err = _record_gate(capsys)
+    steps = _next_steps(err)
+    assert rc == 2 and len(steps) == 1 and "引数のまま" in steps[0] and "rerun 行" in steps[0]
+
+
+def test_a_call_asked_from_files_says_to_add_the_saved_file_to_the_arguments(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd")
+    rc, out, err = _gate_since(tmp_path, capsys, ["2026-12-04T10:00:00Z"])
+    steps = _next_steps(err)
+    assert rc == 2 and out.splitlines()[-1] == "append-file"
+    assert len(steps) == 1 and "引数のまま" in steps[0] and "ファイル" in steps[0] and "rerun" not in steps[0]
+
+
+def test_a_verdict_adds_no_next_step_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd")
+    assert _next_steps(_gate(tmp_path, capsys, "tdd")[2]) == []
+    rc, _, err = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])])
+    assert rc == EXIT_STOP and _next_steps(err) == []
+
+
 def test_record_mode_asks_for_get_session_of_a_row_without_context_and_then_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

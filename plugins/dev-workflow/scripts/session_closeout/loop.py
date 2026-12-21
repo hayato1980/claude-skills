@@ -137,7 +137,7 @@ def steps_for(table: dict[str, str], words: Iterable[str]) -> tuple[str, ...]:
 
 
 def say_next_steps(enabled: bool, *lines: str) -> None:
-    """次の動きの行を標準エラーに出す（`enabled` のサブコマンドだけ。`counterpart` と `roundtrip`）。"""
+    """次の動きの行を標準エラーに出す（`enabled` のときだけ）。判定と人へ渡す行の `enabled` は `counterpart` と `roundtrip` だけが真。呼び足しの行は常に出す。"""
     if enabled:
         for line in lines:
             print(line, file=sys.stderr)
@@ -151,7 +151,7 @@ def gather(results: Results, needs: list[Need]) -> None:
 
 
 def drive(solve: Solve, results: Results, *, with_next_steps: bool = False) -> int:
-    """`with_next_steps` が真なら、出力の状態ごとの次の動きを標準エラーに足す。"""
+    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_next_steps` が真なら、判定と人へ渡す行の次の動きも足す。"""
     try:
         try:
             out = solve(results)
@@ -171,7 +171,7 @@ def drive(solve: Solve, results: Results, *, with_next_steps: bool = False) -> i
         say_next_steps(with_next_steps, HANDOFF_STEP)
         return EXIT_HANDOFF
     print("\n".join([*(n.line() for n in needs), last]))
-    say_next_steps(with_next_steps, RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP)
+    say_next_steps(True, RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP)
     return EXIT_CALL
 
 
