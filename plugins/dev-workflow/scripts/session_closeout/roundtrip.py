@@ -213,4 +213,4 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
 
         return results, lambda r: wait(r, facts, args.role, now, count_open_threads)
 
-    return launch(args, setup, with_next_steps=True)
+    return launch(args, setup, with_verdict_steps=True)

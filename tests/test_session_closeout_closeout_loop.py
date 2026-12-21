@@ -51,6 +51,26 @@ def test_first_run_asks_for_the_session_list_and_names_the_cursor_to_rerun_with(
     assert (rc, out) == (2, [CALL_LIST, "rerun --cursor start"])
 
 
+def _next_steps(err: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith("次:")]
+
+
+def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, _, err = _closeout(capsys)
+    steps = _next_steps(err)
+    assert rc == 2 and len(steps) == 1 and "引数のまま" in steps[0] and "rerun 行" in steps[0]
+
+
+def test_the_table_adds_no_next_step_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    result = _page([_row("impl", ["tdd", "issue-7"])])
+    write_transcript(tmp_path, monkeypatch, [START, tool_call("list_sessions", "l1", LIST_ARGS), tool_result("l1", result)])
+    rc, _, err = _closeout(capsys, "--cursor", "start")
+    assert rc == 0 and _next_steps(err) == []
+
+
 def _page(rows: list[dict[str, Any]], *, has_more: bool = False, last_id: str = "x") -> str:
     return envelope({"data": rows, "has_more": has_more, "last_id": last_id})
 

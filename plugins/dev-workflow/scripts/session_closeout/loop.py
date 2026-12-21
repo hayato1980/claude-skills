@@ -137,7 +137,7 @@ def steps_for(table: dict[str, str], words: Iterable[str]) -> tuple[str, ...]:
 
 
 def say_next_steps(enabled: bool, *lines: str) -> None:
-    """次の動きの行を標準エラーに出す（`enabled` のサブコマンドだけ。`counterpart` と `roundtrip`）。"""
+    """次の動きの行を標準エラーに出す（`enabled` のときだけ）。"""
     if enabled:
         for line in lines:
             print(line, file=sys.stderr)
@@ -150,8 +150,8 @@ def gather(results: Results, needs: list[Need]) -> None:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results, *, with_next_steps: bool = False) -> int:
-    """`with_next_steps` が真なら、出力の状態ごとの次の動きを標準エラーに足す。"""
+def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False) -> int:
+    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。"""
     try:
         try:
             out = solve(results)
@@ -160,18 +160,18 @@ def drive(solve: Solve, results: Results, *, with_next_steps: bool = False) -> i
             last = results.rerun(needs)
         else:
             print(out.line())
-            say_next_steps(with_next_steps, *out.next_steps())
+            say_next_steps(with_verdict_steps, *out.next_steps())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
     except Handoff as e:
         print(e, file=sys.stderr)
-        say_next_steps(with_next_steps, e.step)
+        say_next_steps(with_verdict_steps, e.step)
         return EXIT_HANDOFF
     except (OSError, ValueError, KeyError) as e:
         print(f"結果を読めない: {e}", file=sys.stderr)
-        say_next_steps(with_next_steps, HANDOFF_STEP)
+        say_next_steps(with_verdict_steps, HANDOFF_STEP)
         return EXIT_HANDOFF
     print("\n".join([*(n.line() for n in needs), last]))
-    say_next_steps(with_next_steps, RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP)
+    print(RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP, file=sys.stderr)
     return EXIT_CALL
 
 
