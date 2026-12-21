@@ -7,7 +7,7 @@
 
 | プラグイン | 中身 |
 |---|---|
-| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 5 本（`pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
+| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 6 本（`pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions` / `record-dispatch`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
 
 ## 導入する
 
@@ -58,11 +58,13 @@
 | `docs/agents/dev-workflow.md` | `deny-mattpocock-implement` hook | `## /implement` の下に `止める: はい`（または `いいえ`）。無ければ止めない |
 | `docs/agents/plugin-update.md` | `update-plugins` hook | `## 更新するプラグイン` の下に `- \`プラグイン名@マーケットプレイス名\`` の箇条書き。**`dev-workflow@hayato` 自身は常に更新し、書いた一覧はそこに足される**（他のプラグインを更新したいときだけ書く。無ければ自身だけ） |
 
-**表の「任意」の 2 種類と、改名の移行期間（`plugins/dev-workflow/agent-headings.json` のキー）**: 見出しチェックは、表の見出しをすべて「あること」として求める。例外は次の 3 つで、混同しないこと。
+**表の「任意」の 2 種類と、改名の移行期間、値の形（`plugins/dev-workflow/agent-headings.json` のキー）**: 見出しチェックは、表の見出しをすべて「あること」として求める。例外は次の 3 つで、混同しないこと。読み取りの規則（見出しの完全一致・フェンス内を読まない・重複見出しの連結・旧い名前・必須と任意）は `plugins/dev-workflow/scripts/agent_doc.py` が 1 か所で持ち、チェックも `agent_doc.sh`・hook も同じものを呼ぶ。
 
 - `optional: true`（ファイル単位）: **ファイル自体が無くてよい**。ファイルがあるなら、その `headings` はすべて要る。
 - `optional_headings`（見出し単位）: **ファイルはあるが、その見出しは無くてよい**。後から足した見出しで、まだ書いていない利用側リポの CI を落とさないため。無ければスキルは何もしない（例: `pr-merge-gate.md` の `## ready 前に実行するコマンド`・`## マージ後に main で流すコマンド`）。
 - `former_headings`（見出し → 旧い名前のリスト）: **改名した見出しの移行期間**。旧い名前のどれかがあれば、今の見出しがあるものとして通す。改名に追いついていない利用側リポの CI を落とさないため。スキルも旧い名前の節を読む（`check_heading_references.py` が、旧い名前もスキル本文と README の表にあることを求める）。利用側リポは今の見出しへ書き換えてよく、全リポが書き換えたらこのキーを外す。
+
+値の形は見出しごとに spec が宣言する。既定は `` - `値` `` の箇条書き。`value_keys`（見出し → キー名）に載せた見出しは `キー: 値` の行を読む（例: `## /implement` の `止める: はい`）。
 
 ### 各リポの CI から呼ぶもの
 

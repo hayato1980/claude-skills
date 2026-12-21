@@ -1,6 +1,6 @@
 """CLI（締めの判定）。先頭の語で別の問い合わせになり、語が無ければ既定の締めになる
 （`counterpart` → counterpart.py / `events` → events.py / `gate` → gate.py / `dispatch-record` → dispatch_record.py / `self-archive` → self_archive.py /
-`roundtrip` → roundtrip.py / `body-check` → body_check.py / `threads` → threads.py / `trigger-name` → triggers.py / `trim-hook` → trim_hook.py / 語なし → closeout.py）。
+`roundtrip` → roundtrip.py / `body-check` → body_check.py / `threads` → threads.py / `trigger-name` → triggers.py / `trim-hook` → trim_hook.py / `record-hook` → record_hook.py / 語なし → closeout.py）。
 
 どの問い合わせも、GitHub の読み書きは github.py の adapter が行う（token と書くものは github.py）。対象リポは `--repo`、無ければ `git remote origin`。
 呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。サブコマンドごとの引数・終了コードは、それぞれの `--help` が正本。
@@ -66,6 +66,10 @@ def main(argv: list[str] | None = None, fetch: Fetch | None = None, fetch_pr: Fe
         from .trim_hook import run as run_trim_hook
 
         return run_trim_hook(args_in[1:])
+    if args_in[:1] == ["record-hook"]:
+        from .record_hook import run as run_record_hook
+
+        return run_record_hook(sys.stdin.read(), _injected_or(post, _poster))
     if args_in[:1] == ["self-archive"]:
         from .self_archive import run as run_self_archive
 

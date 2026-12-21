@@ -38,17 +38,21 @@ LOG_FILE="${DEV_WORKFLOW_PLUGIN_UPDATE_LOG:-/tmp/dev-workflow-plugin-update.log}
 LOCK_FILE="${DEV_WORKFLOW_PLUGIN_UPDATE_LOCK:-/tmp/dev-workflow-plugin-update.lock}"
 
 # 更新対象を 1 行 1 件で標準出力に出す。自身が先頭、続いて設定の一覧（重複は除く）。
+# 設定の読み取り（見出し・フェンス・箇条書き・設定ファイルが無いとき）は scripts/agent_doc.sh が持つ
+# （tdd-seam-policy.sh と同じ入口）。読めない（python3 が無い等）ときは設定が無いときと同じに倒し、自分自身だけを出す。`プラグイン名@マーケットプレイス名` の形でない箇条書きは対象にしない。
 list_plugins() {
-  local config="${CLAUDE_PROJECT_DIR:-$PWD}/docs/agents/plugin-update.md"
+  local config="${CLAUDE_PROJECT_DIR:-$PWD}/docs/agents/plugin-update.md" reader values seen=" " plugin
+  reader="$(dirname "${BASH_SOURCE[0]}")/../../scripts/agent_doc.sh"
   printf '%s\n' "${SELF_PLUGIN}"
-  [ -f "${config}" ] || return 0
-  awk -v self="${SELF_PLUGIN}" '
-    /^## / { in_section = ($0 == "## 更新するプラグイン"); next }
-    in_section && /^- `[^`@ ]+@[^`@ ]+`/ {
-      s = $0; sub(/^- `/, "", s); sub(/`.*/, "", s)
-      if (s != self && !(s in seen)) { seen[s] = 1; print s }
-    }
-  ' "${config}" 2>/dev/null || true
+  # shellcheck disable=SC2016 # 正規表現のバッククォートで、展開しない
+  values="$(bash "${reader}" "${config}" "更新するプラグイン" 2>/dev/null | grep -E '^[^`@ ]+@[^`@ ]+$' || true)"
+  seen="${seen}${SELF_PLUGIN} "
+  while IFS= read -r plugin; do
+    [ -n "${plugin}" ] || continue
+    case "${seen}" in *" ${plugin} "*) continue ;; esac
+    seen="${seen}${plugin} "
+    printf '%s\n' "${plugin}"
+  done <<<"${values}"
 }
 
 run_update() {

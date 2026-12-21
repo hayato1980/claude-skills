@@ -7,7 +7,8 @@
   - 全語が `do` か `judge` と、空でない次にやること（第 3・4 列）を持つ。
   - スクリプトが出す語（`die <語>` と `RESULT="<語>"`）がすべて正本にあり、正本の語はすべてスクリプトが出す。
   - runbook 7-2c の表の第 1 列にある語らしいもの（バッククォートで囲んだ小文字とハイフンだけの語）は、すべて正本にあり、`judge` の語である。
-    表は `judge` の語の判断の基準だけを持つ（`do` の手順は正本の第 4 列だけが持つ）。全語の行が並ぶことは求めない。
+    表は `judge` の語の判断の基準だけを持つ（`do` の手順は正本の第 4 列だけが持つ）。`do` の語の行が並ぶことは求めない。
+  - `judge` の語はすべて、表の第 1 列にあり、正本の第 4 列は表（`7-2c`）の自分の語の行を指す（判断の基準は表だけが持つ）。
 
 終了コード: 0=一致 / 1=不一致 / 3=読めない。
 """
@@ -23,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-wo
 
 from runbook_section import read_section
 
-SECTION_HEADING = "7-2c. 結果が merged 以外のとき —— 結果の対応表"
+POINTER = "7-2c"
+SECTION_HEADING = f"{POINTER}. 結果が merged 以外のとき —— 結果の対応表"
 WORD = re.compile(r"^[a-z]+(?:-[a-z]+)*$")
 SCRIPT_WORDS = re.compile(r'(?:\bdie\s+|\bRESULT=")([a-z]+(?:-[a-z]+)*)')
 TICKED = re.compile(r"`([^`]+)`")
@@ -43,6 +45,8 @@ def read_words(path: Path) -> tuple[dict[str, int], set[str], list[str]]:
             problems.append(f"{path}: {word}: 第 3 列は do / judge、第 4 列は空でない次にやること")
         elif rest[0] == "judge":
             judge_words.add(word)
+            if POINTER not in rest[1] or f"`{word}`" not in rest[1]:
+                problems.append(f"{path}: {word}: judge の第 4 列は runbook {POINTER} の表の `{word}` の行を指す（判断の基準は表だけが持つ）")
     return words, judge_words, problems
 
 
@@ -73,6 +77,8 @@ def check(words_file: Path, script: Path, runbook: Path) -> list[str]:
         problems.append(f"{runbook}: 表の第 1 列にあって正本に無い語: {w}")
     for w in sorted((in_table & canonical.keys()) - judge_words):
         problems.append(f"{runbook}: 表の第 1 列に judge でない語がある（do の手順は正本だけが持つ）: {w}")
+    for w in sorted(judge_words - in_table):
+        problems.append(f"{runbook}: judge の語が表の第 1 列に無い（判断の基準は表だけが持つ）: {w}")
     return problems
 
 

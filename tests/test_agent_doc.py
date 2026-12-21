@@ -1,7 +1,7 @@
 """agent_doc.sh: docs/agents/*.md の「## 見出し」の下の箇条書き ``- `x` `` を読む（CLI を実行して確かめる）。
 
 必須か任意かは引数ではなく agent-headings.json（headings = 必須 / optional_headings = 任意）から引く。
-終了コード: 0 = 読めた（任意で無ければ何も出さず 0）/ 1 = ファイル無し・必須が無い・空・任意はあるのに空・フェンスの外の行を取り出せない（python3 が動かない。任意の見出しでも 1）/ 3 = 用法エラー・一覧に無い見出し。
+終了コード: 0 = 読めた（任意で無ければ何も出さず 0）/ 1 = ファイル無し・必須が無い・空・任意はあるのに空・読み取りが動かない（python3 が動かない。任意の見出しでも 1）/ 3 = 用法エラー・一覧に無い見出し。
 """
 
 from __future__ import annotations
@@ -175,7 +175,7 @@ def test_a_cr_after_the_heading_is_still_not_a_match_outside_fences(tmp_path: Pa
 
 @pytest.mark.parametrize("heading", [JOBS, LOCAL])
 def test_when_the_fence_reader_cannot_run_it_fails_closed_even_for_an_optional_heading(tmp_path: Path, heading: str) -> None:
-    """フェンスの外の行を取り出せない（python3 が動かない）ときは、読めたことにせず 1。任意の見出しでも「無い」扱いにしない。"""
+    """読み取りが動かない（python3 が動かない）ときは、読めたことにせず 1。任意の見出しでも「無い」扱いにしない。"""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool in ("bash", "jq", "awk", "dirname", "cat"):
@@ -189,4 +189,4 @@ def test_when_the_fence_reader_cannot_run_it_fails_closed_even_for_an_optional_h
         [str(bin_dir / "bash"), str(SCRIPT), str(doc), heading], capture_output=True, text=True, check=False, env={"PATH": str(bin_dir)}
     )
     assert (proc.returncode, proc.stdout) == (1, "")
-    assert "フェンス" in proc.stderr
+    assert "python3" in proc.stderr

@@ -418,3 +418,41 @@ def test_dispatch_rule_is_given_when_plugin_update_is_skipped(tmp_path: Path) ->
     proc, _, _ = run_session_start(tmp_path, update_to=None, extra_env={"DEV_WORKFLOW_SKIP_PLUGIN_UPDATE": "1"})
     context = additional_context(proc)
     assert context is not None and DISPATCH_RULE_MARK in context
+
+
+FENCED_CONFIG = """\
+## 更新するプラグイン
+
+- `alpha-skills@alpha`
+
+```markdown
+## 更新するプラグイン
+- `evil@m2`
+```
+
+- `beta-skills@alpha`
+"""
+
+
+def test_a_bullet_in_a_code_fence_is_example_code_and_is_not_updated(tmp_path: Path) -> None:
+    _, calls = run(tmp_path, config=FENCED_CONFIG)
+    assert "plugin update evil@m2" not in calls
+    assert calls[-2:] == ["plugin update alpha-skills@alpha", "plugin update beta-skills@alpha"]
+
+
+def test_a_bullet_that_is_not_plugin_at_marketplace_is_not_updated(tmp_path: Path) -> None:
+    _, calls = run(tmp_path, config="## 更新するプラグイン\n\n- `no-at-sign`\n- `a b@c`\n- `ok@m`\n")
+    assert calls[-1] == "plugin update ok@m" and "plugin update no-at-sign" not in calls
+
+
+def test_without_python3_only_this_plugin_is_updated(tmp_path: Path) -> None:
+    """読み取りが動かないときは「設定が無いとき」と同じ側（自分自身だけ更新）に倒す。"""
+    bindir = tmp_path / "pybin"
+    bindir.mkdir()
+    for tool in ("bash", "env", "sh", "dirname", "cat", "sed", "grep", "jq", "flock", "setsid", "sleep", "date", "mkdir", "tr", "head"):
+        if found := shutil.which(tool):
+            (bindir / tool).symlink_to(found)
+    (tmp_path / "bin").mkdir()
+    proc, calls = run(tmp_path, config=CONFIG, path=f"{tmp_path / 'bin'}:{bindir}")
+    assert proc.returncode == 0
+    assert calls == ["plugin marketplace update hayato", "plugin update dev-workflow@hayato"]

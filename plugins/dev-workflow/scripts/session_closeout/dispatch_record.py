@@ -37,6 +37,25 @@ def parse(comment_body: str) -> list[DispatchRecord]:
     return found
 
 
+def record(issue: int, session: str, flow: str, make_post: Callable[[str], Post], *, repo: str | None = None, at: str | None = None) -> int:
+    """記録を issue に 1 件書く。`dispatch-record` と hook `record-dispatch` が共有する入口。書けなければ stderr に出して 1。
+
+    `repo` が無ければ `git remote origin`、`at` が無ければ今。
+    """
+    try:
+        if not session.strip():
+            raise ValueError("--session が空。`create_session` の結果の id を渡す")
+        from .environment import default_repo
+
+        target = repo or default_repo()
+        when = at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        make_post(target)(issue, render(DispatchRecord(session.strip(), flow, when)))
+    except (OSError, ValueError) as e:
+        print(f"dispatch の記録を残せない: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def run(argv: list[str], make_post: Callable[[str], Post]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh dispatch-record", description=__doc__)
     ap.add_argument("--issue", type=int, required=True, help="dispatch した issue 番号")
@@ -45,16 +64,7 @@ def run(argv: list[str], make_post: Callable[[str], Post]) -> int:
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--at", help="dispatch した時刻（ISO 8601）。無ければ今")
     args = ap.parse_args(argv)
-    try:
-        if not args.session.strip():
-            raise ValueError("--session が空。`create_session` の結果の id を渡す")
-        from .environment import default_repo
-
-        repo = args.repo or default_repo()
-        at = args.at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        make_post(repo)(args.issue, render(DispatchRecord(args.session.strip(), args.flow, at)))
-    except (OSError, ValueError) as e:
-        print(f"dispatch の記録を残せない: {e}", file=sys.stderr)
-        return 1
-    print(f"recorded {args.session} on #{args.issue}")
-    return 0
+    rc = record(args.issue, args.session, args.flow, make_post, repo=args.repo, at=args.at)
+    if rc == 0:
+        print(f"recorded {args.session.strip()} on #{args.issue}")
+    return rc

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 
-from conftest import PLUGIN, SCRIPTS
+from conftest import PLUGIN
 
 from runbook_section import lines, read_section
 
@@ -112,24 +110,3 @@ def test_lines_は改行の_n_だけで行を割り_form_feed_や_u2028_では�
 
 def test_lines_は_crlf_の改行を行末に残す() -> None:
     assert lines("a\r\nb\r\n") == [(1, "a\r\n", False), (2, "b\r\n", False)]
-
-
-def _outside_fences_cli(path: Path) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run([sys.executable, str(SCRIPTS / "runbook_section.py"), "--outside-fences", str(path)], capture_output=True, check=False)
-
-
-def test_outside_fences_はフェンスの外の行だけを返す(tmp_path: Path) -> None:
-    path = doc(tmp_path, "## A\n```\n## 中\n```\n外\n~~~~\n中\n~~~\n中のまま\n~~~~\n末尾\n")
-    proc = _outside_fences_cli(path)
-    assert (proc.returncode, proc.stdout) == (0, "## A\n外\n末尾\n".encode())
-
-
-def test_outside_fences_は_cr_と不正な_utf8_をバイトのまま返す(tmp_path: Path) -> None:
-    path = tmp_path / "raw.md"
-    path.write_bytes(b"## A\r\n- `x`\xff\xfe\r\n```\r\n## B\r\n```\r\n")
-    proc = _outside_fences_cli(path)
-    assert (proc.returncode, proc.stdout) == (0, b"## A\r\n- `x`\xff\xfe\r\n")
-
-
-def test_outside_fences_は読めないファイルで非ゼロ(tmp_path: Path) -> None:
-    assert _outside_fences_cli(tmp_path / "無い.md").returncode != 0

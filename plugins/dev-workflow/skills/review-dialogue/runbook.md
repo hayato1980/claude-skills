@@ -79,6 +79,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
+- **`do` 行が失敗したら、残りを呼ばず、手で張り直さずに同じサブコマンドを再実行する。**
 - **ポークの本文には PR 番号だけを載せる。** 一次情報は PR にあり、指摘の要約を載せると情報源が 2 つになって食い違う。
 - **`fire_trigger`・`ListAgents`・`SendMessage`（ハーネスのピアメッセージ）は使わない。** 相手に届かない。実測の記録は [`review-dialogue-environment-facts.md`](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)（手順を変える前に読む）。
 
@@ -239,7 +240,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 **起動の形（7-2a も同じ）:** 上の形のまま、1 回の Bash 呼び出しで**単独**に叩く。`--plugin-root` は先頭に置く。先頭に `bash` を付けたり、`git checkout` / `git pull` と `&&` でつないだりしない。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器が `[Merge Without Review]` として拒否しうる。ブランチの準備は別の呼び出しで先に済ませる。**CI 待ちは最大 40 分**で Bash の前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる**。
 
-結果は **stdout の最後の `^result: ` で始まる行**の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」）。終了コードは成功が 0、失敗は常に 1。
+結果は **stdout の最後の `^result: ` で始まる行**の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」）。
 
 **結果の語ごとの動きはスクリプトの出力に従う。`judge` の行だけ、この文書の基準で決める。** `do` の行はそのまま行う（`merged` の修正側へのポークは[ポーク](#2-相手を起こすポーク)の形で張り、`roundtrip end` は[手順 3](#3-自己チェックインを張り直す)）。`judge` の行のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときは、`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その基準で決める（`<base>` はこのスキルの base directory）。
 

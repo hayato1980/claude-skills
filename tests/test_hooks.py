@@ -163,6 +163,29 @@ class TestDenyImplement:
         write_dev_workflow(tmp_path, body)
         assert run_deny(tmp_path, "/implement").returncode == 0
 
+    def test_a_line_in_a_code_fence_is_example_code_not_config(self, tmp_path: Path) -> None:
+        write_dev_workflow(tmp_path, "## /implement\n\n```\n止める: はい\n```\n")
+        assert run_deny(tmp_path, "/implement").returncode == 0
+        write_dev_workflow(tmp_path, "## /implement\n\n```\n止める: いいえ\n```\n止める: はい\n")
+        assert run_deny(tmp_path, "/implement").returncode == 2
+
+    def test_a_key_value_line_without_a_space_after_the_colon_does_not_block(self, tmp_path: Path) -> None:
+        write_dev_workflow(tmp_path, "## /implement\n\n止める:はい\n")
+        assert run_deny(tmp_path, "/implement").returncode == 0
+
+    def test_without_python3_the_hook_does_not_block(self, tmp_path: Path) -> None:
+        """読み取りが動かないときは「設定が無いとき」と同じ側（止めない）に倒す。"""
+        write_dev_workflow(tmp_path, ENABLED)
+        bindir = tmp_path / "nopy"
+        bindir.mkdir()
+        for tool in ("bash", "env", "dirname", "cat", "jq", "grep"):
+            if found := shutil.which(tool):
+                (bindir / tool).symlink_to(found)
+        env = {"PATH": str(bindir), "CLAUDE_PROJECT_DIR": str(tmp_path)}
+        payload = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "/implement"})
+        proc = subprocess.run([str(bindir / "bash"), str(DENY_HOOK)], input=payload, capture_output=True, text=True, check=False, env=env)
+        assert proc.returncode == 0
+
     @pytest.mark.parametrize(
         "prompt",
         ["/mattpocock-skills:implement-spec", "なぜ /implement は禁止？", "/tdd #1", "普通の依頼"],
@@ -189,11 +212,12 @@ class TestHooksJson:
             "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "mcp__claude-code-remote__list_sessions": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh",
+            "mcp__claude-code-remote__create_session": "${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh",
             "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
         }
 
     def test_registered_scripts_exist_and_are_executable(self) -> None:
-        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
+        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "record-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
             assert os.access(HOOKS / name, os.X_OK), name
             assert os.access(HOOKS / "impl" / name, os.X_OK), name
 
