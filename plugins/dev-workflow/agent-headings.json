@@ -36,6 +36,9 @@
       "headings": [
         "/implement"
       ],
+      "value_keys": {
+        "/implement": "止める"
+      },
       "optional": true
     },
     {
