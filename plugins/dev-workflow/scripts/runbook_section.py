@@ -76,8 +76,8 @@ def read_section(path: Path, heading: str) -> str:
         if title != heading:
             continue
         text = list(body)
-        for j in span(found, i)[1:]:
-            text += [found[j][2], *found[j][3]]
+        for _sub_level, _sub_title, sub_line, sub_body in found[i + 1 : span(found, i).stop]:
+            text += [sub_line, *sub_body]
         return "".join(text)
     return ""
 
