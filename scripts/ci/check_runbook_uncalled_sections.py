@@ -18,24 +18,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
-from runbook_section import sections
+from runbook_section import calls, sections, span
 
-CALL = re.compile(r'runbook_section\.py\s+\S*runbook\.md\s+"([^"]+)"')
 STEP_NUMBER = re.compile(r"^\d+(?:-\d+[a-z]?)?\.\s")
 
 
 def uncalled(runbook: Path, callers: list[Path]) -> list[str]:
-    called = {heading for caller in callers for heading in CALL.findall(caller.read_text(encoding="utf-8"))}
+    called = {heading for caller in callers for heading in calls(caller.read_text(encoding="utf-8"))}
     found = sections(runbook)
     reached: set[int] = set()
-    for i, (level, title, _line, _body) in enumerate(found):
-        if title not in called:
-            continue
-        reached.add(i)
-        for j in range(i + 1, len(found)):
-            if found[j][0] <= level:
-                break
-            reached.add(j)
+    for i, (_level, title, _line, _body) in enumerate(found):
+        if title in called:
+            reached.update(span(found, i))
     names = ", ".join(c.name for c in callers)
     problems = []
     for i, (_level, title, _line, body) in enumerate(found):
