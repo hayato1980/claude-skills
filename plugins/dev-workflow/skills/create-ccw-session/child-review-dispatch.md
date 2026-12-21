@@ -15,10 +15,10 @@
 
 `claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を待たず、subscribe してターンを終える前に行う。
 
-1. **相手（レビュー側）が既にいないか確かめる。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` を実行する。`call` / `rerun` と終了コードの扱いは [runbook](../review-dialogue/runbook.md)「1. 相手を引く」に従う（判定の規則は → [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
+1. **相手（レビュー側）が既にいないか確かめる。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` を `bash` を前置せず実行し、判定が出るまで標準エラーの `次:` 行に従う（判定の規則は → [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
    - `found <session_id>` → dispatch しない（2 本走ると相手を引けなくなる）。
    - `none` → 手順 2 へ。
-   - `ambiguous …`、終了コード 1（`get_session` の失敗を含む）→ dispatch せず人へ渡す。
+   - `ambiguous …`・終了コード 1・中継が無い・失敗 → dispatch せず、相手を引けなかったと明示して人へ渡す。
 2. **`create_session` を 1 回呼ぶ。** 引数は [`create-session-args.md`](./create-session-args.md#呼び出し例) の `review-dialogue` の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグは `docs/agents/ccw-dispatch.md` の `## タグの決め方`）。dispatch する前の門は通し直さない。`effort` は `review-dialogue` の値を [`create-session-args.md`](./create-session-args.md#effort-割り当て) の effort 割り当てで引いて足す。`effort` を理由に拒否されたら、外して 1 回だけ呼び直す。
    - dispatch したレビュー側の id（`create_session` の結果）は覚えておいてよい（`counterpart --child <id>` で上書きできる）。忘れても、`counterpart` が `list_sessions(children=true)` から引く。
    - **結果が `SESSION_STATUS_PENDING`（上限で未起動）のときは、dispatch できたときと同じに扱い**、手順 3 へ進む。`create_session` は呼び直さず、`send_message` も足さない。起こすのは[ラウンドの閉じ方](../review-dialogue/runbook.md#ラウンドの閉じ方両側共通)に任せ、来なければ runbook の[相手が来ないとき](../review-dialogue/runbook.md#相手が来ないとき)の判定に乗る。
