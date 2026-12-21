@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, issue_branch, parse_timestamp
-from .listing import Policy, read_bundles, read_sessions
+from .listing import Policy, read_bundles, read_session_details
 from .judge import DispatchRecord, IssueState
 from .launch import Env, declare_common, launch
 from .loop import Results, Solve, Stop, Verdict, open_results
@@ -92,18 +92,20 @@ def _duplicate_line(o: Options, sid: str, state: str) -> str:
             "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
 
 
+def _pushes(o: Options, s: Session) -> bool:
+    """push する側（修正側）か。一覧の経路も記録の経路も、役割は revision で決める（フロー語では決めない）。"""
+    return not s.reviews(issue_branch(o.issue))
+
+
 def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
-    return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions
-            if _blocks(o, o.flow in s.tags, not s.reviews(issue_branch(o.issue)))]
+    return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions if _blocks(o, o.flow in s.tags, _pushes(o, s))]
 
 
 def _recorded_duplicates(results: Results, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
-    sessions = read_sessions(results, [r.session_id for r in recorded])
-    # 同じフローかは記録のフロー語、push する側かは一覧の経路と同じく revision で決める。
+    sessions = read_session_details(results, [r.session_id for r in recorded])
     return [_duplicate_line(o, r.session_id, "記録あり") for r in recorded
-            if sessions[r.session_id].status != ARCHIVED
-            and _blocks(o, r.flow == o.flow, not sessions[r.session_id].reviews(issue_branch(o.issue)))]
+            if (s := sessions[r.session_id]).status != ARCHIVED and _blocks(o, r.flow == o.flow, _pushes(o, s))]
 
 
 def _stops(o: Options, duplicates: list[str]) -> list[str]:

@@ -23,7 +23,7 @@ from .listing import Policy, read_bundles
 from .loop import Report, Results, Solve, open_results
 
 
-# 締めは行の `session_context` を信じ、`status_bucket` を検証し、打ち切りを表に出す。全ページを読むので `limit` を大きく取る。
+# 締めは行の `session_context` を信じ、`status_bucket` を検証し、打ち切りを表に出す。全ページを読むので `limit` を大きく取る（呼び足しを増やさないため）。
 POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=True, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
 
 

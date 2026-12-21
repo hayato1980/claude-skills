@@ -17,10 +17,13 @@ from fake_github import serve_routes
 
 from session_closeout import github
 from session_closeout.__main__ import main
+from session_closeout.bundles import issue_branch
 from session_closeout.judge import DispatchRecord, IssueState
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
+ISSUE = 72
+ISSUE_BRANCH = issue_branch(ISSUE)
 EXIT_STOP = 4
 
 
@@ -33,9 +36,6 @@ def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         skill = tmp_path / "repo" / ".claude" / "skills" / flow / "SKILL.md"
         skill.parent.mkdir(parents=True, exist_ok=True)
         skill.write_text("---\nname: x\n---\n\n本文\n", encoding="utf-8")
-
-
-ISSUE_BRANCH = "claude/issue-72"
 
 
 def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str | None = None) -> Path:
@@ -53,7 +53,7 @@ def _recorded(*records: DispatchRecord) -> Any:
 
 
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, fetch: Any, *details: Path) -> tuple[int, list[str]]:
-    args = ["gate", "--repo", REPO, "--issue", "72", "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
+    args = ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
     for d in details:
         args += ["--session", str(d)]
     rc = main(args, fetch=fetch)
@@ -118,7 +118,7 @@ def test_which_recorded_session_blocks_which_dispatch(tmp_path: Path, capsys: py
 
 def test_allow_duplicate_still_lets_a_recorded_duplicate_through(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fetch = _recorded(DispatchRecord("session_A", "tdd", "t"))
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--allow-duplicate",
+    rc = main(["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--allow-duplicate",
                "--session", str(_detail(tmp_path, "session_unrelated"))], fetch=fetch)  # 記録の id を確かめる呼び足しも頼まない
     assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
