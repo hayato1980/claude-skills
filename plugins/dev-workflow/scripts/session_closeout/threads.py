@@ -14,6 +14,10 @@ import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .port import GitHub
 
 FIXER_MARK = "[修正]"
 REVIEWER_MARK = "[レビュー]"
@@ -39,7 +43,6 @@ def _row(t: ReviewThread) -> dict[str, object]:
             "comments": [{"id": c.id, "body": c.body} for c in t.comments]}
 
 
-FetchThreads = Callable[[int], list[ReviewThread]]
 ROLE_MARKS = {"fixer": FIXER_MARK, "reviewer": REVIEWER_MARK}
 
 
@@ -60,7 +63,7 @@ def count_open(threads: list[ReviewThread]) -> int:
     return sum(1 for t in threads if _is_open(t))
 
 
-def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh threads", description=__doc__)
     ap.add_argument("--pr", type=int, required=True, help="PR 番号")
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割（fixer=修正側 / reviewer=レビュー側）")
@@ -69,7 +72,7 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
     try:
         from .environment import default_repo
 
-        threads = make_fetch(args.repo or default_repo())(args.pr)
+        threads = make_github(args.repo or default_repo()).review_threads(args.pr)
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return 1

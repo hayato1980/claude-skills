@@ -1,7 +1,7 @@
-"""GitHub REST の adapter。issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
+"""GitHub REST の adapter（`port.GitHub` の本物）。リポに束縛して、issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
 
-このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。adapter ごと差し替える口は、`__main__.main(fetch=, fetch_pr=, post=, fetch_threads=, fetch_body=)` が別に持つ（入口で `(repo) -> 取得関数` の factory にして各サブコマンドの `run` へ渡す）。
-通信・応答の読み違いは、どの口でも `ValueError`（対象の番号入り）に包んで投げる。`Fetch` / `FetchPr` / `Post` / `FetchBody` を注入する側も、失敗は `ValueError` で投げる（`main` はそれを終了コード 1 で返す。`body-check` だけは 3）。
+このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。port ごと差し替える口は、`__main__.main(github=)` が持つ。
+通信・応答の読み違いは `ValueError`（対象の番号入り）に包んで投げる。終了コードにするのは呼び手の仕事で、ここは知らない。
 token は環境の GH_TOKEN を先に、無ければ GITHUB_TOKEN（gh CLI には依存しない）。この CLI は Actions の外のセッションで動くので、GH_TOKEN 先は意図。
 向き先は環境の `GITHUB_API_URL` で変えられるが、token を送るので許可する範囲を絞る（規則は `_ALLOWED_API`）。
 """
@@ -17,17 +17,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from .body_check import FetchBody
 from .bundles import issue_branch
-from .dispatch_record import Post, parse as parse_records
-from .judge import DispatchRecord, IssueState, PullRequest
-from .threads import FetchThreads, ReviewThread, ThreadComment
+from .dispatch_record import DispatchRecord, parse as parse_records
+from .judge import IssueState, PullRequest
+from .threads import ReviewThread, ThreadComment
 
 API = "https://api.github.com"
 COMMENTS_PER_PAGE = 100
-
-Fetch = Callable[[int], IssueState]
-FetchPr = Callable[[int], PullRequest]
 
 
 def token_from_env() -> str:
@@ -72,24 +68,6 @@ def _pull(p: dict[str, Any]) -> PullRequest:
     return PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
 
 
-def _with_head(p: dict[str, Any]) -> PullRequest:
-    """PR を 1 本で引いたときだけ head を読む（PR 束の役割判定に使う。issue の PR 一覧の出力には載せない）。"""
-    return replace(_pull(p), head=p["head"]["ref"])
-
-
-def _comment_records(api: str, repo: str, issue: int, token: str) -> list[DispatchRecord]:
-    """issue のコメントにある dispatch の記録（古い順）。コメントは 100 件ずつ、尽きるまで読む。"""
-    found: list[DispatchRecord] = []
-    page = 1
-    while True:
-        comments = _request(api, f"/repos/{repo}/issues/{issue}/comments?per_page={COMMENTS_PER_PAGE}&page={page}", token)
-        for c in comments:
-            found += parse_records(c.get("body") or "")
-        if len(comments) < COMMENTS_PER_PAGE:
-            return found
-        page += 1
-
-
 def _guarded(what: str, call: Callable[[], Any]) -> Any:
     """通信・応答の読み違いを `ValueError` に包む（失敗の包み方はここだけ）。"""
     try:
@@ -98,59 +76,62 @@ def _guarded(what: str, call: Callable[[], Any]) -> Any:
         raise ValueError(f"{what}: {type(e).__name__}: {e}") from e
 
 
-def issue_fetcher(repo: str, token: str, api: str = API) -> Fetch:
-    owner = repo.split("/")[0]
+class RestGitHub:
+    """リポ `repo`（owner/repo）に束縛した、REST で読み書きする `port.GitHub`。"""
 
-    def fetch(issue: int) -> IssueState:
+    def __init__(self, repo: str, token: str, api: str = API) -> None:
+        self._repo, self._token, self._api = repo, token, api
+
+    def _get(self, path: str) -> Any:
+        return _request(self._api, f"/repos/{self._repo}{path}", self._token)
+
+    def issue(self, number: int) -> IssueState:
         def read() -> IssueState:
-            info = _request(api, f"/repos/{repo}/issues/{issue}", token)
-            query = urllib.parse.urlencode({"head": f"{owner}:{issue_branch(issue)}", "state": "all", "per_page": 100})
-            prs = [_pull(p) for p in _request(api, f"/repos/{repo}/pulls?{query}", token)]
-            return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"),
-                              records=tuple(_comment_records(api, repo, issue, token)))
+            info = self._get(f"/issues/{number}")
+            query = urllib.parse.urlencode({"head": f"{self._repo.split('/')[0]}:{issue_branch(number)}", "state": "all", "per_page": 100})
+            prs = [_pull(p) for p in self._get(f"/pulls?{query}")]
+            return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"))
 
-        return _guarded(f"#{issue} の issue / PR を取れない", read)
+        return _guarded(f"#{number} の issue / PR を取れない", read)
 
-    return fetch
+    def dispatch_records(self, number: int) -> tuple[DispatchRecord, ...]:
+        """コメントは 100 件ずつ、尽きるまで読む。"""
 
+        def read() -> tuple[DispatchRecord, ...]:
+            found: list[DispatchRecord] = []
+            page = 1
+            while True:
+                comments = self._get(f"/issues/{number}/comments?per_page={COMMENTS_PER_PAGE}&page={page}")
+                for c in comments:
+                    found += parse_records(c.get("body") or "")
+                if len(comments) < COMMENTS_PER_PAGE:
+                    return tuple(found)
+                page += 1
 
-def pr_fetcher(repo: str, token: str, api: str = API) -> FetchPr:
-    def fetch(number: int) -> PullRequest:
-        return _guarded(f"PR #{number} を取れない", lambda: _with_head(_request(api, f"/repos/{repo}/pulls/{number}", token)))
+        return _guarded(f"#{number} の dispatch の記録を取れない", read)
 
-    return fetch
+    def pull(self, number: int) -> PullRequest:
+        """PR を 1 本で引いたときだけ head を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""
+        return _guarded(f"PR #{number} を取れない", lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"]))
 
+    def pull_body(self, number: int) -> str:
+        return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")
 
-def body_fetcher(repo: str, token: str, api: str = API) -> FetchBody:
-    """PR の本文（無ければ空文字）。"""
+    def review_threads(self, number: int) -> list[ReviewThread]:
+        """`ccr/review_threads` の各行を、各 comment の本文（`pulls/comments/<id>`）を引いて `ReviewThread` に詰める。"""
 
-    def fetch(number: int) -> str:
-        return _guarded(f"PR #{number} の本文を取れない", lambda: _request(api, f"/repos/{repo}/pulls/{number}", token).get("body") or "")
-
-    return fetch
-
-
-def poster(repo: str, token: str, api: str = API) -> Post:
-    def post(issue: int, body: str) -> None:
-        _guarded(f"#{issue} にコメントを書けない", lambda: _request(api, f"/repos/{repo}/issues/{issue}/comments", token, {"body": body}))
-
-    return post
-
-
-def _thread(api: str, repo: str, token: str, row: dict[str, Any]) -> ReviewThread:
-    """`review_threads` の 1 行を、各 comment の本文（`pulls/comments/<id>`）を引いて `ReviewThread` に詰める。"""
-    comments = tuple(ThreadComment(cid, _request(api, f"/repos/{repo}/pulls/comments/{cid}", token)["body"]) for cid in row["comment_ids"])
-    return ReviewThread(path=row["path"], line=row["line"], resolved=row["resolved"], comments=comments)
-
-
-def threads_fetcher(repo: str, token: str, api: str = API) -> FetchThreads:
-    """PR のレビュースレッド（`ccr/review_threads`）を、本文つきで読む。"""
-
-    def fetch(pr: int) -> list[ReviewThread]:
         def read() -> list[ReviewThread]:
-            rows = _request(api, f"/repos/{repo}/pulls/{pr}/ccr/review_threads", token)
-            return [_thread(api, repo, token, row) for row in rows]
+            rows = self._get(f"/pulls/{number}/ccr/review_threads")
+            return [ReviewThread(path=row["path"], line=row["line"], resolved=row["resolved"],
+                                 comments=tuple(ThreadComment(cid, self._get(f"/pulls/comments/{cid}")["body"]) for cid in row["comment_ids"]))
+                    for row in rows]
 
-        return _guarded(f"PR #{pr} のレビュースレッドを取れない", read)
+        return _guarded(f"PR #{number} のレビュースレッドを取れない", read)
 
-    return fetch
+    def post_comment(self, issue: int, body: str) -> None:
+        _guarded(f"#{issue} にコメントを書けない", lambda: _request(self._api, f"/repos/{self._repo}/issues/{issue}/comments", self._token, {"body": body}))
+
+
+def from_env(repo: str) -> RestGitHub:
+    """環境の token と向き先（`token_from_env`・`api_from_env`）で `repo` に束縛する。読めなければ `ValueError`。"""
+    return RestGitHub(repo, token_from_env(), api=api_from_env())

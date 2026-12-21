@@ -9,14 +9,16 @@ from __future__ import annotations
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
-from session_closeout.threads import APPROVAL_REQUEST_MARK, FetchThreads, ReviewThread, ThreadComment
+from session_closeout.threads import APPROVAL_REQUEST_MARK, ReviewThread, ThreadComment
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -67,7 +69,7 @@ def _no_counterpart(listing: list[dict[str, Any]], details: dict[str, str]) -> l
     return [*events]
 
 
-def _never_fetch(reason: str) -> FetchThreads:
+def _never_fetch(reason: str) -> Callable[[int], list[ReviewThread]]:
     """呼ばれたら失敗する取得関数。差し込み忘れで本物の GitHub に落ちず、読んではいけない場面で読んだこともテストで見える。"""
     def fetch(pr: int) -> list[ReviewThread]:
         raise AssertionError(reason)
@@ -76,8 +78,8 @@ def _never_fetch(reason: str) -> FetchThreads:
 
 
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
-               fetch_threads: FetchThreads = _never_fetch("このテストは未対応スレッドを読まない前提（読むなら fetch_threads を差し込む）")) -> tuple[int, list[str], str]:
-    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra], fetch_threads=fetch_threads)
+               fetch_threads: Callable[[int], list[ReviewThread]] = _never_fetch("このテストは未対応スレッドを読まない前提（読むなら fetch_threads を差し込む）")) -> tuple[int, list[str], str]:
+    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra], github=StubGitHub(review_threads=fetch_threads))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -292,7 +294,7 @@ def _thread(*bodies: str, resolved: bool = False) -> ReviewThread:
     return ReviewThread("a.py", 3, resolved, tuple(ThreadComment(i, b) for i, b in enumerate(bodies, start=1)))
 
 
-def _fetching(threads: list[ReviewThread]) -> FetchThreads:
+def _fetching(threads: list[ReviewThread]) -> Callable[[int], list[ReviewThread]]:
     return lambda pr: threads if pr == 95 else []
 
 

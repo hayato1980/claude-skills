@@ -2,7 +2,7 @@
 
 hook 本体を stdin の PostToolUse 入力で起動し、偽の GitHub（loopback）が受けた書き込み・終了コード・stderr で固定する。
 起動の環境は実際の hook が受け取るものだけにする（`SESSION_CLOSEOUT_REPO_ROOT` は渡さない。cwd は git のリポではない）。
-記録の形は `dispatch_record.render` の 1 か所（判断 0019）。書いた本文を `github.issue_fetcher` で読み戻して、`gate` が読める記録であることも確かめる。
+記録の形は `dispatch_record.render` の 1 か所（判断 0019）。書いた本文を `dispatch_record.parse`（`gate` が記録を読む形）で読み戻して、`gate` が読める記録であることも確かめる。
 """
 
 from __future__ import annotations
@@ -22,8 +22,7 @@ from conftest import HOOKS
 from fake_github import Request, serve_routes
 from gitrepo import git
 
-from session_closeout import github
-from session_closeout.judge import DispatchRecord
+from session_closeout.dispatch_record import DispatchRecord, parse
 
 HOOK = HOOKS / "impl" / "record-dispatch.sh"
 REPO = "acme/widgets"
@@ -84,16 +83,9 @@ def test_a_successful_dispatch_leaves_a_record_on_the_issue_that_gate_reads(else
         assert [(r.method, r.path) for r in seen] == [("POST", COMMENTS[1])]
         body = json.loads(seen[0].body)["body"]
 
-    routes = {
-        ("GET", f"/repos/{REPO}/issues/72/comments"): (200, [{"body": body}]),
-        ("GET", f"/repos/{REPO}/issues/72"): (200, {"state": "open", "created_at": "2026-12-04T09:00:00Z"}),
-        ("GET", f"/repos/{REPO}/pulls"): (200, []),
-    }
-    with serve_routes(routes) as (api, _):
-        state = github.issue_fetcher(REPO, "tok", api=api)(72)
-    read_back = [(r.session_id, r.flow) for r in state.records]
-    assert read_back == [("session_A", "tdd")]
-    assert isinstance(state.records[0], DispatchRecord)
+    records = parse(body)
+    assert [(r.session_id, r.flow) for r in records] == [("session_A", "tdd")]
+    assert isinstance(records[0], DispatchRecord)
 
 
 def test_a_pending_dispatch_is_recorded_like_a_started_one(elsewhere: Path) -> None:

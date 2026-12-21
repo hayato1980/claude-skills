@@ -10,11 +10,23 @@ import json
 import re
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-from .judge import DispatchRecord
+if TYPE_CHECKING:
+    from .port import GitHub
 
-Post = Callable[[int, str], None]
+
+
+@dataclass(frozen=True)
+class DispatchRecord:
+    """issue のコメントに残した dispatch の記録（`create_session` が成功したときに `dispatch-record` が書く。#211）。"""
+
+    session_id: str
+    flow: str
+    at: str
+
 
 _TAG = re.compile(r"<!-- dispatch-record (\{.*?\}) -->")
 
@@ -37,7 +49,7 @@ def parse(comment_body: str) -> list[DispatchRecord]:
     return found
 
 
-def record(issue: int, session: str, flow: str, make_post: Callable[[str], Post], *, repo: str | None = None, at: str | None = None) -> int:
+def record(issue: int, session: str, flow: str, make_github: Callable[[str], GitHub], *, repo: str | None = None, at: str | None = None) -> int:
     """記録を issue に 1 件書く。`dispatch-record` と hook `record-dispatch` が共有する入口。書けなければ stderr に出して 1。
 
     `repo` が無ければ `git remote origin`、`at` が無ければ今。
@@ -49,14 +61,14 @@ def record(issue: int, session: str, flow: str, make_post: Callable[[str], Post]
 
         target = repo or default_repo()
         when = at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        make_post(target)(issue, render(DispatchRecord(session.strip(), flow, when)))
+        make_github(target).post_comment(issue, render(DispatchRecord(session.strip(), flow, when)))
     except (OSError, ValueError) as e:
         print(f"dispatch の記録を残せない: {e}", file=sys.stderr)
         return 1
     return 0
 
 
-def run(argv: list[str], make_post: Callable[[str], Post]) -> int:
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh dispatch-record", description=__doc__)
     ap.add_argument("--issue", type=int, required=True, help="dispatch した issue 番号")
     ap.add_argument("--session", required=True, help="`create_session` が返した session id")
@@ -64,7 +76,7 @@ def run(argv: list[str], make_post: Callable[[str], Post]) -> int:
     ap.add_argument("--repo", help="owner/repo（既定は git remote origin）")
     ap.add_argument("--at", help="dispatch した時刻（ISO 8601）。無ければ今")
     args = ap.parse_args(argv)
-    rc = record(args.issue, args.session, args.flow, make_post, repo=args.repo, at=args.at)
+    rc = record(args.issue, args.session, args.flow, make_github, repo=args.repo, at=args.at)
     if rc == 0:
         print(f"recorded {args.session.strip()} on #{args.issue}")
     return rc

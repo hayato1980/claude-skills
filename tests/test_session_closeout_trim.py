@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from conftest import HOOKS
+from stub_github import StubGitHub
 
 import json
 import subprocess
@@ -129,7 +130,7 @@ def _both(tmp_path: Path, capsys: pytest.CaptureFixture[str], make_argv: Any) ->
     for trim in (False, True):
         d = tmp_path / ("trim" if trim else "full")
         d.mkdir()
-        rc = main(make_argv(d, _page_file(d, "p1", ROWS, trim=trim)), fetch=lambda _n: IssueState(state="open", prs=[]))
+        rc = main(make_argv(d, _page_file(d, "p1", ROWS, trim=trim)), github=StubGitHub(issue=lambda _n: IssueState(state="open", prs=[]), dispatch_records=lambda _n: ()))
         cap = capsys.readouterr()
         outs.append((rc, cap.out, cap.err))
     assert outs[0] == outs[1]

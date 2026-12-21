@@ -16,6 +16,7 @@ import pytest
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
 from session_closeout.judge import IssueState, PullRequest
+from stub_github import StubGitHub
 
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
 
@@ -61,10 +62,15 @@ def _open_issue(issue: int) -> IssueState:
     return IssueState(state="open", prs=[])
 
 
+def _github(issue: Any) -> StubGitHub:
+    """issue の状態だけを返し、dispatch の記録は無い GitHub。"""
+    return StubGitHub(issue=issue, dispatch_records=lambda _n: ())
+
+
 def _gate(tmp_path: Path, capsys: pytest.CaptureFixture[str], flow: str, rows: list[dict[str, Any]] | None = None,
           *extra: str, fetch: Any = _open_issue) -> tuple[int, str, str]:
     page = _page(tmp_path, rows or [])
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, str(page)], fetch=fetch)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, str(page)], github=_github(fetch))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -259,7 +265,7 @@ def _gate_since(tmp_path: Path, capsys: pytest.CaptureFixture[str], created_ats:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(tmp_path, rows)
     rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z", str(page)],
-              fetch=_open_issue)
+              github=_github(_open_issue))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -285,7 +291,7 @@ def test_since_still_asks_for_pages_while_every_row_is_newer_than_the_issue(
 
 
 def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, fetch: Any = _open_issue) -> tuple[int, list[str], str]:
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], fetch=fetch)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], github=_github(fetch))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -382,7 +388,7 @@ def _gate_since_auto(tmp_path: Path, capsys: pytest.CaptureFixture[str], created
                      issue_created_at: str = "2026-12-04T09:00:00Z") -> tuple[int, str, str]:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(tmp_path, rows)
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra, str(page)], fetch=_issue_created_at(issue_created_at))
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra, str(page)], github=_github(_issue_created_at(issue_created_at)))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -405,5 +411,5 @@ def test_an_explicit_since_overrides_the_one_from_github(tmp_path: Path, capsys:
 def test_without_since_and_without_a_created_at_every_page_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(_page_more(tmp_path, rows))], fetch=_open_issue)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(_page_more(tmp_path, rows))], github=_github(_open_issue))
     assert rc == 2 and "after_id" in capsys.readouterr().out
