@@ -20,7 +20,7 @@
 
 ### モデル割り当て
 
-**既定は `claude-opus-5-5`。** 次の語だけ `claude-sonnet-5-5`（→ [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)）:
+**既定は `claude-opus-5-6`。** 次の語だけ `claude-sonnet-5-6`（→ [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)）:
 
 `tdd` / `wizard` / `research` / `prototype`
 
@@ -67,7 +67,7 @@
 - `tdd xhigh`
 ```
 
-この例のリポでは `run-experiment` は `claude-sonnet-5-5` と `medium`、`tdd` は `claude-sonnet-5-5`（共通）と `xhigh`（リポの行）になる。
+この例のリポでは `run-experiment` は `claude-sonnet-5-6` と `medium`、`tdd` は `claude-sonnet-5-6`（共通）と `xhigh`（リポの行）になる。
 
 ### 呼び出し例
 
@@ -76,7 +76,7 @@ create_session(
   title:          "#683 [tdd] feat(skill): issue を CCW セッションへ dispatch するスキルを作る",
   tags:           ["tdd", "issue-683", "skill"],
   prompt:         "issue #683 に取り組む。Skill ツールで `mattpocock-skills:tdd` を引数 `#683` で発動する。",
-  model:          "claude-sonnet-5-5",
+  model:          "claude-sonnet-5-6",
   effort:         "high",
   source_url:     "<ccw-dispatch.md の source_url>",
   outcome_branch: "claude/issue-683",
@@ -90,7 +90,7 @@ create_session(
   title:           "#683 [review-dialogue] feat(skill): issue を CCW セッションへ dispatch するスキルを作る",
   tags:            ["review-dialogue", "issue-683", "skill"],
   prompt:          "issue #683 に取り組む。Skill ツールで `dev-workflow:review-dialogue` を引数 `#683` で発動する。",
-  model:           "claude-opus-5-5",
+  model:           "claude-opus-5-6",
   effort:          "high",
   source_url:      "<ccw-dispatch.md の source_url>",
   source_revision: "claude/issue-683",
