@@ -25,7 +25,7 @@ allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__
 scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
-- 終了コード 2 の `call` 行・`rerun` 行の扱いは runbook「[1. 相手を引く](../review-dialogue/runbook.md#1-相手を引く)」に従う（`list_sessions` の続きのページも `get_session` の補完も同じ。引数は書き換えない。初回は `--cursor` を付けない）。`list_sessions` の `limit` は `call` 行の値のまま呼ぶ
+- 終了コード 2 の間は標準エラーの `次:` 行に従って再実行する（`list_sessions` の続きのページも `get_session` の補完も同じ。初回は `--cursor` を付けない）
 - 終了コード 0 で判定の表が出る。1 は人へ渡す（stderr に理由）
 - 全ページを読む。ただし**アーカイブ済みの行が末尾から 200 件続いたら打ち切る**（一覧は新しい順）。打ち切りは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定
 - 役割（レビュー側 / 修正側）は、`get_session` の `revision` が `claude/issue-<番号>` そのものかで決める（`list_sessions` の行には無いので、スクリプトが `call` 行で頼む）。フロー語のタグでは決めない
