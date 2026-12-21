@@ -92,7 +92,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ラベル以外の門（フロー語の実在・Skill ツールから呼べるか・重複セッション・spec）は **`gate` の 1 か所**が判定する。規則はここに写さない（→ [判断 0010](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0010-dispatch-gate-lives-in-one-script.md)）。指定語も親の案も同じ門を通す。
 
-1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を叩き、終了コード 2 の間は標準エラーの `次:` 行に従って再実行する。`--since` は自動で決まるので渡さない。
+1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を `bash` を前置せず叩き、終了コード 2 の間は標準エラーの `次:` 行に従って再実行する。`--since` は自動で決まるので渡さない。
 2. 結果:
    - `pass`（0）→ 手順 5 へ。
    - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返す。指定語は聞き返し、親の案は語を選び直す。**近い語に読み替えない。** `spec-issue` はオーナーが「このまま dispatch する」と明示したときだけ `--allow-spec`、`duplicate-session` はそのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞き、「そのまま進める」のときだけ `--allow-duplicate` で流し直す。
