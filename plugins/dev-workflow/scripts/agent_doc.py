@@ -66,19 +66,24 @@ class Entry:
         """今の見出しと旧い名前。"""
         return {heading, *self.former.get(heading, ())}
 
+    def declared_headings(self) -> list[str]:
+        """契約として宣言されている見出し全部（必須の headings、検査では求めない optional_headings、移行期間の旧い名前）。"""
+        return [*self.headings, *self.optional_headings, *(n for names in self.former.values() for n in names)]
+
 
 def _strings(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
 
 
-def load_spec(path: Path) -> list[dict[str, object]]:
-    """spec を読んで検証し、ファイルごとの dict の列を返す。"""
+def load_spec(path: Path) -> list[Entry]:
+    """spec を読んで検証し、ファイルごとの Entry の列を返す。"""
     try:
         files = json.loads(path.read_text(encoding="utf-8"))["files"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SpecError(f"見出しの一覧を読めません: {path} ({exc!r})") from exc
     if not isinstance(files, list) or not files:
         raise SpecError(f"見出しの一覧が空です: {path}")
+    entries: list[Entry] = []
     for index, entry in enumerate(files):
         where = f"{path} の files[{index}]"
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
@@ -107,24 +112,17 @@ def load_spec(path: Path) -> list[dict[str, object]]:
                 f"{where}（{entry['path']}）の value_keys は、headings / optional_headings の見出しから"
                 "キー名（空でない文字列）への対応にしてください"
             )
-    return files
-
-
-def declared_headings(entry: dict[str, object]) -> list[str]:
-    """契約として宣言されている見出し全部（必須の headings、検査では求めない optional_headings、移行期間の旧い名前）。"""
-    former = [n for names in entry.get("former_headings", {}).values() for n in names]  # type: ignore[attr-defined]
-    return [*entry["headings"], *entry.get("optional_headings", []), *former]  # type: ignore[misc,attr-defined]
-
-
-def _entry(raw: dict[str, object]) -> Entry:
-    return Entry(
-        path=str(raw["path"]),
-        headings=tuple(raw["headings"]),  # type: ignore[arg-type]
-        optional_headings=tuple(raw.get("optional_headings", [])),  # type: ignore[call-overload]
-        optional=bool(raw.get("optional", False)),
-        former={k: tuple(v) for k, v in raw.get("former_headings", {}).items()},  # type: ignore[attr-defined]
-        value_keys=dict(raw.get("value_keys", {})),  # type: ignore[call-overload]
-    )
+        entries.append(
+            Entry(
+                path=entry["path"],
+                headings=tuple(headings),
+                optional_headings=tuple(optional_headings),
+                optional=entry.get("optional", False),
+                former={k: tuple(v) for k, v in former.items()},
+                value_keys=dict(value_keys),
+            )
+        )
+    return entries
 
 
 def _outside_fences(doc: Path) -> list[str]:
@@ -150,7 +148,7 @@ def _sections(outside: list[str], names: set[str]) -> list[list[str]] | None:
 
 def _values(body: list[list[str]], key: str | None) -> list[str]:
     out: list[str] = []
-    pattern = re.compile(rf"{re.escape(key)}: *(.*?)[ \t\r\n]*$") if key else _BULLET
+    pattern = re.compile(rf"{re.escape(key)}: +(.*?)[ \t\r\n]*$") if key else _BULLET
     for section in body:
         for line in section:
             if m := pattern.match(line):
@@ -161,13 +159,15 @@ def _values(body: list[list[str]], key: str | None) -> list[str]:
 def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]:
     """`doc` の見出し `heading`（と旧い名前）の節から、値を文書の順に読む。読めなければ ReadError。"""
     try:
-        entries = [_entry(e) for e in load_spec(spec)]
+        entries = load_spec(spec)
     except SpecError as exc:
         raise ReadError(3, str(exc)) from exc
     owner = next((e for e in entries if heading in e.headings or heading in e.optional_headings), None)
     if owner is None:
         raise ReadError(3, f"agent-headings.json に無い見出しです: {heading}")
     if not doc.is_file():
+        if owner.optional:
+            return []  # ファイル単位の任意: 設定の無いリポは何もしない
         raise ReadError(1, f"設定ファイルがありません: {doc}")
     body = _sections(_outside_fences(doc), owner.names_for(heading))
     if body is None:
@@ -190,8 +190,7 @@ def missing_headings(spec: Path, root: Path, ignore: Collection[str] = ()) -> li
     任意の見出し（optional_headings）は求めない。旧い名前のどれかがあれば、今の見出しがあるのと同じに数える。
     見出しの有無だけを見る（節が空でも有るものは有る）。値が読めるかは `read_values` の問い。"""
     problems: list[str] = []
-    for raw in load_spec(spec):
-        entry = _entry(raw)
+    for entry in load_spec(spec):
         if entry.path in ignore:
             continue
         doc = root / entry.path
@@ -201,7 +200,7 @@ def missing_headings(spec: Path, root: Path, ignore: Collection[str] = ()) -> li
             continue
         outside = _outside_fences(doc)
         problems += [
-            f"{entry.path}: 見出し『## {heading}』がありません（行末の空白・CR も不一致になります）"
+            f"{entry.path}: 見出し `## {heading}` がありません（行末の空白・CR も不一致になります）"
             for heading in entry.headings
             if _sections(outside, entry.names_for(heading)) is None
         ]
@@ -238,7 +237,8 @@ def main(argv: list[str]) -> int:
     except ReadError as exc:
         print(exc, file=sys.stderr)
         return exc.code
-    sys.stdout.write("".join(f"{v}\n" for v in values))
+    # 不正な UTF-8 はバイトのまま返す（stdout の errors が strict の環境でも落とさない）。
+    sys.stdout.buffer.write("".join(f"{v}\n" for v in values).encode("utf-8", errors="surrogateescape"))
     return 0
 
 

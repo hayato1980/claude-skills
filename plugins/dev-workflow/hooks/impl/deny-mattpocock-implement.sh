@@ -33,11 +33,11 @@ fi
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 CONFIG="${PROJECT_DIR}/docs/agents/dev-workflow.md"
-[ -f "${CONFIG}" ] || exit 0
 
-# 設定の読み取り（見出し・フェンス・`止める: 値`）は scripts/agent_doc.py が持つ。読めない（python3 が無い等）ときは止めない。
-READER="$(CDPATH='' \command cd -- "$(dirname "${BASH_SOURCE[0]}")/../../scripts" 2>/dev/null && pwd)/agent_doc.py"
-enabled="$(python3 "${READER}" read "${CONFIG}" "/implement" 2>/dev/null | head -n 1 || true)"
+# 設定の読み取り（見出し・フェンス・`止める: 値`・設定ファイルが無いとき）は scripts/agent_doc.sh が持つ
+# （tdd-seam-policy.sh と同じ入口）。読めない（python3 が無い等）ときは止めない。
+READER="$(dirname "${BASH_SOURCE[0]}")/../../scripts/agent_doc.sh"
+enabled="$(bash "${READER}" "${CONFIG}" "/implement" 2>/dev/null | head -n 1 || true)"
 [ "${enabled}" = "はい" ] || exit 0
 
 cat >&2 << 'EOF2'

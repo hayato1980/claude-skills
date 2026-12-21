@@ -2,7 +2,7 @@
 """見出しの一覧（agent-headings.json）・README の契約表・スキル本文の見出し参照が食い違っていないかを確かめる。
 
 このリポ自身の CI 用（利用側リポへは配らない）。配る検査は .github/actions/check-agent-headings。
-一覧の読み方（検証・平らにする規則）はそのチェッカーのものを使い、別実装を持たない。
+一覧の読み方（検証・平らにする規則）は plugins/dev-workflow/scripts/agent_doc.py のものを使い、別実装を持たない。
 
 食い違いの種類:
   - 一覧にあるのに、スキル本文（プラグイン配下の .md / .sh / .py の `## 見出し`）が読まない
@@ -15,28 +15,17 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import re
 import sys
 from pathlib import Path
-from types import ModuleType
 
-CHECKER = Path(__file__).resolve().parents[2] / ".github" / "actions" / "check-agent-headings" / "check_agent_headings.py"
+READER_DIR = Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"
 
 BACKTICKED_HEADING = re.compile(r"`## ([^`]+)`")
 README_ROW = re.compile(r"^\|\s*`(docs/agents/[^`]+)`\s*\|(.*)$")
 
-# 上流の code-review が返す出力の見出し。利用側の docs/agents との契約ではない。
-NOT_A_CONTRACT = {"Standards", "Spec"}
-
-
-def load_checker() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("check_agent_headings", CHECKER)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"チェッカーを読めません: {CHECKER}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+# 上流の code-review が返す出力の見出し、と、不足の文言の雛形（`{heading}` は置き換える場所）。利用側の docs/agents との契約ではない。
+NOT_A_CONTRACT = {"Standards", "Spec", "{heading}"}
 
 
 def referenced_headings(plugin_root: Path) -> set[str]:
@@ -66,22 +55,23 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     try:
-        checker = load_checker()
-    except (ImportError, OSError) as exc:
+        sys.path.insert(0, str(READER_DIR))
+        from agent_doc import SpecError, load_spec  # 見つからなければ「読めません」（3）で止める
+    except ImportError as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3
     try:
-        files = checker.load_spec(args.spec)
+        entries = load_spec(args.spec)
         referenced = referenced_headings(args.plugin_root)
         in_readme = readme_pairs(args.readme)
-    except checker.SpecError as exc:
+    except SpecError as exc:
         print(exc, file=sys.stderr)
         return 3
     except (ImportError, OSError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3
 
-    listed_pairs = {(e["path"], h) for e in files for h in checker.declared_headings(e)}
+    listed_pairs = {(e.path, h) for e in entries for h in e.declared_headings()}
     listed = {h for _, h in listed_pairs}
 
     problems = [f"一覧にあるがスキルが読まない見出し: `## {h}`" for h in sorted(listed - referenced)]

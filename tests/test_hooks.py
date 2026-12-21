@@ -169,6 +169,10 @@ class TestDenyImplement:
         write_dev_workflow(tmp_path, "## /implement\n\n```\n止める: いいえ\n```\n止める: はい\n")
         assert run_deny(tmp_path, "/implement").returncode == 2
 
+    def test_a_key_value_line_without_a_space_after_the_colon_does_not_block(self, tmp_path: Path) -> None:
+        write_dev_workflow(tmp_path, "## /implement\n\n止める:はい\n")
+        assert run_deny(tmp_path, "/implement").returncode == 0
+
     def test_without_python3_the_hook_does_not_block(self, tmp_path: Path) -> None:
         """読み取りが動かないときは「設定が無いとき」と同じ側（止めない）に倒す。"""
         write_dev_workflow(tmp_path, ENABLED)

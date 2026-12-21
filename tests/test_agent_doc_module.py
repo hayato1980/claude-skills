@@ -7,6 +7,7 @@ interface は 2 つ。`read`（文書と見出しから値の列）と `missing`
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -155,3 +156,33 @@ def test_the_reader_and_the_checker_treat_a_document_the_same_way(tmp_path: Path
         assert has_heading and not reads  # 見出しはあるが値が空 = 読めない（見出しの有無と値の有無は別の問い）
     else:
         assert has_heading == reads
+
+
+def test_a_missing_file_is_fine_when_the_spec_says_the_file_is_optional(tmp_path: Path) -> None:
+    """ファイル単位の任意（optional）は、ファイルが無ければ何も出さず成功する。必須のファイルが無ければ読めない。"""
+    spec = spec_of(tmp_path, [{**FILE, "optional": True}])
+    proc = call("read", "--spec", spec, tmp_path / "docs" / "agents" / "a.md", "甲")
+    assert (proc.returncode, proc.stdout) == (0, "")
+    assert call("read", "--spec", spec_of(tmp_path, [FILE]), tmp_path / "docs" / "agents" / "a.md", "甲").returncode == 1
+
+
+def test_a_key_value_line_needs_a_space_after_the_colon(tmp_path: Path) -> None:
+    """`キー:値`（空白なし）は値の形ではない（旧い hook の読み方と同じ）。"""
+    assert read(tmp_path, "## /implement\n止める:はい\n", "/implement", KEYED).returncode == 1
+    assert read(tmp_path, "## /implement\n止める:  はい\n", "/implement", KEYED).stdout == "はい\n"
+
+
+def test_a_value_with_invalid_utf8_is_written_back_as_the_same_bytes_even_with_strict_stdout(tmp_path: Path) -> None:
+    doc = tmp_path / "d.md"
+    doc.write_bytes("## 甲\n- `bad".encode() + b"\xff`\n")
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8:strict", "PYTHONUTF8": "0"}
+    spec = spec_of(tmp_path, [FILE])
+    proc = subprocess.run([sys.executable, str(MODULE), "read", "--spec", str(spec), str(doc), "甲"], capture_output=True, env=env, check=False)
+    assert (proc.returncode, proc.stdout) == (0, "bad".encode() + b"\xff\n")
+
+
+def test_the_missing_message_quotes_the_heading_in_backticks(tmp_path: Path) -> None:
+    """利用側リポの CI ログに出る文言は、旧い checker と同じ形（見出しをバッククォートで囲む）。"""
+    doc_of(tmp_path, "## 別\n")
+    proc = missing(tmp_path, [FILE])
+    assert "見出し `## 甲` がありません" in proc.stderr
