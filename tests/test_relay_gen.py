@@ -13,14 +13,10 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT
-from relays import HOOK_NAMES
+from relays import RELAYS
 
 GEN = REPO_ROOT / "scripts" / "relays" / "gen.py"
-OUTPUTS = [
-    *(f"plugins/dev-workflow/hooks/{n}.sh" for n in HOOK_NAMES),
-    *(f"plugins/dev-workflow/templates/{n}.sh" for n in ("ready_wait_merge", "session_closeout")),
-    *(f"scripts/ci/{n}.sh" for n in ("ready_wait_merge", "session_closeout")),
-]
+OUTPUTS = [out for relay in RELAYS for out in relay["outputs"]]
 
 
 def run_gen(*args: str) -> subprocess.CompletedProcess[str]:

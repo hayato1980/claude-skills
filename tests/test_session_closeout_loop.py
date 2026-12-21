@@ -205,6 +205,23 @@ def test_reruns_whose_output_was_saved_to_a_file_are_counted_too(
     assert "get_session" in err
 
 
+def test_a_rerun_whose_saved_output_cannot_be_read_is_not_counted_as_the_same_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 保存先が消えている前の再実行は「同じ呼び足し」に数えない。読めないことで、呼び足しの代わりに人へ渡さない。
+    rerun = "session_closeout.sh counterpart --want reviewer --issue 49 --cursor start"
+    body = "call get_session {}\n" + f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}' + "\nrerun --cursor start"
+    events = [START]
+    for i, name in enumerate(["out0.txt", "out1.txt", "gone.txt"]):
+        saved = tmp_path / name
+        if name != "gone.txt":
+            saved.write_text(body, encoding="utf-8")
+        events += [bash_call(f"b{i}", rerun), tool_result(f"b{i}", f"Output has been saved to {saved}.\nFormat: text")]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out[-1]) == (2, "rerun --cursor start")
+
+
 def test_a_multi_stage_flow_reaches_a_verdict_even_with_many_reruns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
