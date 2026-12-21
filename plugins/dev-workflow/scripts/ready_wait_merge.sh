@@ -31,32 +31,36 @@ set -euo pipefail
 # READY_MERGE_PRECHECK_DELAY（既に ready の PR で CI run が見つからなかったとき、確かめ直すまでの待ち、既定 5 秒）。
 RESULT=""
 tmp_dir=""
-# `result:` 行の直前に、その語の次にやること（`do <文>` か `judge <文>`）を 1 行出す。語ごとの文は ready_wait_merge.words（第 3・4 列）。
-# 引数の解釈より前に落ちる経路でも出せるよう、自分の隣を直に引く。一覧が読めないときも `judge` で人に知らせる。
-print_next_step() {
-  local words_file word_line="" w kind text
+# 語の行（ready_wait_merge.words: `<語> <終了コード> <do|judge> <次にやること>`）を引き、WORD_CODE（終了コード）と WORD_LINE（`<do|judge> <次にやること>`）に入れる。
+# 引数の解釈より前に落ちる経路でも引けるよう、自分の隣を直に読む。行が無い・一覧が読めないときは WORD_CODE が空で、WORD_LINE は `judge` で人に知らせる。
+lookup_word() {
+  local words_file w code kind text
+  WORD_CODE=""
+  WORD_LINE=""
   words_file="$(dirname "${BASH_SOURCE[0]}")/ready_wait_merge.words"
-  while read -r w _ kind text; do
+  while read -r w code kind text; do
     if [ "$w" = "$1" ]; then
-      word_line="${kind} ${text}"
+      WORD_CODE="$code"
+      WORD_LINE="${kind} ${text}"
       break
     fi
   done < <(grep -v '^#' "$words_file" 2>/dev/null || true)
-  echo "${word_line:-judge 次にやることの一覧（ready_wait_merge.words）から「$1」の行を読めませんでした。PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す}"
+  : "${WORD_LINE:=judge 次にやることの一覧（ready_wait_merge.words）から「$1」の行を読めませんでした。PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す}"
 }
+# 終了コードは語の行の第 2 列が決める。ただし落ちた経路（rc≠0、または語が未設定）で語の終了コードが 0 のときは 1 にする（成功を名乗らない）。
+# 行を引けないときは、落ちたなら 1、そうでなければ 0。
 finish() {
-  local rc=$?
+  local rc=$? failed=0 code
   trap - EXIT
   [ -z "$tmp_dir" ] || rm -rf "$tmp_dir"
-  if [ "$rc" -ne 0 ] || [ -z "$RESULT" ]; then
-    [ -n "$RESULT" ] || RESULT="internal-error"
-    print_next_step "$RESULT"
-    echo "result: ${RESULT}"
-    exit 1
-  fi
-  print_next_step "$RESULT"
+  [ "$rc" -eq 0 ] || failed=1
+  [ -n "$RESULT" ] || { RESULT="internal-error"; failed=1; }
+  lookup_word "$RESULT"
+  echo "$WORD_LINE"
   echo "result: ${RESULT}"
-  exit 0
+  code="${WORD_CODE:-$failed}"
+  [ "$code" -ne 0 ] || code="$failed"
+  exit "$code"
 }
 trap finish EXIT
 
