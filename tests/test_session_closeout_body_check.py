@@ -1,22 +1,17 @@
-"""`session_closeout body-check`: PR 本文の識別子・数値が差分と合っているか。偽の GitHub REST（PR 本文）と一時 git リポ（差分）に向けて CLI を呼び、終了コードと警告行だけを見る。"""
+"""`session_closeout body-check`: PR 本文の識別子・数値が差分と合っているか。偽の GitHub port（PR 本文）と一時 git リポ（差分）に向けて CLI を呼び、終了コードと警告行だけを見る。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from fake_github import serve_routes
 from gitrepo import commit, git, write
+from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
 
 REPO = "acme/widgets"
 PR = 7
-
-
-@pytest.fixture(autouse=True)
-def _env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GH_TOKEN", "tok")
 
 
 @pytest.fixture
@@ -38,11 +33,8 @@ def _change(repo: Path, files: dict[str, str]) -> None:
 
 def _check(repo: Path, body: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str = "main") -> tuple[int, str]:
     """(終了コード, 標準出力)。差分の基準は既定で `main`。"""
-    routes = {("GET", f"/repos/{REPO}/pulls/{PR}"): (200, {"number": PR, "body": body})}
     monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(repo))
-    with serve_routes(routes) as (api, _):
-        monkeypatch.setenv("GITHUB_API_URL", api)
-        code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base])
+    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base], github=StubGitHub(pull_body=lambda number: body))
     return code, capsys.readouterr().out
 
 
@@ -154,3 +146,14 @@ def test_exit_code_is_3_when_the_diff_cannot_be_read(work: Path, monkeypatch: py
     code, out = _check(work, "本文", monkeypatch, capsys, base="no-such-ref")
 
     assert (code, out) == (3, "")
+
+
+def test_exit_code_is_3_when_the_pull_request_body_cannot_be_read(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def failing(number: int) -> str:
+        raise ValueError(f"PR #{number} の本文を取れない: boom")
+
+    monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(work))
+    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", "main"], github=StubGitHub(pull_body=failing))
+
+    assert code == 3
+    assert f"PR #{PR} の本文を取れない" in capsys.readouterr().err

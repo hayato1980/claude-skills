@@ -20,8 +20,8 @@ import sys
 from collections.abc import Callable
 
 from .environment import git_in_repo
+from .port import GitHub
 
-FetchBody = Callable[[int], str]
 ReadFile = Callable[[str], str]  # HEAD でのファイルの中身
 
 EXIT_WARNINGS = 1
@@ -90,7 +90,7 @@ def check(body: str, diff: str, changed: list[str], read_file: ReadFile, base: s
     return missing_identifiers(body, diff, base) + numeric_mismatches(body, diff, changed, read_file)
 
 
-def run(argv: list[str], make_fetch: Callable[[str], FetchBody]) -> int:
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh body-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pr", type=int, required=True, help="PR 番号")
     ap.add_argument("--base", default="origin/main", help="差分の基準（既定 origin/main）。`<base>...HEAD` を取る")
@@ -99,7 +99,7 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchBody]) -> int:
     try:
         from .environment import default_repo
 
-        body = make_fetch(args.repo or default_repo())(args.pr)
+        body = make_github(args.repo or default_repo()).pull_body(args.pr)
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）

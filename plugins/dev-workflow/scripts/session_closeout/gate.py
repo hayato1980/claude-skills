@@ -18,7 +18,9 @@ from pathlib import Path
 
 from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, issue_branch, parse_timestamp
 from .listing import Policy, read_bundles, read_session_details
-from .judge import DispatchRecord, IssueState
+from .dispatch_record import DispatchRecord
+from .judge import IssueState
+from .port import GitHub
 from .launch import Env, declare_common, launch
 from .loop import Results, Solve, Stop, Verdict, open_results
 
@@ -125,8 +127,8 @@ def _stops(o: Options, duplicates: list[str]) -> list[str]:
     return stops
 
 
-def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]]) -> int:
-    """`make_fetch` は対象リポ（owner/repo）から issue の取得関数を作る（入口が渡す。GitHub に触るのは入口側）。"""
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
+    """`make_github` は対象リポ（owner/repo）に束縛した GitHub の port を作る（入口が渡す。GitHub に触るのは入口側）。"""
     ap = argparse.ArgumentParser(prog="session_closeout.sh gate", description=__doc__)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, required=True, help="dispatch する issue 番号")
@@ -143,15 +145,16 @@ def run(argv: list[str], make_fetch: Callable[[str], Callable[[int], IssueState]
 
     def setup(env: Env) -> tuple[Results, Solve]:
         since = parse_timestamp(args.since) if args.since else None
-        # issue の dispatch の記録（コメント）も同じ取得で読むので、`--since` があっても取る。
+        # dispatch の記録（コメント）は、`--since` があっても読む（記録を読むのは `gate` だけ）。
         self_id, repo = env.required_self_id, env.repo
-        state = make_fetch(repo)(args.issue)
+        github = make_github(repo)
+        state = github.issue(args.issue)
         if since is None and state.created_at:
             since = parse_timestamp(state.created_at)
         results = open_results(args.pages, args.session, None, args.cursor)
         # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
         spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-        o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, state.records)
+        o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, github.dispatch_records(args.issue))
         return results, lambda r: solve(r, o)
 
     return launch(args, setup)

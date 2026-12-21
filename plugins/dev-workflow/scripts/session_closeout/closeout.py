@@ -16,11 +16,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short, load_pages, next_after_id
-from .github import Fetch, FetchPr
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
 from .listing import Policy, read_bundles
 from .loop import Report, Results, Solve, open_results
+from .port import GitHub
 
 
 # 締めは行の `session_context` を信じ、`status_bucket` を検証し、打ち切りを表に出す。全ページを読むので `limit` を大きく取る（呼び足しを増やさないため）。
@@ -79,8 +79,8 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
     return json.dumps(out, ensure_ascii=False, indent=2)
 
 
-def run(argv: list[str], make_fetch: Callable[[str], Fetch], make_fetch_pr: Callable[[str], FetchPr]) -> int:
-    """`make_fetch` / `make_fetch_pr` は対象リポ（owner/repo）から issue / PR の取得関数を作る（入口が渡す。GitHub に触るのは入口側）。"""
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
+    """`make_github` は対象リポ（owner/repo）に束縛した GitHub の port を作る（入口が渡す。GitHub に触るのは入口側）。"""
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
@@ -97,13 +97,13 @@ def run(argv: list[str], make_fetch: Callable[[str], Fetch], make_fetch_pr: Call
             next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
         results = open_results(args.pages, args.session, None, args.cursor)
         render = _render_json if args.format == "json" else _render_table
-        return results, lambda r: Report(_solve(r, args, repo, env.self_id, make_fetch=make_fetch, make_fetch_pr=make_fetch_pr, render=render))
+        return results, lambda r: Report(_solve(r, args, repo, env.self_id, make_github=make_github, render=render))
 
     return launch(args, setup)
 
 
-def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str | None, *, make_fetch: Callable[[str], Fetch],
-           make_fetch_pr: Callable[[str], FetchPr], render: Callable[..., str]) -> str:
+def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str | None, *, make_github: Callable[[str], GitHub],
+           render: Callable[..., str]) -> str:
     """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
 
     GitHub は、MCP の結果（ページと `get_session`）が揃った後にだけ読む（`loop.py` の「純粋関数」の例外）。"""
@@ -113,13 +113,11 @@ def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str |
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}
     pr_verdicts: dict[int, Verdict] = {}
-    get = make_fetch(repo)
+    github = make_github(repo)
     for n, sessions in grouping.bundles.items():
-        states[n] = get(n)
+        states[n] = github.issue(n)
         verdicts[n] = judge(sessions, states[n])
-    if grouping.pr_bundles:
-        get_pr = make_fetch_pr(repo)
-        for n, sessions in grouping.pr_bundles.items():
-            prs[n] = get_pr(n)
-            pr_verdicts[n] = judge_pr(sessions, prs[n])
+    for n, sessions in grouping.pr_bundles.items():
+        prs[n] = github.pull(n)
+        pr_verdicts[n] = judge_pr(sessions, prs[n])
     return render(grouping, states, verdicts, prs, pr_verdicts)

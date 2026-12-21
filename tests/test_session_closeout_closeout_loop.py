@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
+from stub_github import StubGitHub
 
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,7 @@ def _merged(issue: int) -> IssueState:
 
 
 def _closeout(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
-    rc = main(["--repo", REPO, "--self-id", "me", *argv], fetch=_merged)
+    rc = main(["--repo", REPO, "--self-id", "me", *argv], github=StubGitHub(issue=_merged))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 

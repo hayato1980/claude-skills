@@ -8,6 +8,7 @@ from __future__ import annotations
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ import pytest
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
 from session_closeout.judge import IssueState, PullRequest
+from stub_github import gate_github
 
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
 
@@ -62,9 +64,9 @@ def _open_issue(issue: int) -> IssueState:
 
 
 def _gate(tmp_path: Path, capsys: pytest.CaptureFixture[str], flow: str, rows: list[dict[str, Any]] | None = None,
-          *extra: str, fetch: Any = _open_issue) -> tuple[int, str, str]:
+          *extra: str, issue: Callable[[int], IssueState] = _open_issue) -> tuple[int, str, str]:
     page = _page(tmp_path, rows or [])
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, str(page)], fetch=fetch)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, str(page)], github=gate_github(issue))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -180,37 +182,37 @@ class TestSpecIssue:
     def test_open_issue_with_a_merged_pr_is_a_spec_and_stops_with_the_to_tickets_hint(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=self._merged_but_open)
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", issue=self._merged_but_open)
         assert rc == EXIT_STOP
         assert out.strip().startswith("stop spec-issue ")
         assert "/to-tickets" in out
 
     def test_owner_saying_go_ahead_lets_it_through(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", None, "--allow-spec", fetch=self._merged_but_open)
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", None, "--allow-spec", issue=self._merged_but_open)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_open_issue_whose_pr_is_not_merged_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         def draft_only(issue: int) -> IssueState:
             return IssueState(state="open", prs=[PullRequest(number=90, state="open", merged=False, draft=True)])
 
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=draft_only)
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", issue=draft_only)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_closed_issue_with_a_merged_pr_passes(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         def done(issue: int) -> IssueState:
             return IssueState(state="closed", prs=[PullRequest(number=90, state="closed", merged=True, draft=False)])
 
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", fetch=done)
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", issue=done)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_review_of_a_follow_up_pr_is_not_blocked_by_an_earlier_merged_pr(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        rc, out, _ = _gate(tmp_path, capsys, "review-dialogue", fetch=self._merged_but_open)
+        rc, out, _ = _gate(tmp_path, capsys, "review-dialogue", issue=self._merged_but_open)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_every_reason_is_reported_when_several_stop_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], fetch=self._merged_but_open)
+        rc, out, _ = _gate(tmp_path, capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], issue=self._merged_but_open)
         assert rc == EXIT_STOP
         assert [line.split()[1] for line in out.strip().splitlines()] == ["duplicate-session", "spec-issue"]
 
@@ -218,7 +220,7 @@ class TestSpecIssue:
         def broken(issue: int) -> IssueState:
             raise ValueError("boom")
 
-        rc, out, err = _gate(tmp_path, capsys, "tdd", fetch=broken)
+        rc, out, err = _gate(tmp_path, capsys, "tdd", issue=broken)
         assert (rc, out) == (1, "")
         assert "boom" in err
 
@@ -259,7 +261,7 @@ def _gate_since(tmp_path: Path, capsys: pytest.CaptureFixture[str], created_ats:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(tmp_path, rows)
     rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z", str(page)],
-              fetch=_open_issue)
+              github=gate_github(_open_issue))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -284,8 +286,8 @@ def test_since_still_asks_for_pages_while_every_row_is_newer_than_the_issue(
 # --- 記録モード: 結果ファイルを渡さないと、記録から読み、足りなければ `call` 行で呼び足しを頼む ---
 
 
-def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, fetch: Any = _open_issue) -> tuple[int, list[str], str]:
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], fetch=fetch)
+def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, issue: Callable[[int], IssueState] = _open_issue) -> tuple[int, list[str], str]:
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], github=gate_github(issue))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -372,17 +374,17 @@ def test_record_mode_stops_on_a_duplicate_found_in_the_recorded_page(
 
 
 def _issue_created_at(created_at: str) -> Any:
-    def fetch(issue: int) -> IssueState:
+    def issue_state(issue: int) -> IssueState:
         return IssueState(state="open", prs=[], created_at=created_at)
 
-    return fetch
+    return issue_state
 
 
 def _gate_since_auto(tmp_path: Path, capsys: pytest.CaptureFixture[str], created_ats: list[str], *extra: str,
                      issue_created_at: str = "2026-12-04T09:00:00Z") -> tuple[int, str, str]:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(tmp_path, rows)
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra, str(page)], fetch=_issue_created_at(issue_created_at))
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra, str(page)], github=gate_github(_issue_created_at(issue_created_at)))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -393,7 +395,7 @@ def test_without_since_the_issue_created_at_from_github_ends_the_reading(tmp_pat
     assert (rc, out.strip()) == (0, "pass")
 
 
-def test_an_explicit_since_overrides_the_one_from_github(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_explicit_since_overrides_the_one_fromgate_github(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     # GitHub の created_at ならここで読み終わるが、--since がもっと古いので、続きのページを頼む。
     rc, out, _ = _gate_since_auto(tmp_path, capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"],
@@ -405,5 +407,5 @@ def test_an_explicit_since_overrides_the_one_from_github(tmp_path: Path, capsys:
 def test_without_since_and_without_a_created_at_every_page_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(_page_more(tmp_path, rows))], fetch=_open_issue)
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(_page_more(tmp_path, rows))], github=gate_github(_open_issue))
     assert rc == 2 and "after_id" in capsys.readouterr().out

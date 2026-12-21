@@ -19,7 +19,8 @@ from typing import Any
 
 from . import results
 from .bundles import repo_from_remote_url
-from .dispatch_record import Post, record
+from .dispatch_record import record
+from .port import GitHub
 
 _ISSUE_TAG = re.compile(r"issue-([0-9]+)")
 
@@ -57,7 +58,7 @@ def _session_id(response: Any) -> str | None:
     return None
 
 
-def run(stdin: str, make_post: Callable[[str], Post]) -> int:
+def run(stdin: str, make_github: Callable[[str], GitHub]) -> int:
     try:
         event = json.loads(stdin)
     except json.JSONDecodeError:
@@ -71,4 +72,4 @@ def run(stdin: str, make_post: Callable[[str], Post]) -> int:
     if session is None:
         return 0
     issue, flow = target
-    return record(issue, session, flow, make_post, repo=_repo(event.get("tool_input")))
+    return record(issue, session, flow, make_github, repo=_repo(event.get("tool_input")))

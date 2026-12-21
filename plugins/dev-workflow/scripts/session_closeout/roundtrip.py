@@ -26,7 +26,8 @@ from . import transcript
 from .counterpart import Options, Target
 from .counterpart import independent_needs, solve as solve_counterpart
 from .environment import current_session_id
-from .threads import FetchThreads, count_open
+from .port import GitHub
+from .threads import count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts, trigger_id
 from .loop import ROUNDTRIP_STEPS, Ask, Handoff, Need, Results, Solve, TranscriptResults, gather, steps_for
@@ -185,7 +186,7 @@ def _advance(pr: int, role: str, step: int, now: datetime, before: list[str], ex
     return Plan((*before, *_checkin(pr, role, nxt, now)))
 
 
-def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
+def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh roundtrip", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=["close", "wait", "end"])
     ap.add_argument("--pr", type=int, required=True)
@@ -232,7 +233,7 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
                 return 0  # レビュー側は数えない（`--open-threads` も付けられない）
             if args.open_threads is not None:
                 return args.open_threads
-            return count_open(make_fetch(env.repo)(args.pr))
+            return count_open(make_github(env.repo).review_threads(args.pr))
 
         return results, lambda r: wait(r, facts, args.role, now, count_open_threads)
 
