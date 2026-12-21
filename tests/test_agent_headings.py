@@ -75,7 +75,15 @@ def test_the_rule_agrees_with_the_skill_side_reader(tmp_path: Path) -> None:
     """スキル側の実読者（agent_doc.sh）が読めない文書を、この検査も通さない。"""
     reader = SCRIPTS / "agent_doc.sh"
     spec = make_spec(tmp_path, [{"path": "docs/agents/a.md", "headings": ["CI で止めるジョブ"]}])
-    for body in ("## CI で止めるジョブ\n- `g`\n", "## CI で止めるジョブ \n- `g`\n", "## CI で止めるジョブ\r\n- `g`\r\n"):
+    fenced = "```\n## CI で止めるジョブ\n- `g`\n```\n"
+    for body in (
+        "## CI で止めるジョブ\n- `g`\n",
+        "## CI で止めるジョブ \n- `g`\n",
+        "## CI で止めるジョブ\r\n- `g`\r\n",
+        fenced,
+        f"{fenced}## CI で止めるジョブ\n- `g`\n",
+        "~~~\n## CI で止めるジョブ\n- `g`\n",
+    ):
         make_doc(tmp_path, "a.md", body)
         skill_reads = subprocess.run(
             ["bash", str(reader), str(tmp_path / "docs" / "agents" / "a.md"), "CI で止めるジョブ"], capture_output=True, check=False
@@ -217,3 +225,49 @@ def test_malformed_entry_is_a_usage_error_without_a_traceback(tmp_path: Path, en
 def test_spec_entries_are_well_formed(entry: dict[str, object]) -> None:
     assert str(entry["path"]).startswith("docs/agents/")
     assert entry["headings"] and len(set(entry["headings"])) == len(entry["headings"])  # type: ignore[arg-type]
+
+
+FENCES = [
+    pytest.param("```", "```", id="backtick"),
+    pytest.param("~~~", "~~~", id="tilde"),
+    pytest.param("````", "`````", id="close-longer-than-open"),
+    pytest.param("   ```", "   ```", id="indent-3"),
+]
+
+
+@pytest.mark.parametrize(("opener", "closer"), FENCES)
+def test_headings_only_inside_a_fence_do_not_satisfy_the_contract(tmp_path: Path, opener: str, closer: str) -> None:
+    """フェンスの中の `## 見出し` は見出しではない（スキル側の読み手と同じ）。外にある見出しは数える。"""
+    make_doc(tmp_path, "a.md", f"{opener}\n## 見出し甲\n## 見出し乙\n{closer}\n## 見出し甲\n")
+    proc = run(make_spec(tmp_path, ONE), tmp_path)
+    assert proc.returncode == 1
+    assert "## 見出し乙" in proc.stderr and "## 見出し甲" not in proc.stderr
+
+
+def test_a_fence_that_never_closes_hides_the_rest_of_the_file(tmp_path: Path) -> None:
+    make_doc(tmp_path, "a.md", "## 見出し甲\n```\n## 見出し乙\n")
+    proc = run(make_spec(tmp_path, ONE), tmp_path)
+    assert proc.returncode == 1 and "## 見出し乙" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("opener", "closer"),
+    [
+        pytest.param("```", "~~~", id="other-char-does-not-close"),
+        pytest.param("````", "```", id="shorter-does-not-close"),
+    ],
+)
+def test_a_fence_closed_by_the_wrong_marker_still_hides_what_follows(tmp_path: Path, opener: str, closer: str) -> None:
+    make_doc(tmp_path, "a.md", f"## 見出し甲\n{opener}\n{closer}\n## 見出し乙\n")
+    assert run(make_spec(tmp_path, ONE), tmp_path).returncode == 1
+
+
+def test_four_space_indent_is_not_a_fence(tmp_path: Path) -> None:
+    make_doc(tmp_path, "a.md", "## 見出し甲\n    ```\n## 見出し乙\n")
+    assert run(make_spec(tmp_path, ONE), tmp_path).returncode == 0
+
+
+def test_a_former_heading_inside_a_fence_does_not_count_either(tmp_path: Path) -> None:
+    spec = make_spec(tmp_path, [{**ONE[0], "former_headings": {"見出し乙": ["旧い乙"]}}])
+    make_doc(tmp_path, "a.md", "## 見出し甲\n```\n## 旧い乙\n```\n")
+    assert run(spec, tmp_path).returncode == 1

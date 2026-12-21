@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """markdown の節を読む。見出しから、次の同じ階層以上の見出しまで（フェンス内の行は見出しにしない）。
 `agent_doc.sh`（利用側 `docs/agents/*.md` の `##` 節の箇条書き用）とは別の規則で、runbook の任意階層の節を本文ごと返す。
-フェンスの扱いも別で、`agent_doc.sh` と `.github/actions/check-agent-headings/check_agent_headings.py` はフェンスの中の `##` で始まる行も見出しにする。
+フェンスの開閉は `lines` が持ち、`agent_doc.sh`・`.github/actions/check-agent-headings/check_agent_headings.py` も同じ規則で読む。
 
 使い方: runbook_section.py <markdown> <見出しの文言>   （節の本文を標準出力へ。見つからなければ何も出さず 1 で終わる）
+        runbook_section.py --outside-fences <markdown>   （フェンスの外の行だけを、バイトのまま標準出力へ。`agent_doc.sh` が使う）
 """
 
 from __future__ import annotations
@@ -62,7 +63,16 @@ def read_section(path: Path, heading: str) -> str:
     return ""
 
 
+def outside_fences(raw: bytes) -> bytes:
+    """フェンスの外の行だけを、バイトのまま返す（CR も不正な UTF-8 も変えない。行は `lines` の割り方と同じ）。"""
+    text = raw.decode("utf-8", errors="surrogateescape")
+    return "".join(line for _no, line, fenced in lines(text) if not fenced).encode("utf-8", errors="surrogateescape")
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[1] == "--outside-fences":
+        sys.stdout.buffer.write(outside_fences(Path(argv[2]).read_bytes()))
+        return 0
     if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2

@@ -10,6 +10,7 @@ CI を落とさないため。無ければスキルは何もしない）。
 
 照合はスキル側の読み方（行の完全一致。例: agent_doc.sh の `$0 == "## ..."`）と同じにする。
 行末の空白や CR を許すと、検査は緑なのにスキルは節を読めない、という逆の結果になる。
+フェンス付きコードブロックの中の `## ...` も見出しにしない（スキル側と同じ。開閉の規則は runbook_section.lines が持つ）。
 
 終了コード: 0 = 全部ある / 1 = 不足あり / 3 = 一覧や引数が壊れている（黙って通さない）。
 """
@@ -20,6 +21,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "plugins" / "dev-workflow" / "scripts"))
+
+from runbook_section import lines
 
 
 class SpecError(Exception):
@@ -68,8 +73,8 @@ def declared_headings(entry: dict[str, object]) -> list[str]:
 
 def level_two_headings(doc: Path) -> set[str]:
     # 改行は LF だけで割る（CRLF の CR を行末に残す）。スキル側（awk / grep）が見る行と同じにするため。
-    lines = doc.read_bytes().decode("utf-8").split("\n")
-    return {line[3:] for line in lines if line.startswith("## ")}
+    # `lines` は行末の LF を残すので、見出しの文言からは LF だけを外す。
+    return {line[3:].removesuffix("\n") for _no, line, fenced in lines(doc.read_bytes().decode("utf-8")) if not fenced and line.startswith("## ")}
 
 
 def check(files: list[dict[str, object]], root: Path, ignore: set[str]) -> list[str]:

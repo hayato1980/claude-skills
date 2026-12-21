@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -116,3 +117,91 @@ def test_effort_rows_are_read_one_per_line(tmp_path: Path) -> None:
     body = f"## {EFFORT}\n\n- `tdd high`\n- `review-dialogue high`（注記は外）\n\n## 次\n"
     proc = read(tmp_path, body, EFFORT, "ccw-dispatch.md")
     assert (proc.returncode, proc.stdout) == (0, "tdd high\nreview-dialogue high\n")
+
+
+# フェンスの中の `## x` は見出しにしない（runbook_section.lines と同じ規則）。フェンスの細部の正しさは
+# test_runbook_section.py が持つので、ここでは「agent_doc.sh が見出しとして読まない」ことだけを、規則の軸ごとに確かめる。
+FENCE_CASES = [
+    pytest.param("```", "```", id="backtick"),
+    pytest.param("~~~", "~~~", id="tilde"),
+    pytest.param("````", "````", id="long-open-long-close"),
+    pytest.param("```", "`````", id="close-longer-than-open"),
+    pytest.param("   ```", "   ```", id="indent-3"),
+]
+
+
+@pytest.mark.parametrize("heading", HEADINGS)
+@pytest.mark.parametrize(("opener", "closer"), FENCE_CASES)
+def test_heading_inside_a_fence_is_not_a_heading(tmp_path: Path, heading: str, opener: str, closer: str) -> None:
+    """フェンスの中の `## 見出し` は節の始まりにならず、その下の箇条書きも読まない。"""
+    body = f"{opener}\n## {heading}\n- `inside`\n{closer}\n\n## {heading}\n- `outside`\n"
+    assert read(tmp_path, body, heading).stdout.splitlines() == ["outside"]
+
+
+@pytest.mark.parametrize("heading", HEADINGS)
+def test_a_fence_does_not_end_the_section_it_sits_in(tmp_path: Path, heading: str) -> None:
+    """節の途中のフェンスの中の `## 別` で節は終わらない。フェンスの外の箇条書きは、フェンスの前後とも読む。"""
+    body = f"## {heading}\n- `a`\n```\n## 別\n- `inside`\n```\n- `b`\n"
+    assert read(tmp_path, body, heading).stdout.splitlines() == ["a", "b"]
+
+
+@pytest.mark.parametrize("heading", HEADINGS)
+def test_a_bullet_inside_a_fence_is_not_read(tmp_path: Path, heading: str) -> None:
+    body = f"## {heading}\n- `a`\n~~~\n- `inside`\n~~~\n"
+    assert read(tmp_path, body, heading).stdout.splitlines() == ["a"]
+
+
+@pytest.mark.parametrize("heading", HEADINGS)
+@pytest.mark.parametrize(
+    ("opener", "closer"),
+    [
+        pytest.param("```", "~~~", id="other-char-does-not-close"),
+        pytest.param("````", "```", id="shorter-does-not-close"),
+        pytest.param("    ```", "    ```", id="indent-4-is-not-a-fence"),
+    ],
+)
+def test_a_fence_that_does_not_open_or_close_keeps_the_rule(tmp_path: Path, heading: str, opener: str, closer: str) -> None:
+    """閉じない・開かないフェンスの組は、規則どおりに読む。閉じない場合は、後ろの見出しも「中」になる。"""
+    body = f"{opener}\n{closer}\n## {heading}\n- `x`\n"
+    expected = ["x"] if opener.startswith("    ") else []
+    assert read(tmp_path, body, heading).stdout.splitlines() == expected
+
+
+@pytest.mark.parametrize("heading", [JOBS])
+def test_heading_only_inside_a_fence_is_a_missing_required_heading(tmp_path: Path, heading: str) -> None:
+    """必須の見出しがフェンスの中にしか無ければ、「見出しが無い」と同じ fail-closed（終了コード 1）。"""
+    proc = read(tmp_path, f"```\n## {heading}\n- `x`\n```\n", heading)
+    assert (proc.returncode, proc.stdout) == (1, "")
+    assert heading in proc.stderr
+
+
+@pytest.mark.parametrize("heading", [LOCAL, POST])
+def test_optional_heading_only_inside_a_fence_does_nothing_and_succeeds(tmp_path: Path, heading: str) -> None:
+    proc = read(tmp_path, f"```\n## {heading}\n- `x`\n```\n", heading)
+    assert (proc.returncode, proc.stdout) == (0, "")
+
+
+def test_a_cr_after_the_heading_is_still_not_a_match_outside_fences(tmp_path: Path) -> None:
+    """行の完全一致（CR を残す）は、フェンスを見るようになっても変えない。"""
+    doc = tmp_path / "pr-merge-gate.md"
+    doc.write_bytes(f"## {JOBS}\r\n- `a`\r\n".encode())
+    assert run(str(doc), JOBS).returncode == 1
+
+
+@pytest.mark.parametrize("heading", [JOBS, LOCAL])
+def test_when_the_fence_reader_cannot_run_it_fails_closed_even_for_an_optional_heading(tmp_path: Path, heading: str) -> None:
+    """フェンスの外の行を取り出せない（python3 が動かない）ときは、読めたことにせず 1。任意の見出しでも「無い」扱いにしない。"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("bash", "jq", "awk", "dirname", "cat"):
+        (bin_dir / tool).symlink_to(shutil.which(tool) or tool)
+    broken = bin_dir / "python3"
+    broken.write_text("#!/bin/sh\nexit 9\n", encoding="utf-8")
+    broken.chmod(0o755)
+    doc = tmp_path / "pr-merge-gate.md"
+    doc.write_text(f"## {heading}\n- `a`\n", encoding="utf-8")
+    proc = subprocess.run(
+        [str(bin_dir / "bash"), str(SCRIPT), str(doc), heading], capture_output=True, text=True, check=False, env={"PATH": str(bin_dir)}
+    )
+    assert (proc.returncode, proc.stdout) == (1, "")
+    assert "フェンス" in proc.stderr
