@@ -107,7 +107,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 ```
 | issue | タイトル | フロー | model | effort | 理由 |
 |---|---|---|---|---|---|
-| #683 | feat(skill): issue を CCW セッションへ dispatch するスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-5 | high | 仕様が本文で確定済み |
+| #683 | feat(skill): issue を CCW セッションへ dispatch するスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-6 | high | 仕様が本文で確定済み |
 | #684 | feat(x): 方針が未確定の機能 | dispatch しない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | — | 範囲が未確定 |
 ```
 
