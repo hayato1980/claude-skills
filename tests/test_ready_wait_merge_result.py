@@ -6,12 +6,13 @@ GitHub には触れない: READY_MERGE_GH_API を tests/fake_github.py の偽サ
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from conftest import REMOTE_URL_FORMS, UNREADABLE_REMOTE_URLS
+from conftest import REMOTE_URL_FORMS, SCRIPTS, UNREADABLE_REMOTE_URLS
 from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, run, run_script, serve
 from gitrepo import git
 
@@ -468,6 +469,13 @@ class TestNextStep:
         assert is_next_step(step, "judge") and result == "result: ci-red"
         assert (proc.returncode, github.merge_calls) == (1, 0)
 
+    def test_a_judge_line_points_at_the_runbook_table_row_of_its_word(self, repo: Path) -> None:
+        github = FakeGitHub(check_runs=[[run(5, "failure")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        step, _ = next_step_and_result(proc)
+        assert "7-2c" in step and "`ci-red`" in step
+
     def test_a_failure_before_any_api_call_still_prints_its_line(self, repo: Path) -> None:
         github = FakeGitHub()
         with serve(github) as api:
@@ -481,3 +489,26 @@ class TestNextStep:
         with serve(github) as api:
             proc = run_script(repo, api, "7")
         assert sum(is_next_step(line, k) for line in proc.stdout.splitlines() for k in ("do", "judge")) == 1
+
+
+def script_with_words(tmp_path: Path, old: str, new: str) -> Path:
+    """スクリプト置き場の複製を作り、`.words` の `old` の行を `new` に書き換えて、複製の本体を返す。"""
+    copy = tmp_path / "plugin" / "scripts"
+    shutil.copytree(SCRIPTS, copy)
+    shutil.copy(SCRIPTS.parent / "agent-headings.json", copy.parent)
+    words = copy / "ready_wait_merge.words"
+    text = words.read_text(encoding="utf-8")
+    assert old in text
+    words.write_text(text.replace(old, new, 1), encoding="utf-8")
+    return copy / "ready_wait_merge.sh"
+
+
+class TestExitCodeComesFromTheWordsFile:
+    """終了コードの契約は ready_wait_merge.words の第 2 列だけ。"""
+
+    def test_a_failure_word_exits_with_its_listed_code(self, repo: Path, tmp_path: Path) -> None:
+        script = script_with_words(tmp_path, "ci-red 1 judge", "ci-red 3 judge")
+        github = FakeGitHub(check_runs=[[run(5, "failure")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST, script=script)
+        assert outcome(proc, github) == ("result: ci-red", 3, 0)

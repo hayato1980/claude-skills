@@ -2,27 +2,27 @@
 # 本体が `result: <語>` を出すのはこの一覧の語だけ。runbook 7-2c の表の第 1 列は、
 # scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
 # `do` は条件を持たずそのまま行う操作、`judge` は分岐・再実行の可否・中身の判断を含むので文書の基準で決める操作。roundtrip の `do <tool> <json>` 行（呼び手が引数のまま呼ぶ）とは別物（GLOSSARY「次にやること行」）。
-# 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出す。`do` の手順はここだけが持つ。`judge` の語の判断の基準は runbook 7-2c の表と第 4 列の二か所にあるので、基準を変えるときは両方を合わせる。
+# 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出し、終了コードを第 2 列から決める（終了コードの契約はこの列だけ）。`do` の手順はここだけが持つ。`judge` の語の判断の基準は runbook 7-2c の表だけが持ち、第 4 列は表の自分の語の行を指す（scripts/ci/check_ready_wait_merge_words.py が、judge の語が表にあることと、第 4 列が 7-2c の自分の語の行を指すことを調べる）。
 merged 0 do 修正側を retro-closeout でポークし（prompt: 「PR #<番号> がマージされた。dev-workflow の retro-closeout スキルを実行せよ。」）、チェックインを消して終わる（roundtrip end）。アーカイブはしない
 merged-post-merge-red 0 do merged と同じく修正側を retro-closeout でポークし、チェックインを消す（roundtrip end）。そのうえで、落ちたコマンド・マージの SHA・直前にマージされた PR（標準エラーの「直前のコミット:」の行。squash なら subject の (#番号)）を書いた issue を起票する。往復には戻さない
 merged-post-merge-unverified 0 do merged と同じく修正側を retro-closeout でポークし、チェックインを消す（roundtrip end）。そのうえで、標準エラーの理由とマージの SHA を書き、題に「確認できなかった」と入れた issue を起票する
 green-no-merge 0 do 保留中のチェックインを消す（roundtrip end）。マージはオーナーを待つ
-ci-red 1 judge 失敗の中身を読む。runbook「CI が赤だったとき」に従い、draft に戻して指摘のスレッドを立て、修正側へ返す
-merge-conflict 1 judge 衝突の中身を読む。runbook「CI が赤だったとき」と同じ手順で、draft に戻して「コンフリクト」のスレッドを立て、修正側へ返す
-head-moved 1 judge PR を取り直し、起動前に控えた head と比べる。変わっていれば draft に戻して増えた差分を読み、問題があれば往復に戻り、無ければ手順 7 をやり直す。変わっていなければ PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
-local-gate-failed 1 judge 落ちた手元ゲートのコマンドを読み、draft のまま修正側へ返す（draft に戻す操作は要らない）
-local-head-mismatch 1 judge 手元を PR の head に揃え、1 回だけ同じ形で再実行する。2 回続いたら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
-local-dirty 1 judge 未コミットの変更を退避して手元を PR の head に揃え、1 回だけ同じ形で再実行する。2 回続いたら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+ci-red 1 judge runbook 7-2c の表の `ci-red` の行で決める
+merge-conflict 1 judge runbook 7-2c の表の `merge-conflict` の行で決める
+head-moved 1 judge runbook 7-2c の表の `head-moved` の行で決める
+local-gate-failed 1 judge runbook 7-2c の表の `local-gate-failed` の行で決める
+local-head-mismatch 1 judge runbook 7-2c の表の `local-head-mismatch` の行で決める
+local-dirty 1 judge runbook 7-2c の表の `local-dirty` の行で決める
 no-ci-run 1 do PR を draft に戻し（ccr/convert_to_draft）、手順 7 をやり直す
-timeout 1 judge mergeable_state を見る。dirty ならコンフリクトとして扱い、そうでなければ 1 回だけ再実行する。2 回続いたら PR 本体に [レビュー] CI 判定不能 と書き、ready-for-human を付けて人へ渡す
-already-merged 1 judge PR を取り直して merged かを確かめる。マージ済みなら merged と同じに扱い、そうでなければ PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+timeout 1 judge runbook 7-2c の表の `timeout` の行で決める
+already-merged 1 judge runbook 7-2c の表の `already-merged` の行で決める
 pr-closed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 pr-not-found 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 ready-failed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 judge-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 skip-comment-failed 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 api-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
-merge-unconfirmed 1 judge マージ済みの可能性がある。先に PR を取り直して merged かを確かめ、マージ済みなら merged と同じに扱い、未マージなら PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
+merge-unconfirmed 1 judge runbook 7-2c の表の `merge-unconfirmed` の行で決める
 config-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 usage-error 1 do 内容を PR 本体に [レビュー] で書き、ready-for-human を付けて人へ渡す
 stale-relay 1 do 自分で直さず、リポの scripts/ci/ready_wait_merge.sh（中継）を plugins/dev-workflow/templates/ready_wait_merge.sh で置き換えるよう人へ渡す

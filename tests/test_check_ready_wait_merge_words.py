@@ -12,7 +12,7 @@ from pathlib import Path
 from conftest import REPO_ROOT
 
 CHECK = REPO_ROOT / "scripts" / "ci" / "check_ready_wait_merge_words.py"
-WORDS = "# 正本\nmerged 0 do 終える\nci-red 1 judge 指摘を読む\napi-error 1 do 人へ渡す\n"
+WORDS = "# 正本\nmerged 0 do 終える\nci-red 1 judge runbook 7-2c の表の `ci-red` の行で決める\napi-error 1 do 人へ渡す\n"
 SCRIPT = 'RESULT="merged"\ndie ci-red "x"\ndie api-error "y"\n'
 RUNBOOK = """### 7-2c. 結果が merged 以外のとき —— 結果の対応表
 
@@ -38,6 +38,7 @@ def run(tmp_path: Path, *, words: str = WORDS, script: str = SCRIPT, runbook: st
 
 
 def test_passes_when_all_three_agree(tmp_path: Path) -> None:
+    """既定の表は judge の語 `ci-red` の行だけを持ち、do の語 `api-error` の行を持たない（do の語の行は無くてよい）。"""
     assert run(tmp_path).returncode == 0
 
 
@@ -53,8 +54,10 @@ def test_fails_on_a_listed_word_the_script_never_emits(tmp_path: Path) -> None:
     assert "api-error" in proc.stderr
 
 
-def test_passes_when_the_table_lacks_a_row_for_a_word(tmp_path: Path) -> None:
-    assert run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 戻す |\n", "")).returncode == 0
+def test_fails_when_the_table_lacks_a_row_for_a_judge_word(tmp_path: Path) -> None:
+    proc = run(tmp_path, runbook=RUNBOOK.replace("| `ci-red`（文言） | 戻す |\n", ""))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr
 
 
 def test_fails_on_a_table_row_for_a_do_word(tmp_path: Path) -> None:
@@ -81,5 +84,17 @@ def test_fails_on_a_word_without_a_kind_or_text(tmp_path: Path) -> None:
 
 def test_fails_on_a_kind_that_is_neither_do_nor_judge(tmp_path: Path) -> None:
     proc = run(tmp_path, words=WORDS.replace("ci-red 1 judge", "ci-red 1 maybe"))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr
+
+
+def test_fails_on_a_judge_word_whose_text_does_not_point_at_the_table(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("runbook 7-2c の表の `ci-red` の行で決める", "指摘を読む"))
+    assert proc.returncode == 1
+    assert "ci-red" in proc.stderr
+
+
+def test_fails_on_a_judge_word_whose_text_points_at_another_words_row(tmp_path: Path) -> None:
+    proc = run(tmp_path, words=WORDS.replace("runbook 7-2c の表の `ci-red` の行で決める", "runbook 7-2c の表の `merged` の行で決める"))
     assert proc.returncode == 1
     assert "ci-red" in proc.stderr
