@@ -13,6 +13,11 @@ from session_closeout.judge import IssueState, PullRequest
 from session_closeout.threads import ReviewThread
 
 
+def gate_github(issue: Callable[[int], IssueState] | None = None, records: tuple[DispatchRecord, ...] = ()) -> StubGitHub:
+    """`gate` が読む GitHub: issue の状態（既定は open で PR 無し）と、dispatch の記録（既定は無し）。"""
+    return StubGitHub(issue=issue or (lambda _n: IssueState(state="open", prs=[])), dispatch_records=lambda _n: records)
+
+
 class StubGitHub:
     def __init__(
         self,

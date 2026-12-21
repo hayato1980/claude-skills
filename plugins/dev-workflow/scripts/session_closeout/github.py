@@ -82,8 +82,12 @@ class RestGitHub:
     def __init__(self, repo: str, token: str, api: str = API) -> None:
         self._repo, self._token, self._api = repo, token, api
 
+    def _send(self, path: str, data: dict[str, Any] | None = None) -> Any:
+        """リポ束縛のパスで REST を 1 本呼ぶ（`data` があれば POST）。読みも書きもここを通す。"""
+        return _request(self._api, f"/repos/{self._repo}{path}", self._token, data)
+
     def _get(self, path: str) -> Any:
-        return _request(self._api, f"/repos/{self._repo}{path}", self._token)
+        return self._send(path)
 
     def issue(self, number: int) -> IssueState:
         def read() -> IssueState:
@@ -129,7 +133,7 @@ class RestGitHub:
         return _guarded(f"PR #{number} のレビュースレッドを取れない", read)
 
     def post_comment(self, issue: int, body: str) -> None:
-        _guarded(f"#{issue} にコメントを書けない", lambda: _request(self._api, f"/repos/{self._repo}/issues/{issue}/comments", self._token, {"body": body}))
+        _guarded(f"#{issue} にコメントを書けない", lambda: self._send(f"/issues/{issue}/comments", {"body": body}))
 
 
 def from_env(repo: str) -> RestGitHub:

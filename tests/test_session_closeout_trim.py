@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from conftest import HOOKS
-from stub_github import StubGitHub
+from stub_github import gate_github
 
 import json
 import subprocess
@@ -17,7 +17,6 @@ import pytest
 
 from session_closeout import results
 from session_closeout.__main__ import main
-from session_closeout.judge import IssueState
 
 ROW = {
     "id": "session_a", "title": "t", "session_status": "idle", "status_bucket": "working", "tags": ["issue-130"],
@@ -130,7 +129,7 @@ def _both(tmp_path: Path, capsys: pytest.CaptureFixture[str], make_argv: Any) ->
     for trim in (False, True):
         d = tmp_path / ("trim" if trim else "full")
         d.mkdir()
-        rc = main(make_argv(d, _page_file(d, "p1", ROWS, trim=trim)), github=StubGitHub(issue=lambda _n: IssueState(state="open", prs=[]), dispatch_records=lambda _n: ()))
+        rc = main(make_argv(d, _page_file(d, "p1", ROWS, trim=trim)), github=gate_github())
         cap = capsys.readouterr()
         outs.append((rc, cap.out, cap.err))
     assert outs[0] == outs[1]

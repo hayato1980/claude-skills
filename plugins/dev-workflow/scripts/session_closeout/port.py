@@ -1,7 +1,7 @@
 """GitHub の port: 締めの各サブコマンドが GitHub に頼む読み書き。リポに束縛した 1 つにして、呼び手が要るものだけをメソッドにする。
 
 本物は `github.RestGitHub`（REST を直接叩く。判断 0004・0012）。テストは `main(github=...)` に偽物を 1 つ差す。
-どのメソッドも、通信・応答の読み違いは `ValueError`（対象の番号入り）で投げる。この `ValueError` を終了コードにするのは呼び手（`body-check` は 3、ほかは 1）。
+どのメソッドも、通信・応答の読み違いは `ValueError`（対象の番号入り）で投げる。この `ValueError` を終了コードにするのは呼び手。
 戻り値の型は使う側のモジュールが持つ（`IssueState`・`PullRequest` は judge.py、`ReviewThread` は threads.py、`DispatchRecord` は dispatch_record.py）。
 """
 

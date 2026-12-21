@@ -78,8 +78,9 @@ def _never_fetch(reason: str) -> Callable[[int], list[ReviewThread]]:
 
 
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
-               fetch_threads: Callable[[int], list[ReviewThread]] = _never_fetch("このテストは未対応スレッドを読まない前提（読むなら fetch_threads を差し込む）")) -> tuple[int, list[str], str]:
-    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra], github=StubGitHub(review_threads=fetch_threads))
+               review_threads: Callable[[int], list[ReviewThread]] | None = None) -> tuple[int, list[str], str]:
+    """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。"""
+    rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra], github=StubGitHub(review_threads=review_threads))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -267,7 +268,7 @@ def test_wait_reads_a_trigger_result_that_the_record_wrote_before_its_call(tmp_p
 
 def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching([]))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
@@ -305,7 +306,7 @@ def test_wait_counts_the_open_threads_itself_including_the_reviewers_turn_and_as
                _thread("[レビュー] 直して"),
                _thread("[レビュー] 済", resolved=True),
                _thread(APPROVAL_REQUEST_MARK + "（オーナー宛て）")]  # 承認依頼スレッドは数えない
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching(threads))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching(threads))
     assert rc == 0
     tool, ask = _do(out[0])
     assert (tool, ask["session_id"]) == ("send_message", "session_rev")
@@ -316,17 +317,17 @@ def test_wait_uses_the_given_open_threads_and_never_reads_github(tmp_path: Path,
                                                                 capsys: pytest.CaptureFixture[str]) -> None:
     boom = _never_fetch("--open-threads があるのに GitHub を読んだ")
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0", fetch_threads=boom)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0", review_threads=boom)
     assert (rc, out) == (0, ["give-up exhausted"])
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2", fetch_threads=boom)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2", review_threads=boom)
     assert rc == 0 and _do(out[0])[0] == "send_message"
 
 
 def test_wait_does_not_read_github_before_the_ladder_is_used_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                 capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_never_fetch("段が残っているのに GitHub を読んだ"))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_never_fetch("段が残っているのに GitHub を読んだ"))
     assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 3/4"
 
 
@@ -336,7 +337,7 @@ def test_wait_hands_off_when_the_open_threads_cannot_be_read(tmp_path: Path, mon
         raise ValueError("PR #95 のレビュースレッドを取れない")
 
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=failing)
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=failing)
     assert (rc, out) == (1, []) and "レビュースレッドを取れない" in err
 
 
@@ -586,7 +587,7 @@ def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypat
 
 def test_wait_give_up_says_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", fetch_threads=_fetching([]))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
     assert len(_next_steps(err)) == 1 and "人へ渡す" in _next_steps(err)[0]
 

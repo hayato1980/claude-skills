@@ -13,12 +13,11 @@ import pytest
 
 from transcript_fixture import tool_call, tool_result, write_transcript
 
-from stub_github import StubGitHub
+from stub_github import StubGitHub, gate_github
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import issue_branch
 from session_closeout.dispatch_record import DispatchRecord, parse
-from session_closeout.judge import IssueState
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -49,7 +48,7 @@ def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str |
 
 
 def _recorded(*records: DispatchRecord) -> StubGitHub:
-    return StubGitHub(issue=lambda issue: IssueState(state="open", prs=[]), dispatch_records=lambda issue: records)
+    return gate_github(records=records)
 
 
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Path) -> tuple[int, list[str]]:

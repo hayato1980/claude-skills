@@ -101,6 +101,18 @@ def test_an_http_error_names_the_pull_request() -> None:
             github.RestGitHub(REPO, "tok", api=api).pull(3)
 
 
+def test_an_http_error_names_the_pull_request_whose_body_was_read() -> None:
+    with serve_routes({}) as (api, _):
+        with pytest.raises(ValueError, match="PR #3 の本文を取れない: HTTPError"):
+            github.RestGitHub(REPO, "tok", api=api).pull_body(3)
+
+
+def test_an_http_error_names_the_pull_request_whose_review_threads_were_read() -> None:
+    with serve_routes({}) as (api, _):
+        with pytest.raises(ValueError, match="PR #3 のレビュースレッドを取れない: HTTPError"):
+            github.RestGitHub(REPO, "tok", api=api).review_threads(3)
+
+
 def test_an_http_error_names_the_issue_whose_records_were_read() -> None:
     with serve_routes({}) as (api, _):
         with pytest.raises(ValueError, match="#72 の dispatch の記録を取れない: HTTPError"):
