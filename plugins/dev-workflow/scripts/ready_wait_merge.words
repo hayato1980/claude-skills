@@ -3,7 +3,7 @@
 # scripts/ci/check_ready_wait_merge_words.py が一覧と突き合わせる（CI のステップ）。
 # `do` は条件を持たずそのまま行う操作、`judge` は分岐・再実行の可否・中身の判断を含むので文書の基準で決める操作。roundtrip の `do <tool> <json>` 行（呼び手が引数のまま呼ぶ）とは別物（GLOSSARY「次にやること行」）。
 # 本体は `result:` 行の直前に、その語の行（`<do|judge> <次にやること>`）を 1 行出し、終了コードを第 2 列から決める（終了コードの契約はこの列だけ）。`do` の手順はここだけが持つ。`judge` の語の判断の基準は runbook 7-2c の表だけが持ち、第 4 列は表の自分の語の行を指す（scripts/ci/check_ready_wait_merge_words.py が、judge の語が表にあることと、第 4 列が 7-2c の自分の語の行を指すことを調べる）。
-merged 0 do `roundtrip end --pr <番号> --role reviewer --merged` の出力に従う（修正側を retro-closeout でポークし、自分のチェックインを消す）。アーカイブはしない
+merged 0 do `roundtrip end --pr <番号> --role reviewer --merged --issue <issue 番号>`（issue の無い PR は `--issue` の代わりに `--head <head ブランチ>`）の出力に従う（修正側を retro-closeout でポークし、自分のチェックインを消す）。アーカイブはしない
 merged-post-merge-red 0 do merged と同じく `roundtrip end … --merged` の出力に従う。そのうえで、落ちたコマンド・マージの SHA・直前にマージされた PR（標準エラーの「直前のコミット:」の行。squash なら subject の (#番号)）を書いた issue を起票する。往復には戻さない
 merged-post-merge-unverified 0 do merged と同じく `roundtrip end … --merged` の出力に従う。そのうえで、標準エラーの理由とマージの SHA を書き、題に「確認できなかった」と入れた issue を起票する
 green-no-merge 0 do 保留中のチェックインを消す（roundtrip end）。マージはオーナーを待つ

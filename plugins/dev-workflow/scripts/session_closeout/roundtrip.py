@@ -34,6 +34,7 @@ from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
+ROUND_PROMPT = "PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"
 MERGED_PROMPT = "PR #{pr} がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
 
 
@@ -65,13 +66,12 @@ def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
             f"next-checkin {_utc(now + timedelta(minutes=LADDER[step - 1]))}"]
 
 
-def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str | None = None) -> dict[str, Any]:
+def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str) -> dict[str, Any]:
     return {"name": poke_name(pr, PARTNER_ROLE[role]), "persistent_session_id": partner_id, "run_once_at": _utc(now + POKE_DELAY),
-            "initiation": "own_followup",
-            "prompt": prompt or f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
+            "initiation": "own_followup", "prompt": prompt.format(pr=pr)}
 
 
-def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str | None = None) -> str:
+def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
     """相手を引いてポークの `do` 行を返す（相手が居なければ `none`）。`close` と `end --merged` が共有する（相手の規則は counterpart.py）。"""
     gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
@@ -90,7 +90,7 @@ def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now
         return Plan(("none", *_checkin(pr, role, 1, now)))
     if facts.pending_poke:  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    poke = _poke_line(results, o, pr, role, now)
+    poke = _poke_line(results, o, pr, role, now, ROUND_PROMPT)
     return Plan((*_delete_own_checkin(facts), poke, *_checkin(pr, role, 1, now)))
 
 
@@ -128,7 +128,7 @@ def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -
     pr = facts.pr
     if facts.pending_poke:  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
         return end(facts, now)
-    return Plan((_poke_line(results, o, pr, "reviewer", now, MERGED_PROMPT.format(pr=pr)), *end(facts, now).lines))
+    return Plan((_poke_line(results, o, pr, "reviewer", now, MERGED_PROMPT), *end(facts, now).lines))
 
 
 def _hold_owner_merge(facts: RoundFacts) -> Plan:
@@ -212,14 +212,16 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
             raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（未対応のスレッドが無い、承認依頼スレッドを除く）")
         if args.merged and (args.action != "end" or args.role != "reviewer"):
             raise ValueError("--merged は `end` をレビュー側（--role reviewer）で呼ぶときだけ付ける")
+        def options(want: str) -> Options:  # 相手を引く側（`close` と `end --merged`）だけが組む。対象の指定が足りなければここで ValueError
+            return Options(want=want, target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id, auto=True)
+
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, facts, None, args.role, now)
         if args.action == "close":
-            o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=Target.of(args.issue, args.pr, args.head),
-                        repo=env.repo, self_id=self_id, auto=True)
+            o = options("reviewer" if args.role == "fixer" else "fixer")
             return results, lambda r: close(r, facts, o, args.role, now)
         if args.action == "end" and args.merged:
-            o = Options(want="fixer", target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id, auto=True)
+            o = options("fixer")
             return results, lambda r: end_merged(r, facts, o, now)
         if args.action == "end":
             return results, lambda r: end(facts, now)

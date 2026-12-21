@@ -28,7 +28,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
                   ↓ ポークで起床（1〜2 分）
 レビュー側  取り下げ or 維持を明示 → 納得したスレッドを resolve
                   ↓
-            全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → 修正側をポーク → チェックインを消す（`roundtrip end`）→ 終了
+            全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → `roundtrip end --merged`（修正側をポークし、チェックインを消す）→ 終了
                             （needs-owner-merge なら --no-merge で ready 化して CI を見届けて止める / CI 赤・コンフリクトなら draft に戻して往復へ。直すのは修正側）
             割れたまま 3 往復 → 決裂として人へ渡す → `roundtrip end` → 終了
             相手が来ない      → 打ち切りとして人へ渡す → `roundtrip end` → 終了
@@ -242,7 +242,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 結果は **stdout の最後の `^result: ` で始まる行**の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」）。
 
-**結果の語ごとの動きはスクリプトの出力に従う。`judge` の行だけ、この文書の基準で決める。** `do` の行はそのまま行う（`merged` 系は `roundtrip end --pr <PR 番号> --role reviewer --merged [--issue <番号>] [--head <PR の head ブランチ>]` を呼び、出た `do` 行（修正側へのポークと自分のチェックインの削除）に従う。`call` 行は[ポーク](#2-相手を起こすポーク)と同じく呼んで再実行する。`green-no-merge` の `roundtrip end` は[手順 3](#3-自己チェックインを張り直す)）。`judge` の行のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときは、`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その基準で決める（`<base>` はこのスキルの base directory）。
+**結果の語ごとの動きはスクリプトの出力に従う。`judge` の行だけ、この文書の基準で決める。** `do` の行はそのまま行う（`merged` 系は words の行の `roundtrip end … --merged` を呼び、出た行に従う。`green-no-merge` の `roundtrip end` は[手順 3](#3-自己チェックインを張り直す)）。`judge` の行のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときは、`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その基準で決める（`<base>` はこのスキルの base directory）。
 
 **チェックインはマージを確認してから消す。** ready にした直後に消すと、スクリプトが終了通知を出さずに止まったとき起きる手段が無くなる。
 
