@@ -28,6 +28,8 @@
 
 `create_session` の PostToolUse hook（`record-dispatch`）が、`tool_input.tags` の `issue-<番号>` と先頭のフロー語、`tool_response` の session id から、`dispatch-record` と同じ形のコメントを 1 件書く。呼び手（親・子・`session-closeout`）は記録を意識しない。
 
+- 書き込み先のリポは `tool_input.source_url`（dispatch 先。issue のリポと一致する）から取り、読めなければ利用側のプロジェクトの `git remote origin`。hook はプラグインの置き場所で動くので、そこの git を引かない。
+
 - `issue-<番号>` タグが無い呼び出し（`pr-<番号>` の dispatch を含む）、結果に session id が無い呼び出し（子が作られていない）は何も書かない。`SESSION_STATUS_PENDING` でも id は返るので書く。
 - GitHub に書けないときは、黙って成功にせず stderr に出して終了コード 1（hook は non-blocking）。
 - 許容する抜け: `hooks.json` への新しい登録は、プロセスの起動時に決まる。登録より前に起動した親・子のセッションが `create_session` を呼んでも、記録は書かれない（手順書の写しは消えている）。そのセッションが dispatch した子は、次の `gate` に映らない。新しいセッションからは書かれる。
