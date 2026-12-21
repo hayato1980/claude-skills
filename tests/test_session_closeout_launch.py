@@ -99,3 +99,18 @@ def test_a_setup_failure_is_printed_to_stderr_with_exit_code_1(error: Exception,
     cap = capsys.readouterr()
     assert cap.err.strip() == "bad input。続けない"
     assert cap.out == ""
+
+
+@pytest.mark.parametrize("error", [ValueError("bad input"), Handoff("bad input"), OSError("bad input"), KeyError("bad input")])
+@pytest.mark.parametrize("stage", ["setup", "solve"])
+def test_a_failure_in_any_stage_is_handed_over_with_the_same_note(stage: str, error: Exception, capsys: pytest.CaptureFixture[str]) -> None:
+    def raise_error() -> None:
+        raise error
+
+    def setup(env: Env):
+        if stage == "setup":
+            raise_error()
+        return _Results(), lambda r: raise_error()
+
+    assert launch(_parser().parse_args(["--repo", "acme/widgets"]), setup, note="。続けない") == 1
+    assert capsys.readouterr().err.splitlines()[0].endswith("。続けない")

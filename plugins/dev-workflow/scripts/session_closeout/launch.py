@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .environment import default_repo, default_self_id
-from .loop import EXIT_HANDOFF, HANDOFF_STEP, Handoff, Results, Solve, drive, require_self_id, say_next_steps
+from .loop import EXIT_HANDOFF, HANDOFF_ERRORS, HANDOFF_STEP, Handoff, Results, Solve, drive, require_self_id, say_next_steps
 
 CURSOR_HELP = "記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）"
 
@@ -42,11 +42,11 @@ def declare_common(ap: argparse.ArgumentParser, *, repo: bool = True, self_id_he
 
 
 def launch(args: argparse.Namespace, setup: Callable[[Env], tuple[Results, Solve]], *, note: str = "", with_verdict_steps: bool = False) -> int:
-    """`setup` で結果の出どころと `solve` を得て `drive` する。`setup` の失敗は handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。"""
+    """`setup` で結果の出どころと `solve` を得て `drive` する。失敗は、`setup` でも `solve` でも handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。"""
     try:
         results, solve = setup(Env(args.self_id, getattr(args, "repo", None)))
-    except (OSError, ValueError, Handoff) as e:
+    except (*HANDOFF_ERRORS, Handoff) as e:
         print(f"{e}{note}", file=sys.stderr)
         say_next_steps(with_verdict_steps, e.step if isinstance(e, Handoff) else HANDOFF_STEP)
         return EXIT_HANDOFF
-    return drive(solve, results, with_verdict_steps=with_verdict_steps)
+    return drive(solve, results, with_verdict_steps=with_verdict_steps, note=note)

@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from conftest import HOOKS, PLUGIN, SCRIPTS
+from relays import HOOK_NAMES
 
 from runbook_section import read_section
 
@@ -217,9 +218,9 @@ class TestHooksJson:
         }
 
     def test_registered_scripts_exist_and_are_executable(self) -> None:
-        for name in ("deny-mattpocock-implement.sh", "pr-review-dispatch.sh", "record-dispatch.sh", "tdd-seam-policy.sh", "update-plugins.sh"):
-            assert os.access(HOOKS / name, os.X_OK), name
-            assert os.access(HOOKS / "impl" / name, os.X_OK), name
+        for name in HOOK_NAMES:
+            assert os.access(HOOKS / f"{name}.sh", os.X_OK), name
+            assert os.access(HOOKS / "impl" / f"{name}.sh", os.X_OK), name
 
 
 SEAM_HOOK = HOOKS / "impl" / "tdd-seam-policy.sh"

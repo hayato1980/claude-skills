@@ -44,6 +44,7 @@ ROUNDTRIP_STEPS = {
     "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
     "nothing": f"{STEP_PREFIX} 消すものは無い",
 }
+HANDOFF_ERRORS = (OSError, ValueError, KeyError)  # `Handoff` 以外で、人へ渡す例外。`launch`（setup）と `drive`（solve）が同じ組を捕まえる
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
@@ -150,8 +151,9 @@ def gather(results: Results, needs: list[Need]) -> None:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False) -> int:
-    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。"""
+def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False, note: str = "") -> int:
+    """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。
+    人へ渡すときは、失敗した段（`setup` でも `solve` でも）によらず、理由の末尾に `note` を足す。"""
     try:
         try:
             out = solve(results)
@@ -163,11 +165,11 @@ def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False) -
             say_next_steps(with_verdict_steps, *out.next_steps())
             return EXIT_STOP if isinstance(out, Stop) else EXIT_VERDICT
     except Handoff as e:
-        print(e, file=sys.stderr)
+        print(f"{e}{note}", file=sys.stderr)
         say_next_steps(with_verdict_steps, e.step)
         return EXIT_HANDOFF
-    except (OSError, ValueError, KeyError) as e:
-        print(f"結果を読めない: {e}", file=sys.stderr)
+    except HANDOFF_ERRORS as e:
+        print(f"結果を読めない: {e}{note}", file=sys.stderr)
         say_next_steps(with_verdict_steps, HANDOFF_STEP)
         return EXIT_HANDOFF
     print("\n".join([*(n.line() for n in needs), last]))
@@ -210,7 +212,7 @@ class TranscriptResults:
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
         lines = [n.line() for n in needs]
         same = [c for c in self._since.bash_calls()
-                if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in c.text.splitlines() for line in lines)]
+                if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and all(line in transcript.result_text(c.text).splitlines() for line in lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
         return f"rerun --cursor {self.cursor}"
