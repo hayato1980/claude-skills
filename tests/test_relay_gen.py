@@ -61,7 +61,7 @@ def test_check_fails_when_an_output_is_missing(tmp_path: Path) -> None:
 # 既知のサブコマンドの列挙（独立した値）。session_closeout/__main__.py に足したら、ここも足す。
 SESSION_CLOSEOUT_SUBCOMMANDS = {
     "counterpart", "body-check", "threads", "trim-hook", "record-hook", "self-archive",
-    "roundtrip", "trigger-name", "events", "dispatch-record", "gate",
+    "roundtrip", "events", "dispatch-record", "gate",
 }
 
 

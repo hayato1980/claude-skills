@@ -90,7 +90,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 - 間隔は段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）。段を上げるのは `wait` だけで、ラウンドを閉じれば段 1 に戻る（規則は `triggers.py` が正本）。
 - `next-checkin` の時刻は、そのターンの最後の要約（`post_turn_summary` の `status_detail`）に書く。待つ側は `IDLE` でターンを終えるので、時刻が無いと「正常に待っている」と「止まっている」が外から区別できない。
 - チェックインは往復が人手なしで進むことの**保証**で、ポークの予備ではない。
-- 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。
+- 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。マージ後は `--merged` を足し、修正側へのポークも出す（レビュー側だけ）。
 
 ### 4. 購読してターンを終える
 
@@ -242,7 +242,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 結果は **stdout の最後の `^result: ` で始まる行**の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む（手元ゲートのコマンドが同じ形の行を出しうるので「最後の」）。
 
-**結果の語ごとの動きはスクリプトの出力に従う。`judge` の行だけ、この文書の基準で決める。** `do` の行はそのまま行う（`merged` の修正側へのポークは[ポーク](#2-相手を起こすポーク)の形で張り、`roundtrip end` は[手順 3](#3-自己チェックインを張り直す)）。`judge` の行のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときは、`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その基準で決める（`<base>` はこのスキルの base directory）。
+**結果の語ごとの動きはスクリプトの出力に従う。`judge` の行だけ、この文書の基準で決める。** `do` の行はそのまま行う（`merged` 系は `roundtrip end --pr <PR 番号> --role reviewer --merged [--issue <番号>] [--head <PR の head ブランチ>]` を呼び、出た `do` 行（修正側へのポークと自分のチェックインの削除）に従う。`call` 行は[ポーク](#2-相手を起こすポーク)と同じく呼んで再実行する。`green-no-merge` の `roundtrip end` は[手順 3](#3-自己チェックインを張り直す)）。`judge` の行のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときは、`<根>/scripts/runbook_section.py <base>/runbook.md "7-2c. 結果が merged 以外のとき —— 結果の対応表"` で引いて、その基準で決める（`<base>` はこのスキルの base directory）。
 
 **チェックインはマージを確認してから消す。** ready にした直後に消すと、スクリプトが終了通知を出さずに止まったとき起きる手段が無くなる。
 
@@ -261,7 +261,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 | `timeout`（`タイムアウトしました`） | まず `mergeable_state` を見る。`dirty` ならコンフリクトとして下の「CI が赤だったとき」へ。そうでなければ **1 回だけ**再実行する。2 回続いたら PR 本体に `[レビュー] CI 判定不能` と書き、`ready-for-human` を付けて人へ渡す |
 | `local-head-mismatch` / `local-dirty`（標準エラーに `ready にしません`） | **ready 化していない**。手元を PR の head に揃え（`git fetch` して head のコミットに checkout、変更は退避）、**1 回だけ**同じ形で再実行する。2 回続いたら下の「それ以外」と同じく人へ渡す |
 | `head-moved`（マージ時に HTTP `409`、`Head branch was modified`） | **PR を取り直し、head SHA を、7-2b で起動前に控えた SHA と比べる。** 変わっていれば、増えたコミットは誰もレビューしていないので、**自分で draft に戻し**、増えた差分を読む。**問題があれば**スレッドを立てて往復に戻る（→ レビュー側の[手順 2](#2-指摘を-1-件-1-スレッドで投稿する) → [ラウンドを閉じる](#ラウンドの閉じ方両側共通)）。**問題が無ければ**本手順 7 をやり直す。人には渡さない。head が変わっていない 409 は、下の「それ以外」と同じく人へ渡す |
-| `already-merged` / `merge-unconfirmed`（後者は**マージ済みの可能性がある**。マージの PUT の応答が間に合わなかったか、HTTP `405` の後で PR を取り直せなかったか、`Merge already in progress` の `405` で取り直した PR がまだ未マージ） | 先に PR を取り直して `merged` を確かめる。マージ済みなら `merged` と同じに扱う（修正側を retro-closeout でポークし、`roundtrip end`。文面は `<根>/scripts/ready_wait_merge.words` の `merged` の行）。未マージなら下の「それ以外」へ |
+| `already-merged` / `merge-unconfirmed`（後者は**マージ済みの可能性がある**。マージの PUT の応答が間に合わなかったか、HTTP `405` の後で PR を取り直せなかったか、`Merge already in progress` の `405` で取り直した PR がまだ未マージ） | 先に PR を取り直して `merged` を確かめる。マージ済みなら `merged` と同じに扱う（`roundtrip end … --merged`。`<根>/scripts/ready_wait_merge.words` の `merged` の行）。未マージなら下の「それ以外」へ |
 | `result:` で始まる行が stdout に無い（中継自体が落ちた、中継が無い、権限判定で拒否された、本体が旧版等） | 本体の結果語が出ていない。標準エラーを PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す。マージ済みかは判断せず、先に PR を取り直して `merged` を確かめる |
 | ツール結果が `Permission for this action was denied by the Claude Code auto mode classifier` | **スクリプトは起動していない**（権限判定で拒否された。HTTP の 403 とは別物）。単独呼び出しでなかったなら、単独にして **1 回だけ**やり直す。それでも拒否されたら、`ccr/convert_to_draft` や merge API での迂回はしない（同じ操作を別の道具で行うことになる）。PR 本体に `[レビュー] マージ手順が権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。PR は draft のまま、チェックインは消す（`roundtrip end`） |
 | それ以外（上の基準で人へ渡すと決まったとき） | 内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡す |

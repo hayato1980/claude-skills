@@ -3,6 +3,7 @@
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
 `hold owner-merge`（`wait --owner-merge-pending`。オーナーのマージ待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
+`end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのポークは張り直さない。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
@@ -29,10 +30,11 @@ from .threads import FetchThreads, count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts, trigger_id
 from .loop import ROUNDTRIP_STEPS, Ask, Handoff, Need, Results, Solve, TranscriptResults, gather, steps_for
-from .triggers import LADDER, checkin_name, poke_name
+from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
+MERGED_PROMPT = "PR #{pr} がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
 
 
 @dataclass(frozen=True)
@@ -63,10 +65,19 @@ def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
             f"next-checkin {_utc(now + timedelta(minutes=LADDER[step - 1]))}"]
 
 
-def _poke_args(pr: int, role: str, partner_id: str, now: datetime) -> dict[str, Any]:
+def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str | None = None) -> dict[str, Any]:
     return {"name": poke_name(pr, PARTNER_ROLE[role]), "persistent_session_id": partner_id, "run_once_at": _utc(now + POKE_DELAY),
             "initiation": "own_followup",
-            "prompt": f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
+            "prompt": prompt or f"PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
+
+
+def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str | None = None) -> str:
+    """相手を引いてポークの `do` 行を返す（相手が居なければ `none`）。`close` と `end --merged` が共有する（相手の規則は counterpart.py）。"""
+    gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
+    verdict = solve_counterpart(results, o)
+    if verdict.kind == "ambiguous":
+        raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
+    return "none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now, prompt))
 
 
 def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now: datetime) -> Plan:
@@ -79,13 +90,8 @@ def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now
         return Plan(("none", *_checkin(pr, role, 1, now)))
     if facts.pending_poke:  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
-    verdict = solve_counterpart(results, o)
-    if verdict.kind == "ambiguous":
-        raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
-    lines = list(_delete_own_checkin(facts))
-    lines.append("none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now)))
-    return Plan((*lines, *_checkin(pr, role, 1, now)))
+    poke = _poke_line(results, o, pr, role, now)
+    return Plan((*_delete_own_checkin(facts), poke, *_checkin(pr, role, 1, now)))
 
 
 def _delete_own_checkin(facts: RoundFacts) -> tuple[str, ...]:
@@ -115,6 +121,14 @@ def end(facts: RoundFacts, now: datetime) -> Plan:
     own = facts.own_checkin()
     head = (f"nothing {own.why}",) if isinstance(own, NoCheckin) else (_do("delete_trigger", {"trigger_id": own}),)
     return Plan((*head, *_outside_rule(facts, now)))
+
+
+def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -> Plan:
+    """マージ後の閉じ方（レビュー側）: 修正側を retro-closeout でポークし、自分のチェックインを消す。"""
+    pr = facts.pr
+    if facts.pending_poke:  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
+        return end(facts, now)
+    return Plan((_poke_line(results, o, pr, "reviewer", now, MERGED_PROMPT.format(pr=pr)), *end(facts, now).lines))
 
 
 def _hold_owner_merge(facts: RoundFacts) -> Plan:
@@ -165,9 +179,10 @@ def _exhausted(count_open_threads: Callable[[], int], partner: str | None, confi
 
 
 def _advance(pr: int, role: str, step: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
-    if step >= len(LADDER):
+    nxt = advance(step)
+    if nxt is None:
         return exhausted(step, now)
-    return Plan((*before, *_checkin(pr, role, step + 1, now)))
+    return Plan((*before, *_checkin(pr, role, nxt, now)))
 
 
 def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
@@ -179,6 +194,7 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
     ap.add_argument("--open-threads", type=int, default=None, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）。付けなければ `wait` が PR のスレッドから自分で数える（`resolved=false` で承認依頼スレッドを除く）")
     ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。PR に `needs-owner-merge` が付き、未対応のスレッドが無い（承認依頼スレッドを除く）とき付ける。次の段を張らず、最後のチェックインを消して待つ")
+    ap.add_argument("--merged", action="store_true", help="`end` をレビュー側（--role reviewer）で、マージを確かめたあとに呼ぶときだけ。修正側を retro-closeout でポークし、自分のチェックインを消す")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     declare_common(ap)
@@ -194,12 +210,17 @@ def run(argv: list[str], make_fetch: Callable[[str], FetchThreads]) -> int:
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads):
             raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（未対応のスレッドが無い、承認依頼スレッドを除く）")
+        if args.merged and (args.action != "end" or args.role != "reviewer"):
+            raise ValueError("--merged は `end` をレビュー側（--role reviewer）で呼ぶときだけ付ける")
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, facts, None, args.role, now)
         if args.action == "close":
             o = Options(want="reviewer" if args.role == "fixer" else "fixer", target=Target.of(args.issue, args.pr, args.head),
                         repo=env.repo, self_id=self_id, auto=True)
             return results, lambda r: close(r, facts, o, args.role, now)
+        if args.action == "end" and args.merged:
+            o = Options(want="fixer", target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id, auto=True)
+            return results, lambda r: end_merged(r, facts, o, now)
         if args.action == "end":
             return results, lambda r: end(facts, now)
         if args.owner_merge_pending:
