@@ -245,7 +245,7 @@ def next_after_id(pages: list[Page]) -> str | None:
 
     ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
     検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `stop_reason` が 1 か所で判定する（呼ぶのは `listing.read_pages`（`counterpart` / `gate` / 既定の締め））。
+    打ち切るかどうかは `stop_reason` が 1 か所で判定する（呼ぶのは `listing.read_bundles`（`counterpart` / `gate` / 既定の締め））。
     """
     for i, page in enumerate(pages[:-1]):
         if not page.has_more:
