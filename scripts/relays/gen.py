@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -44,18 +43,6 @@ def skeleton(name: str) -> str:
     return "".join(line for line in lines if not line.startswith("#@@#"))
 
 
-def session_closeout_subcommands() -> list[str]:
-    """session_closeout の実在のサブコマンドを、本体の振り分け（`args_in[:1] == ["<語>"]`）から引く。使い方の行が実物とずれない。
-
-    振り分けの書き方が変わって 1 つも引けないときは、空の使い方の行を出さずに止める。
-    """
-    main = HERE.parent.parent / "plugins" / "dev-workflow" / "scripts" / "session_closeout" / "__main__.py"
-    words = re.findall(r'args_in\[:1\] == \["([a-z-]+)"\]', main.read_text())
-    if not words:
-        raise SystemExit(f"{main} からサブコマンドを引けない（振り分けの書き方が変わった）。gen.py の抽出を直す")
-    return words
-
-
 def render(relay: Relay) -> str:
     frag = fragments()
     shared = {
@@ -68,16 +55,12 @@ def render(relay: Relay) -> str:
         for key, value in shared.items():
             text = text.replace(key, value)
         return text
-    opt = ""
-    if relay["plugin_root_option"]:
-        opt = frag["plugin-root-opt"]
     text = skeleton("ci.bash.in")
     for key, value in shared.items():
         text = text.replace(key, value)
-    text = text.replace("@@PLUGIN_ROOT_OPT@@", opt)
+    text = text.replace("@@PLUGIN_ROOT_OPT@@", frag["plugin-root-opt"])
     text = text.replace("@@JQ_FILTER@@", frag["jq-filter"].replace("@@PROJ_VAR@@", "root"))
     text = text.replace("@@HEADER@@", relay["header"])
-    text = text.replace("@@SUBCOMMANDS@@", "|".join(session_closeout_subcommands()))
     text = text.replace("@@REPO_ROOT_ENV@@", relay["repo_root_env"])
     return text.replace("@@SCRIPT@@", relay["script"])
 
