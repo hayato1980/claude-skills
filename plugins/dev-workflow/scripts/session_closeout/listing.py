@@ -13,7 +13,7 @@ from datetime import datetime
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, TRUNCATED, Grouping, Page, Session, SourceRef, fill_session_context,
                       forget_context, group, page_from, session_from, stop_reason, validate_buckets)
-from .loop import Ask, Need, Results
+from .loop import Ask, Need, Results, require
 
 
 @dataclass(frozen=True)
@@ -31,11 +31,7 @@ def _read_pages(results: Results, since: datetime | None, limit: int) -> tuple[l
     pages: list[Page] = []
     args: dict[str, object] = {"mine": True, "limit": limit}
     while True:
-        need = Need("list_sessions", dict(args))
-        body = results.get(need)
-        if body is None:
-            raise Ask([need])
-        assert isinstance(body, results_mod.SessionsPage)
+        body = require(results, Need("list_sessions", dict(args)), results_mod.SessionsPage)
         pages.append(page_from(body))
         if not pages[-1].has_more:
             return pages, False

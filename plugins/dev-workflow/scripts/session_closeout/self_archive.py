@@ -17,7 +17,7 @@ from . import results as results_mod
 from .bundles import LIST_TRIGGERS_LIMIT
 from .triggers import is_roundtrip
 from .launch import Env, declare_common, launch
-from .loop import Ask, Need, Results, Solve, Verdict, open_results
+from .loop import Need, Results, Solve, Verdict, open_results, require
 
 
 def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
@@ -25,11 +25,7 @@ def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
     pages: list[results_mod.TriggersPage] = []
     args: dict[str, object] = {"enabled": True, "limit": LIST_TRIGGERS_LIMIT}
     while True:
-        need = Need("list_triggers", dict(args))
-        body = results.get(need)
-        if body is None:
-            raise Ask([need])
-        assert isinstance(body, results_mod.TriggersPage)
+        body = require(results, Need("list_triggers", dict(args)), results_mod.TriggersPage)
         pages.append(body)
         if not body.has_more and not body.next_cursor:
             return pages
