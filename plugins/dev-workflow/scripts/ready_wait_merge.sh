@@ -10,7 +10,7 @@
 # 「## CI で止めるジョブ」）から agent_doc.sh で読む。
 #
 # 認証は環境の GH_TOKEN（無ければ GITHUB_TOKEN）を使う。gh CLI には依存しない
-# （マージゲートは API を直接叩く → docs/decisions/0004）。
+# （マージゲートは API を直接叩く → docs/decisions/0004-merge-gate-calls-the-github-api-directly.md）。
 #
 # 対象リポ: 環境変数 READY_MERGE_REPO_ROOT、無ければカレントの git 作業ツリー。
 # 各リポの scripts/ci/ready_wait_merge.sh（中継）が READY_MERGE_REPO_ROOT を渡す。
@@ -190,7 +190,7 @@ readonly REPO="${owner_repo##*/}"
 #
 # トークンは argv に載せず、無名パイプ（プロセス置換）でヘッダファイルとして渡す —
 # 同一ホスト上の `ps` から見えないようにするため（値をログや標準出力に一切出さない、
-# という docs/decisions/0004 と同趣旨）。`-H @<(...)` は bash の process substitution で、
+# という docs/decisions/0004-merge-gate-calls-the-github-api-directly.md と同趣旨）。`-H @<(...)` は bash の process substitution で、
 # ダブルクォートで囲むと展開されない（bash の仕様）ため意図的に無引用。
 # ⚠️ この process substitution は事前に配列へ組み立てて後から curl に渡すと動かない
 # （実測: fd が curl 実行前に閉じる）。同一コマンド行に書く必要がある。
