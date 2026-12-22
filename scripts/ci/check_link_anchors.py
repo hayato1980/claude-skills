@@ -3,16 +3,18 @@
 
 このリポ自身の CI 用（利用側リポへは配らない）。
 対象は --root 配下の README.md・docs/・plugins/ の .md。フェンス付きコードブロックの中は読まない。
+`plugins/*/scripts/*.sh` は、中に書いた `docs/decisions/…` のパスがファイルを指すかだけを確かめる。
 このリポの blob URL は、リンクでも散文の参照でも、リポ内のパスに読み替えて確かめる。ほかの外部 URL は見ない。
 
 切れ方の種類:
   - リンク先のファイルが無い
   - `plugins/<プラグイン>/` 配下の文書のリンク先が、そのプラグインの根の外にある（利用側ではキャッシュに入った根の中だけが読まれる。外の文書は GitHub の絶対 URL で指す）
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
+  - プラグインのスクリプトの中の判断のパスにファイルが無い（番号だけでファイル名が無いものも含む）
   - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
     （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
-終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない .md）。
+終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない対象ファイル）。
 """
 
 from __future__ import annotations
@@ -25,20 +27,11 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
-from runbook_section import lines, sections
+from doc_links import LINK, PROSE_LINK, PROSE_NAME, SCHEME, documents, link_path, outside_fences, prose_path
+from runbook_section import sections
 
-LINK = re.compile(r"\]\(([^)#\s]*)(?:#([^)\s]*))?(?:\s+\"[^\"]*\")?\)")
-PROSE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s#]*\.md)(?:#[^)\s]*)?(?:\s+\"[^\"]*\")?\)\s?の?「([^」]+)」")
-PROSE_NAME = re.compile(r"`([^`\s]+\.md)`\s?の?「([^」]+)」")
-BLOB = re.compile(r"^https://github\.com/hayato1980/claude-skills/blob/[^/]+/([^#?]+)")  # このリポ専用の CI なので固定
-SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
-SCANNED = ("README.md", "docs", "plugins")
-
-
-def outside_fences(text: str) -> str:
-    """フェンス付きコードブロックの内側の行（開閉の行を含む）を除いた本文を返す。"""
-    return "\n".join(line.rstrip("\r\n") for _no, line, fenced in lines(text) if not fenced)
+DECISION_PATH = re.compile(r"docs/decisions/[A-Za-z0-9_.-]+")
 
 
 def heading_texts(path: Path) -> list[str]:
@@ -48,17 +41,6 @@ def heading_texts(path: Path) -> list[str]:
 def heading_slugs(path: Path) -> set[str]:
     """GitHub が見出しから作るアンカー（小文字・空白は -・句読点は除く）を集める。"""
     return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heading_texts(path)}
-
-
-def documents(root: Path, names: tuple[str, ...] = SCANNED) -> list[Path]:
-    found: list[Path] = []
-    for name in names:
-        path = root / name
-        if path.is_file():
-            found.append(path)
-        elif path.is_dir():
-            found += path.rglob("*.md")
-    return sorted(found)
 
 
 def plugin_root(root: Path, doc: Path) -> Path | None:
@@ -72,14 +54,11 @@ def broken_links(root: Path) -> list[str]:
     for doc in documents(root):
         plugin = plugin_root(root, doc)
         for target, anchor in LINK.findall(outside_fences(doc.read_text(encoding="utf-8"))):
+            path = link_path(root, doc, target)
+            if path is None:
+                continue
+            dest = path.resolve()
             is_url = SCHEME.match(target) is not None
-            if is_url:
-                inside = repo_path(target)
-                if inside is None:
-                    continue
-                dest = (root / inside).resolve()
-            else:
-                dest = (doc.parent / target).resolve() if target else doc.resolve()
             label = f"{doc.relative_to(root)} -> {target}"
             if not is_url and plugin is not None and not dest.is_relative_to(plugin.resolve()):
                 problems.append(f"{label}（プラグインの根の外）")
@@ -90,22 +69,6 @@ def broken_links(root: Path) -> list[str]:
     return problems
 
 
-def resolve_named(root: Path, doc: Path, name: str) -> Path | None:
-    """散文の参照のファイル名を、文書からの相対 → リポ直下からの相対 → 名前が一意なファイルの順に探す。"""
-    for base in (doc.parent, root):
-        if (base / name).is_file():
-            return (base / name).resolve()
-    tail = "/" + name
-    same_name = [p for p in documents(root) if ("/" + p.relative_to(root).as_posix()).endswith(tail)]
-    return same_name[0] if len(same_name) == 1 else None
-
-
-def repo_path(target: str) -> str | None:
-    """このリポの GitHub の blob URL（`https://github.com/<owner>/<repo>/blob/<branch>/<パス>`）のパス。それ以外は None。"""
-    m = BLOB.match(target)
-    return unquote(m.group(1)) if m else None
-
-
 def broken_prose_references(root: Path) -> list[str]:
     problems = []
     for doc in documents(root):
@@ -113,20 +76,24 @@ def broken_prose_references(root: Path) -> list[str]:
             continue
         text = outside_fences(doc.read_text(encoding="utf-8"))
         for target, quoted in PROSE_LINK.findall(text) + [(name, quote) for name, quote in PROSE_NAME.findall(text)]:
-            if SCHEME.match(target):
-                inside = repo_path(target)
-                if inside is None:
-                    continue
-                dest: Path | None = (root / inside).resolve()
-            elif target.startswith("."):
-                dest = (doc.parent / target).resolve()
-            else:
-                dest = resolve_named(root, doc, target)
+            dest = prose_path(root, doc, target)
+            if dest is None:
+                continue
             label = f"{doc.relative_to(root)} -> {target} の「{quoted}」"
-            if dest is None or not dest.is_file():
+            if not dest.is_file():
                 problems.append(f"{label}（ファイルが無い）")
             elif dest.suffix == ".md" and not any(quoted in h for h in heading_texts(dest)):
                 problems.append(f"{label}（その見出しが無い）")
+    return problems
+
+
+def broken_decision_paths(root: Path) -> list[str]:
+    problems = []
+    for script in sorted(root.glob("plugins/*/scripts/*.sh")):
+        for found in DECISION_PATH.findall(script.read_text(encoding="utf-8")):
+            path = found.rstrip(".")  # 文末の句点はパスに含めない
+            if not (root / path).is_file():
+                problems.append(f"{script.relative_to(root)} -> {path}")
     return problems
 
 
@@ -138,7 +105,7 @@ def main(argv: list[str]) -> int:
         print(f"読めません: {args.root} はディレクトリではありません", file=sys.stderr)
         return 3
     try:
-        problems = broken_links(args.root) + broken_prose_references(args.root)
+        problems = broken_links(args.root) + broken_prose_references(args.root) + broken_decision_paths(args.root)
     except (OSError, UnicodeDecodeError) as exc:
         print(f"読めません: {exc}", file=sys.stderr)
         return 3

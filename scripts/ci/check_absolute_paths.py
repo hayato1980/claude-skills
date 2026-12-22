@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-from check_link_anchors import documents, outside_fences
+from doc_links import documents, outside_fences
 
 ABSOLUTE = re.compile(r"(?<![A-Za-z0-9_./-])/(?:home|root)/[^\s`'\")>\]]*")
 SCANNED = ("docs", "plugins")

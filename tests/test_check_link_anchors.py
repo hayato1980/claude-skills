@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT
 from gitrepo import write
 
@@ -265,3 +266,43 @@ def test_a_link_through_another_repositorys_blob_url_is_not_read(tmp_path: Path)
     write(tmp_path, "docs/a.md", "[x](https://github.com/mattpocock/skills/blob/main/docs/missing.md#x)\n")
     proc = run(tmp_path)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_a_percent_encoded_relative_path_is_read_literally(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "[x](b%20c.md)\n")
+    write(tmp_path, "docs/b c.md", "# b\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "b%20c.md" in proc.stderr
+
+
+GATE_SCRIPT = "plugins/dev-workflow/scripts/ready_wait_merge.sh"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        pytest.param("docs/decisions/0004-renamed.md", id="missing-file"),
+        pytest.param("docs/decisions/0004", id="number-only"),
+    ],
+)
+def test_fails_on_a_decision_path_in_ready_wait_merge_that_points_at_no_file(tmp_path: Path, written: str) -> None:
+    write(tmp_path, "docs/decisions/0004-gate.md", "# 0004\n")
+    write(tmp_path, GATE_SCRIPT, f"# （マージゲートは API を直接叩く → {written}）。\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert GATE_SCRIPT in proc.stderr and written in proc.stderr
+
+
+def test_passes_on_decision_paths_in_ready_wait_merge_that_point_at_files(tmp_path: Path) -> None:
+    write(tmp_path, "docs/decisions/0004-gate.md", "# 0004\n")
+    write(tmp_path, GATE_SCRIPT, "# → docs/decisions/0004-gate.md）。\n# see docs/decisions/0004-gate.md.\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_fails_on_a_broken_decision_path_in_a_plugin_script_of_any_name(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/scripts/renamed.sh", "# → docs/decisions/0004-gone.md\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "plugins/p/scripts/renamed.sh" in proc.stderr and "0004-gone.md" in proc.stderr

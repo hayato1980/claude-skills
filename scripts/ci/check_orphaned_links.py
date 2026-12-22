@@ -3,7 +3,7 @@
 
 このリポ自身の CI 用（利用側リポへは配らない）。
 節や段落を消すと、その中にあった外向きのリンク（実測記録・判断など）が、唯一の参照ごと消えることがある。
---base との差分で消えた行のリンク（`check_link_anchors.py` と同じ対象文書・同じリンクの形）のうち、
+--base との差分で消えた行のリンク（`check_link_anchors.py` と同じ対象文書・同じリンクの形。どちらも `doc_links.py` が持つ）のうち、
 先が .md（リンクで引かれる文書。スクリプトや設定ファイルは、コードや CI から path で引かれるのでリンクの有無で孤立を決められない）で、差分後の対象文書のどこからも（自分自身を除いて）リンクされていないものを落とす。差分前から孤立していた文書は見ない。
 
 終了コード: 0 = 該当なし / 1 = 孤立あり / 3 = 入力が読めない（--root が無い・--base が引けない）。
@@ -16,16 +16,10 @@ import posixpath
 import sys
 from pathlib import Path
 
+from doc_links import LINK, documents, is_document, link_path, outside_fences
 from git_diff import Change, changes
-from urllib.parse import unquote
-
-from check_link_anchors import LINK, SCHEME, documents, outside_fences, repo_path
 
 HINT = "リンクを残す先（別の節・文書）へ移すか、文書ごと消すかを決める"
-
-
-def in_scope(path: str) -> bool:
-    return path.endswith(".md") and (path == "README.md" or path.startswith(("docs/", "plugins/")))
 
 
 def targets_of(doc: str, text: str) -> list[str]:
@@ -34,13 +28,11 @@ def targets_of(doc: str, text: str) -> list[str]:
     for target, _anchor in LINK.findall(text):
         if not target:
             continue
-        if SCHEME.match(target):
-            inside = repo_path(target)  # 手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多い
-            if inside is None:
-                continue
-            dest = posixpath.normpath(inside)
-        else:
-            dest = posixpath.normpath(posixpath.join(posixpath.dirname(doc), unquote(target)))
+        # 手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多い。相対パスは % エンコードを解く。
+        path = link_path(Path(), Path(doc), target, decode_relative=True)
+        if path is None:
+            continue
+        dest = posixpath.normpath(path.as_posix())
         if dest.endswith(".md") and dest != doc:
             found.append(dest)
     return found
@@ -50,7 +42,7 @@ def removed_links(diff: list[Change]) -> dict[str, set[str]]:
     """差分で消えた行のリンク先 -> それを消した文書。"""
     out: dict[str, set[str]] = {}
     for change in diff:
-        if change.kind == "-" and in_scope(change.old_path):
+        if change.kind == "-" and is_document(change.old_path):
             for dest in targets_of(change.old_path, change.text):
                 out.setdefault(dest, set()).add(change.old_path)
     return out

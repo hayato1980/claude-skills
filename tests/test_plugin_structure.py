@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -62,18 +61,6 @@ def test_scripts_are_executable_and_shellcheck_clean() -> None:
     for t in targets:
         assert os.access(t, os.X_OK), t
         assert subprocess.run(["bash", "-n", str(t)], check=False).returncode == 0, t
-
-
-def test_decision_links_point_at_existing_files() -> None:
-    url = re.compile(r"docs/decisions/(\d{4}-[a-z0-9-]+\.md)")
-    existing = {p.name for p in (REPO_ROOT / "docs" / "decisions").glob("*.md")}
-    missing = {
-        f"{doc.relative_to(REPO_ROOT)} -> {name}"
-        for doc in [*(PLUGIN / "skills").glob("*/*.md"), PLUGIN / "scripts" / "ready_wait_merge.sh"]
-        for name in url.findall(doc.read_text(encoding="utf-8"))
-        if name not in existing
-    }
-    assert not missing, missing
 
 
 def test_marketplace_and_plugin_manifests_are_valid_json() -> None:
