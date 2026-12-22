@@ -74,6 +74,14 @@ def test_unreadable_session_detail_file_names_the_file(tmp_path: Path, capsys: p
     assert f"{detail}: get_session の結果として読めない" in capsys.readouterr().err
 
 
+def test_a_row_without_id_names_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    first = _write(tmp_path, "p1", [], has_more=True, last_id="a")
+    bare = {k: v for k, v in _row("s1", ["issue-5"]).items() if k != "id"}
+    second = _write(tmp_path, "p2", [bare], has_more=False, last_id="b")
+    assert main(["--repo", REPO, str(first), str(second)], github=StubGitHub(issue=_merged)) == 1
+    assert f"{second}: list_sessions の行に id が無い" in capsys.readouterr().err
+
+
 def test_a_github_read_that_raises_value_error_is_an_input_failure_with_its_message_on_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     def broken(issue: int) -> IssueState:
         raise ValueError("boom")

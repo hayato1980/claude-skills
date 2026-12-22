@@ -9,10 +9,15 @@ from typing import Any
 
 import pytest
 
-from session_closeout.bundles import (ARCHIVED, group, is_truncated, issue_branch, issue_of, issue_tag, parse_page, pr_tag,
+from session_closeout.bundles import (ARCHIVED, Page, group, is_truncated, issue_branch, issue_of, issue_tag, page_from, pr_tag,
                                       repo_from_remote_url, validate_buckets)
+from session_closeout.results import read_sessions
 
 REPO = "acme/widgets"
+
+
+def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
+    return page_from(read_sessions(text, children=allow_missing_data))
 
 
 def _row(

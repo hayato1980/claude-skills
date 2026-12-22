@@ -139,8 +139,6 @@ def _lenient_timestamp(text: str | None) -> datetime | None:
 
 
 def _session(row: dict[str, Any]) -> Session:
-    if "id" not in row:
-        raise ValueError(f"list_sessions の行に id が無い: {sorted(row)}（手で抜いた行から落ちていないか）")
     status = row.get("session_status", "")
     bucket = row.get("status_bucket")
     context = row.get("session_context")
@@ -164,15 +162,6 @@ def validate_buckets(pages: list[Page]) -> None:
         for s in page.sessions:
             if s.status != ARCHIVED and s.bucket not in KNOWN_BUCKETS:
                 raise ValueError(f"{s.id} の status_bucket が想定外: {s.bucket or None!r}（既知: {sorted(KNOWN_BUCKETS)}）")
-
-
-def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
-    """保存された結果ファイル（ラッパー行つき）か、素の JSON のどちらかを読む。
-
-    `data` の無い結果は既定では読めない（取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため）。
-    子の無いセッションからの `children=true` だけが `data` の無い短い結果を返す（#127）ので、その呼び出し元だけが `allow_missing_data` で空として読む。
-    """
-    return page_from(results.read_sessions(text, children=allow_missing_data))
 
 
 def page_from(page: results.SessionsPage) -> Page:

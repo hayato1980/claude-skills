@@ -252,7 +252,7 @@ class FileResults:
     def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None, triggers: list[Path] | None = None) -> None:
         self._sessions = sessions
         self._children = children
-        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときはここに 1 行足す。
+        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときは、ここに 1 行足し、ページの型を `results.PagedBody` に加える。
         self._paged = {"list_sessions": pages, "list_triggers": triggers or []}
         self._asked: dict[str, int] = {}
 
@@ -268,7 +268,7 @@ class FileResults:
             if n >= len(files):
                 return None
             page = self._read(need, files[n])
-            assert isinstance(page, (results_mod.SessionsPage, results_mod.TriggersPage))
+            assert isinstance(page, results_mod.PagedBody)
             # 打ち切りで読まないファイルが残るのは正しいので、余りを見るのは続きの無いページを読んだときだけ。
             if not page.continues and n + 1 < len(files):
                 raise ValueError(f"{files[n]}: 続きの無いページの後ろにまだファイルがある。ページは取得順に渡す")
