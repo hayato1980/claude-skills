@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, issue_branch, parse_timestamp
-from .listing import Policy, read_bundles, read_session_details
+from .listing import read_bundles, read_session_details
 from .dispatch_record import DispatchRecord
 from .judge import IssueState
 from .port import GitHub
@@ -27,9 +27,6 @@ from .loop import Results, Solve, Stop, Verdict, open_results
 # 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
 REVIEW_FLOW = "review-dialogue"
-
-# 門は行の `session_context` を信じ、`status_bucket` を検証し、打ち切りは表に出さない（一覧は issue の作成時刻で切る）。
-POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=False)
 
 
 def find_skills(flow: str) -> list[Path]:
@@ -74,7 +71,8 @@ def solve(results: Results, o: Options) -> Verdict | Stop:
     if o.records:
         # dispatch の記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
         return _verdict(_stops(o, _recorded_duplicates(results, o)))
-    grouping = read_bundles(results, o.since, policy=POLICY, self_id=o.self_id, issues={o.issue}, repo=o.repo)
+    # 重複の行に `status_bucket` を出すので検証する。
+    grouping = read_bundles(results, o.since, check_buckets=True, self_id=o.self_id, issues={o.issue}, repo=o.repo)
     return _verdict(_stops(o, _listed_duplicates(grouping.bundles.get(o.issue, []), o)))
 
 

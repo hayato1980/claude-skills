@@ -19,13 +19,9 @@ from pathlib import Path
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, group,
                       issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag, session_from)
-from .listing import Policy, read_bundles
+from .listing import read_bundles
 from .launch import Env, declare_common, launch
 from .loop import Ask, Need, Results, Solve, TranscriptResults, Verdict, gather, open_results, require
-
-
-# 相手の判定は行の値で決めず（候補ごとに `get_session` で確かめる）、`status_bucket` は読まない。
-POLICY = Policy(trust_row_context=False, check_buckets=False, report_truncation=False)
 
 
 @dataclass(frozen=True)
@@ -164,7 +160,8 @@ def solve(results: Results, o: Options) -> Verdict:
                 confirmed = [] if missing or not listed else [i for i in listed if _own_reviewer(results, o, i, issues, prs, required=False)]
                 if len(confirmed) == 1:
                     return Verdict("found", (confirmed[0],))
-    grouping = read_bundles(results, since, policy=POLICY, self_id=o.self_id, issues=issues, repo=o.repo, prs=prs)
+    # 相手の判定は `status_bucket` を読まないので検証しない。
+    grouping = read_bundles(results, since, check_buckets=False, self_id=o.self_id, issues=issues, repo=o.repo, prs=prs)
     for s, reason in grouping.excluded:
         print(f"除外: {s.id} — {reason}", file=sys.stderr)
     want_reviewer = o.want == "reviewer"
