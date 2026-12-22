@@ -28,5 +28,5 @@
 
 ## 変えないもの
 
-- [0002](./0002-review-rounds-wake-the-counterpart-directly.md): tags と revision で引き、title では引かない。
+- [0002](./0002-review-rounds-wake-the-counterpart-directly.md): tags と revision で引き、title では引かない（tags は、レビュー側の親の例外を除く）。
 - [0004](./0004-merge-gate-calls-the-github-api-directly.md): `session_closeout` の読み取り経路。
