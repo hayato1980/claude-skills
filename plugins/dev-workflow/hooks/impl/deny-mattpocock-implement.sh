@@ -35,7 +35,7 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$PWD}"
 CONFIG="${PROJECT_DIR}/docs/agents/dev-workflow.md"
 
 # 設定の読み取り（見出し・フェンス・`止める: 値`・設定ファイルが無いとき）は scripts/agent_doc.sh が持つ
-# （tdd-seam-policy.sh と同じ入口）。読めない（python3 が無い等）ときは止めない。
+# 読めない（python3 が無い等）ときは止めない。
 READER="$(dirname "${BASH_SOURCE[0]}")/../../scripts/agent_doc.sh"
 enabled="$(bash "${READER}" "${CONFIG}" "/implement" 2>/dev/null | head -n 1 || true)"
 [ "${enabled}" = "はい" ] || exit 0
