@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -217,6 +218,24 @@ class TestHeadSources:
         cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls?head=o:claude/issue-9'])\nEOF2"
         assert bash(cmd, response) is None
 
+    ROWS = [{"number": n, "title": "t", "head": f"claude/issue-{n}"} for n in (1, 2)]
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            json.dumps(ROWS, indent=1)[:-20],
+            'tests/test_x.py:    cmd = "gh api repos/o/r/pulls"\ntests/test_x.py-    pr = \'{"number": 5, "head": {"ref": "claude/issue-74"}}\'\n',
+        ],
+        ids=["truncated list", "search result line"],
+    )
+    def test_output_that_only_contains_a_pr_like_object_is_not_a_creation(self, stdout: str) -> None:
+        cmd = "grep -rn 'repos/o/r/pulls' -A2 tests/"
+        assert bash(cmd, {"stdout": stdout, "stderr": ""}) is None
+
+    def test_a_created_pr_in_a_wrapper_delivered_as_a_string_is_read(self) -> None:
+        cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls'])\nEOF2"
+        assert bash(cmd, json.dumps({"stdout": self.PR_JSON})) == PrCreation(head="claude/issue-76")
+
     @pytest.mark.parametrize(
         "cmd",
         [
@@ -270,6 +289,65 @@ class TestFailedCreation:
     )
     def test_a_failed_creation_is_not_a_creation(self, response: object) -> None:
         assert bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", response) is None
+
+    REFUSED = '{"message":"You have exceeded a secondary rate limit.","status":"403"}gh: You have exceeded a secondary rate limit. (HTTP 403)\n'
+
+    def test_a_refusal_piped_into_stdout_is_not_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74 2>&1 | tail -3"
+        assert bash(cmd, {"stdout": self.REFUSED, "stderr": ""}) is None
+
+    def test_a_refusal_delivered_as_a_string_is_not_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
+        assert bash(cmd, "Exit code 1\n" + self.REFUSED) is None
+
+    @pytest.mark.parametrize("response_of", [lambda pr: {"stdout": pr, "stderr": ""}, lambda pr: pr], ids=["stdout", "string"])
+    def test_a_created_pr_whose_body_quotes_a_gh_error_is_still_a_creation(self, response_of: Callable[[str], object]) -> None:
+        pr = json.dumps({"number": 5, "body": "gh: Forbidden (HTTP 403)", "head": {"ref": "claude/issue-74"}})
+        assert head_of(bash("gh api repos/o/r/pulls -X POST -f head=claude/issue-74", response_of(pr))) == "claude/issue-74"
+
+    QUOTING_PR = json.dumps({"number": 5, "body": "gh: Forbidden (HTTP 403)", "head": {"ref": "claude/issue-74"}})
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            QUOTING_PR + "exit=0\n",
+            "branch pushed\n" + json.dumps(json.loads(QUOTING_PR), indent=2) + "\n",
+            '{"ok":true}\n' + QUOTING_PR + "\n",
+        ],
+        ids=["trailing text", "pretty printed after a line", "after another object"],
+    )
+    def test_a_created_pr_among_other_output_is_still_a_creation(self, stdout: str) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
+        assert head_of(bash(cmd, {"stdout": stdout, "stderr": ""})) == "claude/issue-74"
+
+    def test_a_quoting_pr_in_a_wrapper_delivered_as_a_string_is_still_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
+        assert head_of(bash(cmd, json.dumps({"stdout": self.QUOTING_PR}))) == "claude/issue-74"
+
+    def test_a_created_pr_wins_over_an_http_error_of_a_later_call_on_stderr(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74; gh api repos/o/r/labels/x"
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-74"}})
+        assert head_of(bash(cmd, {"stdout": pr, "stderr": "gh: Not Found (HTTP 404)"})) == "claude/issue-74"
+
+    def test_a_refusal_without_a_message_is_not_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74 2>&1 | tail -3"
+        assert bash(cmd, {"stdout": "gh: HTTP 502\n", "stderr": ""}) is None
+
+    @pytest.mark.parametrize("stdout", ["5\n", "https://github.com/o/r/pull/5\n"])
+    def test_a_creation_that_prints_only_what_jq_picked_is_still_a_creation(self, stdout: str) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74 --jq .number"
+        assert head_of(bash(cmd, {"stdout": stdout, "stderr": ""})) == "claude/issue-74"
+
+    def test_a_creation_that_succeeds_after_a_refusal_in_the_same_command_is_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74 2>&1 || gh api repos/o/r/pulls -X POST -f head=claude/issue-74 2>&1"
+        pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-74"}})
+        assert head_of(bash(cmd, {"stdout": self.REFUSED + pr, "stderr": ""})) == "claude/issue-74"
+
+    def test_a_call_sent_to_the_background_is_not_a_creation(self) -> None:
+        cmd = "sleep 60 && gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
+        response = {"stdout": "", "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False,
+                    "backgroundTaskId": "b44kn3ozv", "backgroundOutputPath": "/tmp/tasks/b44kn3ozv.output"}
+        assert bash(cmd, response) is None
 
     def test_a_pr_response_with_a_message_field_is_still_a_creation(self) -> None:
         pr = json.dumps({"number": 5, "message": "m", "head": {"ref": "claude/issue-74"}})
