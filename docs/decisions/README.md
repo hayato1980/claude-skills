@@ -8,7 +8,7 @@
 | [0002](./0002-review-rounds-wake-the-counterpart-directly.md) | レビュー往復の起床は相手を直接起こし、ポーリングは保証として残す（相手の引き方は 0016 で変更） |
 | [0003](./0003-findings-land-through-a-wrapper-skill.md) | 指摘は、上流 code-review を包むスキル経由で 1 件 1 スレッドに着地させる |
 | [0004](./0004-merge-gate-calls-the-github-api-directly.md) | マージゲートは GitHub API を直接叩く（`session-closeout` の読み取りも同じ方式。判定に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、既に ready の PR で前サイクルの run を除く境目の決め方とともに足した。中継は 0017 で `--plugin-root` を受ける形に、「書き込みはしない」の例外は 0019 で追加） |
-| [0005](./0005-model-follows-whether-errors-surface-immediately.md) | dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ（例外の語の一覧は外し、`create-session-args.md` の表を正本にした） |
+| [0005](./0005-model-follows-whether-errors-surface-immediately.md) | dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ（例外の語の一覧は外し、モデルと effort の表の正本を `create-session-args.md` からコードの `dispatch_args.py` へ移した） |
 | [0006](./0006-config-tests-evaluate-with-the-tool.md) | 設定・IaC のテストは、ソースを正規表現で読まず、ツール自身に評価させた値で確かめる（0007 で全テストに拡大） |
 | [0007](./0007-tests-do-not-read-file-contents-with-regex.md) | テストコードは、ファイルの中身を grep・正規表現で読んで確かめない（止める手段は AST 検査に改めた） |
 | [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない（入力の取り方は 0016・0018 で変更。prose に残すものは、出力が次の動きを言う形に合わせ 0018 で判断だけに狭めた。レビュー側の親は issue・PR のタグが無くても修正側と認める例外を追加） |
