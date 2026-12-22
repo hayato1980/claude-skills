@@ -44,8 +44,8 @@ _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
-# gh のエラー行。`2>&1` では応答の JSON と同じ行に続くので、行頭には固定しない。
 _HTTP_ERROR = r"HTTP [45][0-9]{2}"
+# gh のエラー行。`2>&1` では応答の JSON と同じ行に続くので、行頭には固定しない。
 _GH_ERROR = re.compile(rf"\bgh: (?:[^\n]*\({_HTTP_ERROR}\)|{_HTTP_ERROR})")
 _JSON_START = re.compile(r"[{\[]")
 
@@ -287,19 +287,27 @@ def _title_from_response(response: Any) -> str | None:
     return _title_text(body)
 
 
-def _created_pr_head(response: Any) -> str | None:
-    """応答に作成された PR（`number` と head を持つ単一のオブジェクト。一覧の配列は除く）があれば head の ref。
+def _pr_head(body: Any) -> str | None:
+    """`body` が作成された PR（`number` と head を持つオブジェクト）なら head の ref。"""
+    return _head_ref(body) if isinstance(body, dict) and "number" in body else None
 
-    前後に別の出力があっても読む（`; echo`・`| jq .`・先行するコマンドの出力）。
-    """
-    for body in _json_values(_response_text(response) or ""):
-        if isinstance(body, dict) and "number" in body and (head := _head_ref(body)):
-            return head
-    return None
+
+def _created_pr_head(response: Any) -> str | None:
+    """応答が作成された PR（`number` と head を持つ単一のオブジェクト。一覧の配列は除く）なら head の ref。"""
+    text = _response_text(response)
+    if text is None:
+        return None
+    try:
+        return _pr_head(results.payload(text))
+    except ValueError:
+        return None
 
 
 def _json_values(text: str) -> Iterator[Any]:
-    """テキストの中の JSON のオブジェクトと配列を、外側の単位で順に返す（配列の中のオブジェクトは単独では返さない）。"""
+    """テキストの中の JSON のオブジェクトと配列を、外側の単位で順に返す。途中で切れた値は、中の読める値を返す。
+
+    切れた一覧や検索結果の行も拾うので、作成かどうかの判定には使わず、失敗と読まないための確認にだけ使う。
+    """
     decoder = json.JSONDecoder()
     end = 0
     for start in _JSON_START.finditer(text):
@@ -314,7 +322,8 @@ def _json_values(text: str) -> Iterator[Any]:
 
 def _failed_or_pending(response: Any) -> bool:
     """失敗した、または結果がまだ無いと分かる応答。規則は module docstring。"""
-    if _created_pr_head(response):
+    printed = _json_values(_response_text(response) or "")  # 前後に別の出力があっても読む（`; echo`・`| jq .`）
+    if _created_pr_head(response) or any(map(_pr_head, printed)):
         return False
     if isinstance(response, dict) and response.get("backgroundTaskId"):
         return True

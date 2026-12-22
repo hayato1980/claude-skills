@@ -218,6 +218,24 @@ class TestHeadSources:
         cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls?head=o:claude/issue-9'])\nEOF2"
         assert bash(cmd, response) is None
 
+    ROWS = [{"number": n, "title": "t", "head": f"claude/issue-{n}"} for n in (1, 2)]
+
+    @pytest.mark.parametrize(
+        "stdout",
+        [
+            json.dumps(ROWS, indent=1)[:-20],
+            'tests/test_x.py:    cmd = "gh api repos/o/r/pulls"\ntests/test_x.py-    pr = \'{"number": 5, "head": {"ref": "claude/issue-74"}}\'\n',
+        ],
+        ids=["truncated list", "search result line"],
+    )
+    def test_output_that_only_contains_a_pr_like_object_is_not_a_creation(self, stdout: str) -> None:
+        cmd = "grep -rn 'repos/o/r/pulls' -A2 tests/"
+        assert bash(cmd, {"stdout": stdout, "stderr": ""}) is None
+
+    def test_a_created_pr_in_a_wrapper_delivered_as_a_string_is_read(self) -> None:
+        cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls'])\nEOF2"
+        assert bash(cmd, json.dumps({"stdout": self.PR_JSON})) == PrCreation(head="claude/issue-76")
+
     @pytest.mark.parametrize(
         "cmd",
         [
@@ -301,6 +319,10 @@ class TestFailedCreation:
     def test_a_created_pr_among_other_output_is_still_a_creation(self, stdout: str) -> None:
         cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
         assert head_of(bash(cmd, {"stdout": stdout, "stderr": ""})) == "claude/issue-74"
+
+    def test_a_quoting_pr_in_a_wrapper_delivered_as_a_string_is_still_a_creation(self) -> None:
+        cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74"
+        assert head_of(bash(cmd, json.dumps({"stdout": self.QUOTING_PR}))) == "claude/issue-74"
 
     def test_a_created_pr_wins_over_an_http_error_of_a_later_call_on_stderr(self) -> None:
         cmd = "gh api repos/o/r/pulls -X POST -f head=claude/issue-74; gh api repos/o/r/labels/x"
