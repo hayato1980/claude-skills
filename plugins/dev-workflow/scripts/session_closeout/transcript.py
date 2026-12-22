@@ -49,7 +49,7 @@ class Record:
 
     @classmethod
     def read(cls, session_id: str) -> Record:
-        return cls.from_lines(record(session_id).read_text(encoding="utf-8").splitlines())
+        return cls.from_lines(record(session_id).read_text(encoding="utf-8").split("\n"))  # JSON の文字列は U+2028 などを素で含むので、`splitlines` は使わない
 
     def calls(self, tool: str) -> list[Call]:
         """MCP ツール `tool` の呼び出しのうち結果が返ったものを、記録の順に返す。"""
