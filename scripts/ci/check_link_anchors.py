@@ -3,14 +3,14 @@
 
 このリポ自身の CI 用（利用側リポへは配らない）。
 対象は --root 配下の README.md・docs/・plugins/ の .md。フェンス付きコードブロックの中は読まない。
-`plugins/dev-workflow/scripts/ready_wait_merge.sh` は、中に書いた `docs/decisions/…` のパスがファイルを指すかだけを確かめる。
+`plugins/*/scripts/*.sh` は、中に書いた `docs/decisions/…` のパスがファイルを指すかだけを確かめる。
 このリポの blob URL は、リンクでも散文の参照でも、リポ内のパスに読み替えて確かめる。ほかの外部 URL は見ない。
 
 切れ方の種類:
   - リンク先のファイルが無い
   - `plugins/<プラグイン>/` 配下の文書のリンク先が、そのプラグインの根の外にある（利用側ではキャッシュに入った根の中だけが読まれる。外の文書は GitHub の絶対 URL で指す）
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
-  - `ready_wait_merge.sh` の中の判断のパスにファイルが無い（番号だけでファイル名が無いものも含む）
+  - プラグインのスクリプトの中の判断のパスにファイルが無い（番号だけでファイル名が無いものも含む）
   - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
     （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
@@ -25,11 +25,12 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-from doc_links import LINK, PROSE_LINK, PROSE_NAME, SCHEME, documents, link_path, outside_fences, resolve_named
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
+
+from doc_links import LINK, PROSE_LINK, PROSE_NAME, SCHEME, documents, link_path, outside_fences, prose_path
 from runbook_section import sections
 
 RECORDS = ("docs", "research")  # 日付つきの調査記録は、当時の文書の文言を引用するので散文の参照を見ない
-SCRIPTS_CITING_DECISIONS = ("plugins/dev-workflow/scripts/ready_wait_merge.sh",)
 DECISION_PATH = re.compile(r"docs/decisions/[A-Za-z0-9_.-]+")
 
 
@@ -75,15 +76,11 @@ def broken_prose_references(root: Path) -> list[str]:
             continue
         text = outside_fences(doc.read_text(encoding="utf-8"))
         for target, quoted in PROSE_LINK.findall(text) + [(name, quote) for name, quote in PROSE_NAME.findall(text)]:
-            if SCHEME.match(target) or target.startswith("."):
-                path = link_path(root, doc, target)
-                if path is None:
-                    continue
-                dest: Path | None = path.resolve()
-            else:
-                dest = resolve_named(root, doc, target)
+            dest = prose_path(root, doc, target)
+            if dest is None:
+                continue
             label = f"{doc.relative_to(root)} -> {target} の「{quoted}」"
-            if dest is None or not dest.is_file():
+            if not dest.is_file():
                 problems.append(f"{label}（ファイルが無い）")
             elif dest.suffix == ".md" and not any(quoted in h for h in heading_texts(dest)):
                 problems.append(f"{label}（その見出しが無い）")
@@ -92,14 +89,11 @@ def broken_prose_references(root: Path) -> list[str]:
 
 def broken_decision_paths(root: Path) -> list[str]:
     problems = []
-    for name in SCRIPTS_CITING_DECISIONS:
-        script = root / name
-        if not script.is_file():
-            continue
+    for script in sorted(root.glob("plugins/*/scripts/*.sh")):
         for found in DECISION_PATH.findall(script.read_text(encoding="utf-8")):
             path = found.rstrip(".")  # 文末の句点はパスに含めない
             if not (root / path).is_file():
-                problems.append(f"{name} -> {path}")
+                problems.append(f"{script.relative_to(root)} -> {path}")
     return problems
 
 

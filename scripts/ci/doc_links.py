@@ -55,6 +55,7 @@ def link_path(root: Path, doc: Path, target: str, *, decode_relative: bool = Fal
 
     空の `target`（ファイル内のアンカー）は文書自身。実在は確かめず、`..` も畳まない。
     blob URL のパスの % エンコードは解く。相対パスは `decode_relative` のときだけ解く（外部 URL かは解く前の `target` で決める）。
+    相対パスを解くのは孤立の検査だけで、リンク切れの検査は書かれたままのパスを確かめる。揃えるとどちらかの検査の結果が変わるので、分けている。
     """
     if SCHEME.match(target):
         inside = repo_path(target)
@@ -64,11 +65,18 @@ def link_path(root: Path, doc: Path, target: str, *, decode_relative: bool = Fal
     return doc.parent / (unquote(target) if decode_relative else target)
 
 
-def resolve_named(root: Path, doc: Path, name: str) -> Path | None:
-    """散文の参照のファイル名を、文書からの相対 → リポ直下からの相対 → 名前が一意なファイルの順に探す。"""
+def prose_path(root: Path, doc: Path, target: str) -> Path | None:
+    """散文の参照 `target` が指すパス。このリポの外の URL は None。
+
+    URL と `.` 始まりはリンクと同じに解決する。ほかはファイル名とみなし、文書からの相対 → リポ直下からの相対 → 名前が一意なファイルの順に探す。
+    見つからないときは、存在しないパスを返す（実在は呼び手が確かめる）。
+    """
+    if SCHEME.match(target) or target.startswith("."):
+        path = link_path(root, doc, target)
+        return None if path is None else path.resolve()
     for base in (doc.parent, root):
-        if (base / name).is_file():
-            return (base / name).resolve()
-    tail = "/" + name
+        if (base / target).is_file():
+            return (base / target).resolve()
+    tail = "/" + target
     same_name = [p for p in documents(root) if ("/" + p.relative_to(root).as_posix()).endswith(tail)]
-    return same_name[0] if len(same_name) == 1 else None
+    return same_name[0] if len(same_name) == 1 else doc.parent / target

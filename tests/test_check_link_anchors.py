@@ -299,3 +299,10 @@ def test_passes_on_decision_paths_in_ready_wait_merge_that_point_at_files(tmp_pa
     write(tmp_path, GATE_SCRIPT, "# → docs/decisions/0004-gate.md）。\n# see docs/decisions/0004-gate.md.\n")
     proc = run(tmp_path)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_fails_on_a_broken_decision_path_in_a_plugin_script_of_any_name(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/scripts/renamed.sh", "# → docs/decisions/0004-gone.md\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "plugins/p/scripts/renamed.sh" in proc.stderr and "0004-gone.md" in proc.stderr
