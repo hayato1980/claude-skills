@@ -1,6 +1,6 @@
-"""PR 作成の判定（PostToolUse の入力 → 「PR を作ったか・head は何か」）と、レビュー dispatch の差し込み文。
+"""`claude/issue-<N>` の PR をめぐる hook の判定: PR 作成（PostToolUse の入力 → 「PR を作ったか・head は何か」）と、Skill の発動時の念押し（`skill`）、レビュー dispatch の差し込み文。
 
-入口は `detect` / `issue_of`（`session_closeout.bundles` の再公開）/ `render`。hook（`hooks/impl/pr-review-dispatch.sh`）は `python3 -m pr_creation hook` で呼ぶ。
+入口は `detect` / `issue_of`（`session_closeout.bundles` の再公開）/ `render`。hook は `python3 -m pr_creation hook`（`hooks/impl/pr-review-dispatch.sh`）と `python3 -m pr_creation skill`（`hooks/impl/tdd-seam-policy.sh`）で呼ぶ。
 """
 
 from __future__ import annotations

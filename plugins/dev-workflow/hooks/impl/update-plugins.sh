@@ -44,7 +44,7 @@ session_id="" # hook の stdin の `session_id`。版の食い違いを知らせ
 
 # 更新対象を 1 行 1 件で標準出力に出す。自身が先頭、続いて設定の一覧（重複は除く）。
 # 設定の読み取り（見出し・フェンス・箇条書き・設定ファイルが無いとき）は scripts/agent_doc.sh が持つ
-# （tdd-seam-policy.sh と同じ入口）。読めない（python3 が無い等）ときは設定が無いときと同じに倒し、自分自身だけを出す。`プラグイン名@マーケットプレイス名` の形でない箇条書きは対象にしない。
+# 読めない（python3 が無い等）ときは設定が無いときと同じに倒し、自分自身だけを出す。`プラグイン名@マーケットプレイス名` の形でない箇条書きは対象にしない。
 list_plugins() {
   local config="${CLAUDE_PROJECT_DIR:-$PWD}/docs/agents/plugin-update.md" reader values seen=" " plugin
   reader="$(dirname "${BASH_SOURCE[0]}")/../../scripts/agent_doc.sh"
