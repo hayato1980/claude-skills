@@ -1,6 +1,7 @@
 """check_relays.py: 利用側リポの scripts/ci/ の中継の写しが、プラグインのテンプレートと一致しているか。
 
-古い・実行権限無しの写しは ::error を出して終了コード 1。一致・無い・ignore は 0。
+動きに関わる行が違う写し・実行権限無しの写しは ::error を出して終了コード 1。
+コメント・空行だけが違う写しは ::warning で 0。一致・無い・ignore は 0。
 """
 
 from __future__ import annotations
@@ -9,12 +10,13 @@ import hashlib
 import os
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 from conftest import REPO_ROOT
 from fake_github import Response as ApiResponse
-from fake_github import serve_routes
+from fake_github import serve_handler, serve_routes
 
 SCRIPT = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "check_relays.py"
 NAMES = ("ready_wait_merge.sh", "session_closeout.sh")
@@ -30,7 +32,7 @@ class Result:
         self.out = proc.stdout + proc.stderr
 
     @property
-    def annotations(self) -> list[str]:
+    def errors(self) -> list[str]:
         return [line for line in self.stdout.splitlines() if line.startswith("::error")]
 
     @property
@@ -67,10 +69,10 @@ def test_matching_executable_copies_pass_silently(tmp_path: Path) -> None:
         copy(plugin, root, name)
     proc = run(plugin, root)
     assert proc.returncode == 0
-    assert not proc.annotations
+    assert not proc.errors
 
 
-def test_stale_copy_fails_with_diff_and_fix_command(tmp_path: Path) -> None:
+def test_stale_copy_fails_with_diff(tmp_path: Path) -> None:
     plugin, root = setup(tmp_path)
     for name in NAMES:
         copy(plugin, root, name)
@@ -80,8 +82,8 @@ def test_stale_copy_fails_with_diff_and_fix_command(tmp_path: Path) -> None:
     proc = run(plugin, root)
     assert proc.returncode == 1
     # GitHub の注釈は 1 行だけ載る。diff と直し方も、改行を %0A にした同じ注釈の中に入れる。
-    assert len(proc.annotations) == 1
-    note = proc.annotations[0]
+    assert len(proc.errors) == 1
+    note = proc.errors[0]
     assert "scripts/ci/session_closeout.sh" in note
     assert "-echo session_closeout.sh v1%0A+echo session_closeout.sh v2" in note
     assert "ready_wait_merge.sh" not in note  # 一致している方は出さない
@@ -94,8 +96,8 @@ def test_annotation_escapes_percent(tmp_path: Path) -> None:
     copy(plugin, root, "ready_wait_merge.sh").write_bytes(b"echo 0\n")
     proc = run(plugin, root)
     assert proc.returncode == 1
-    assert len(proc.annotations) == 1
-    assert "+echo 100%25" in proc.annotations[0]
+    assert len(proc.errors) == 1
+    assert "+echo 100%25" in proc.errors[0]
 
 
 def test_missing_copy_is_not_a_problem(tmp_path: Path) -> None:
@@ -103,7 +105,7 @@ def test_missing_copy_is_not_a_problem(tmp_path: Path) -> None:
     copy(plugin, root, "ready_wait_merge.sh")
     proc = run(plugin, root)
     assert proc.returncode == 0
-    assert not proc.annotations
+    assert not proc.errors
 
 
 def test_copy_without_exec_bit_fails(tmp_path: Path) -> None:
@@ -111,8 +113,8 @@ def test_copy_without_exec_bit_fails(tmp_path: Path) -> None:
     copy(plugin, root, "ready_wait_merge.sh", executable=False)
     proc = run(plugin, root)
     assert proc.returncode == 1
-    assert len(proc.annotations) == 1
-    assert "実行権限" in proc.annotations[0]
+    assert len(proc.errors) == 1
+    assert "実行権限" in proc.errors[0]
     assert "chmod +x scripts/ci/ready_wait_merge.sh" in proc.out
 
 
@@ -122,7 +124,7 @@ def test_ignored_stale_copy_is_skipped(tmp_path: Path) -> None:
     stale.write_text("old\n")
     proc = run(plugin, root, ignore="scripts/ci/session_closeout.sh")
     assert proc.returncode == 0
-    assert not proc.annotations
+    assert not proc.errors
 
 
 TEMPLATE = b"#!/usr/bin/env bash\n# usage v2\n\nset -e\n  # indented v2\necho run\n"
@@ -149,7 +151,7 @@ def stale(tmp_path: Path, content: bytes, *, executable: bool = True, ref: str =
 def test_copy_differing_only_in_comments_or_blank_lines_warns(tmp_path: Path, content: bytes) -> None:
     proc = stale(tmp_path, content)
     assert proc.returncode == 0
-    assert not proc.annotations
+    assert not proc.errors
     assert len(proc.warnings) == 1
     assert "scripts/ci/session_closeout.sh" in proc.warnings[0]
 
@@ -169,15 +171,15 @@ def test_copy_differing_only_in_comments_or_blank_lines_warns(tmp_path: Path, co
 def test_copy_differing_in_behavior_lines_fails(tmp_path: Path, content: bytes) -> None:
     proc = stale(tmp_path, content)
     assert proc.returncode == 1
-    assert len(proc.annotations) == 1
+    assert len(proc.errors) == 1
     assert not proc.warnings
 
 
 def test_comment_only_copy_without_exec_bit_fails(tmp_path: Path) -> None:
     proc = stale(tmp_path, TEMPLATE.replace(b"# usage v2", b"# usage v1"), executable=False)
     assert proc.returncode == 1
-    assert len(proc.annotations) == 1
-    assert "chmod +x scripts/ci/session_closeout.sh" in proc.annotations[0]
+    assert len(proc.errors) == 1
+    assert "chmod +x scripts/ci/session_closeout.sh" in proc.errors[0]
     assert len(proc.warnings) == 1
 
 
@@ -206,7 +208,7 @@ def command(commit: str) -> str:
 
 @pytest.mark.parametrize(
     ("content", "level"),
-    [(TEMPLATE.replace(b"echo run", b"echo old"), "annotations"), (TEMPLATE.replace(b"v2", b"v1"), "warnings")],
+    [(TEMPLATE.replace(b"echo run", b"echo old"), "errors"), (TEMPLATE.replace(b"v2", b"v1"), "warnings")],
     ids=["error", "warning"],
 )
 def test_fix_command_points_at_the_commit_holding_the_compared_template(tmp_path: Path, content: bytes, level: str) -> None:
@@ -232,8 +234,31 @@ def test_fix_command_falls_back_to_the_ref_and_says_so(tmp_path: Path, routes: d
     with serve_routes(routes) as (api, _):
         proc = stale(tmp_path, TEMPLATE.replace(b"echo run", b"echo old"), ref="v9", api=api)
     assert proc.returncode == 1
-    [note] = proc.annotations
+    [note] = proc.errors
     assert command("v9") in note
+    assert "比べた版と違うことがあります" in note
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n[]", id="body-cut-short"),
+        pytest.param(b"garbage\r\n\r\n", id="broken-status-line"),
+    ],
+)
+def test_broken_api_response_does_not_change_the_result(tmp_path: Path, reply: bytes) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.wfile.write(reply)
+            self.close_connection = True
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    with serve_handler(Handler) as port:
+        proc = stale(tmp_path, TEMPLATE.replace(b"# usage v2", b"# usage v1"), api=f"http://127.0.0.1:{port}")
+    assert proc.returncode == 0
+    [note] = proc.warnings
     assert "比べた版と違うことがあります" in note
 
 

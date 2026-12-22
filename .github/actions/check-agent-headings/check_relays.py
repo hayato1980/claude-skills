@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -53,7 +54,7 @@ def commit_of(name: str, content: bytes, ref: str) -> str | None:
         for commit in api_get("commits", sha=ref, path=path, per_page="10"):
             if api_get(f"contents/{path}", ref=commit["sha"])["sha"] == want:
                 return str(commit["sha"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return None
     return None
 

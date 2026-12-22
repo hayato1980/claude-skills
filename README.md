@@ -112,7 +112,7 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 - 動きに関わる行が違う写し・実行権限が無い写しは、`::error` で落とす。
 - 差がコメント行（行頭の空白を除いて `#` で始まる行。1 行目の shebang は除く）と空行だけなら、`::warning` を出して通す。
-- 警告・エラーには diff と取得コマンドが載る。コマンドの URL は、CI が比べたのと同じ版のテンプレートを持つコミットを指す（コミットを引けなかったときは、アクションの ref を指してそう書く）。
+- 中身が違うときの警告・エラーには、diff と取得コマンドが載る。コマンドの URL は、CI が比べたのと同じ版のテンプレートを持つコミットを指す（コミットを引けなかったときは、アクションの ref を指してそう書く）。
 
 意図して古い版を置くリポは入力 `relay-ignore`（`scripts/ci/xxx.sh` を空白区切り）で外す。古い写しは `--plugin-root` を本体へそのまま渡し、本体が `result: stale-relay`（終了コード 1）で止める。このリポの写しがテンプレートと一致することは `tests/test_relays.py` が確かめる。
 **`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、dispatch する前の門を `gate` サブコマンドが判定し、`create_session` の引数を `dispatch-args` サブコマンドが組み立てるため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
