@@ -165,7 +165,7 @@ def test_exit_code_is_3_when_the_pull_request_body_cannot_be_read(work: Path, mo
     assert f"PR #{PR} の本文を取れない" in capsys.readouterr().err
 
 
-NOT_CLOSING = "本文に #511 を閉じるキーワードが無い（head が claude/issue-511。`Closes #511` を書く）\n"
+NOT_CLOSING = "本文に #511 を閉じるキーワードが無い（head が claude/issue-511。閉じるなら `Closes #511` を書く）\n"
 
 
 def test_warns_when_the_body_of_an_issue_branch_pr_does_not_close_the_issue(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,6 +195,7 @@ def test_passes_when_the_body_closes_the_issue_with_any_form_of_the_keyword(keyw
         "`Closes #511` はこれから書く。",
         "```\nCloses #511\n```",
         "Closes other/repo#511",
+        "fix `a.py` #511",
     ],
 )
 def test_warns_when_what_looks_like_a_closing_keyword_does_not_close_the_issue(body: str, work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

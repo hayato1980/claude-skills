@@ -8,7 +8,7 @@
 - 閉じるキーワード: PR の head が `claude/issue-<N>` のとき、本文に `Closes #N`（`close`・`fix`・`resolve` とその活用形。大文字小文字は問わない。`owner/repo#N` も可）があるか。コードスパンの中は数えない。
 数値は桁区切りのカンマを除いて読む。
 
-警告は 1 行ずつ標準出力に出る。差分に無いのが本当の文（「`x.py` は無変更」など）にも出るので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、本文に書き足して消す。
+警告は 1 行ずつ標準出力に出る。差分に無いのが本当の文（「`x.py` は無変更」など）にも出るので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、この PR で issue を閉じるなら本文に書き足す。作業が残っていて閉じないなら、その旨と理由が本文にあれば残してよい。
 拾えないもの: 文の意味と差分の不一致、上の形から外れる数値（「テスト 1000 件通過」「約 190KB」「4 か所」など）。
 終了コード: 0 = 警告なし / 1 = 警告あり / 3 = 入力を読めない（差分・本文・ファイルの取得に失敗）。
 """
@@ -91,13 +91,13 @@ def numeric_mismatches(body: str, diff: str, changed: list[str], read_file: Read
 def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
     """head が `claude/issue-<N>` なのに、本文に #N を閉じるキーワードが無いか。コードスパンの中の記述では GitHub は閉じないので数えない。"""
     issue = issue_of(head)
-    if issue is None or re.search(rf"{CLOSING_KEYWORD}(?:{re.escape(repo)})?#{issue}(?!\d)", CODE_SPAN.sub("", body), re.IGNORECASE):
+    if issue is None or re.search(rf"{CLOSING_KEYWORD}(?:{re.escape(repo)})?#{issue}(?!\d)", CODE_SPAN.sub("\\0", body), re.IGNORECASE):
         return []
-    return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。`Closes #{issue}` を書く）"]
+    return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
 
 
 def check(body: str, diff: str, changed: list[str], read_file: ReadFile, base: str, head: str, repo: str) -> list[str]:
-    body = FENCE.sub("", body)  # どこまでを本文として見るかは、ここ 1 か所で決める
+    body = FENCE.sub("", body)  # コードブロックを除くのはここ 1 か所（閉じるキーワードの検査は、さらにコードスパンも除く）
     return missing_identifiers(body, diff, base) + numeric_mismatches(body, diff, changed, read_file) + missing_closing_keyword(body, head, repo)
 
 
@@ -117,7 +117,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）
-        warnings = check(body, diff, changed, lambda path: git_in_repo("show", f"HEAD:{path}"), args.base, head, repo)
+        warnings = check(body, diff, changed, lambda path: git_in_repo("show", f"HEAD:{path}"), base=args.base, head=head, repo=repo)
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return EXIT_INPUT
