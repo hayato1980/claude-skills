@@ -24,6 +24,7 @@ class StubGitHub:
         *,
         issue: Callable[[int], IssueState] | None = None,
         dispatch_records: Callable[[int], tuple[DispatchRecord, ...]] | None = None,
+        issue_title: Callable[[int], str] | None = None,
         pull: Callable[[int], PullRequest] | None = None,
         pull_body: Callable[[int], str] | None = None,
         review_threads: Callable[[int], list[ReviewThread]] | None = None,
@@ -31,10 +32,15 @@ class StubGitHub:
     ) -> None:
         self._issue, self._dispatch_records, self._pull = issue, dispatch_records, pull
         self._pull_body, self._review_threads, self._post_comment = pull_body, review_threads, post_comment
+        self._issue_title = issue_title
 
     def issue(self, number: int) -> IssueState:
         assert self._issue is not None, "issue を読むはずがない"
         return self._issue(number)
+
+    def issue_title(self, number: int) -> str:
+        assert self._issue_title is not None, "issue のタイトルを読むはずがない"
+        return self._issue_title(number)
 
     def dispatch_records(self, number: int) -> tuple[DispatchRecord, ...]:
         assert self._dispatch_records is not None, "dispatch の記録（issue のコメント）を読むはずがない"

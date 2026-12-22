@@ -108,8 +108,8 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 ```
 
 `<プラグインの根>` は、導入済みの `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版>`（最新の版）。**2 本とも取り込み直す**（片方だけだと食い違う）。写しが古いかは共有 CI 検査（`check-agent-headings` の `check_relays.py`）がテンプレートとバイト比較して分かる。古い・実行権限が無いときは diff と `cp … && chmod +x` を `::error` で出して落とす（写しが無いことは問題にしない）。意図して古い版を置くリポは入力 `relay-ignore`（`scripts/ci/xxx.sh` を空白区切り）で外す。古い写しは `--plugin-root` を本体へそのまま渡し、本体が `result: stale-relay`（終了コード 1）で止める。このリポの写しがテンプレートと一致することは `tests/test_relays.py` が確かめる。
-**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、dispatch する前の門を `gate` サブコマンドが判定するため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
-`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = dispatch する前の門で、通れば終了コード 0、止まれば 4、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
+**`review-dialogue` を使うリポにも `session_closeout` の中継と許可ルールが要る**（往復の「相手を引く」を `counterpart` サブコマンドが、dispatch する前の門を `gate` サブコマンドが判定し、`create_session` の引数を `dispatch-args` サブコマンドが組み立てるため。`session-closeout` を使わないリポでも同じ）。中継が無いと、スキルは「相手を引けなかった」と明示して人へ渡す。
+`session_closeout` は締めの判定に限らず、セッションの関係を読む入口で、先頭の語で選ぶ（`counterpart` = 往復の相手、`events` = `list_events` の保存ファイルの読み出し、`gate` = dispatch する前の門で、通れば終了コード 0、止まれば 4、`dispatch-args` = `create_session` の引数の組み立て、`self-archive` = retro-closeout が自分をアーカイブしてよいかの判定、無ければ締めの判定）。
 許可ルールは `bash` を前置しない形で書く（auto mode では `bash …*` の許可ルールが無効になる）。
 
 **自動レビュー dispatch を使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を dispatch する）は、`.claude/settings.json` の `permissions.allow` に `mcp__claude-code-remote__create_session` も足す。** 無いと auto モードの分類器が `create_session` を拒否し（`automode-blocked`）、オーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー dispatch だけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md)。

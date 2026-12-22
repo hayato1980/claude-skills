@@ -1,56 +1,48 @@
 # dispatch の引数
 
-読むのは [`create-ccw-session`](./SKILL.md) で `create_session` を呼ぶセッション（親、レビューを dispatch する子、`session-closeout`）。承認表の `model`・`effort` もここから引く。
+読むのは [`create-ccw-session`](./SKILL.md) で `create_session` を呼ぶセッション（親、レビューを dispatch する子、`session-closeout`）。承認表の `model`・`effort` もこの出力から写す。
 
 ## `create_session` の引数
 
-根拠は [判断 0014](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0014-dispatch-arguments-pin-title-source-and-branch.md)。
+**引数はスクリプトが組み立てる。** 手で書き起こさず、次を `bash` を前置せず流し、出力の `do create_session {…}` の引数のまま呼ぶ。`<根>` はプラグインの根の絶対パス。
 
-| 引数 | 値 |
+```bash
+scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号> --flow <フロー語> [--tag <第3要素>]
+```
+
+| 渡すもの | 内容 |
 |---|---|
-| `title` | `#<番号> [<フロー語>] <issue タイトル逐語>`（要約・切り詰めをしない） |
-| `tags` | `["<フロー語>", "issue-<番号>", "<領域または種別>"]`。第 3 要素は `## タグの決め方` で取る。取れなければ 2 要素 |
-| `prompt` | ``issue #<番号> に取り組む。Skill ツールで `<プラグイン名>:<フロー語>` を引数 `#<番号>` で発動する。``——この 1 文だけ。リポ固有スキルは接頭辞なし |
-| `model` | [モデル割り当て](#モデル割り当て)の値。必ず渡す（省くと親の model を継承する） |
-| `effort` | [effort 割り当て](#effort-割り当て)の値。どちらの表にも無いフロー語は渡さない（既定のまま） |
-| `source_url` | `## source_url` の値。必ず渡す |
-| `outcome_branch` | `"claude/issue-<番号>"`。必ず渡す |
-| `source_revision` | **`review-dialogue` のときだけ** `"claude/issue-<番号>"`。ほかは渡さない |
-| `environment_id` | 渡さない（親を継承） |
+| `--issue <番号>` / `--pr <番号>` | どちらか 1 つ。`--pr` は issue を持たない PR のレビュー（[`pr-without-issue.md`](./pr-without-issue.md)）。どちらも渡さないと、起票前の承認表の行に写す `values {…}`（`model`・`effort`）だけが出る |
+| `--flow` | フロー語（プラグイン名の接頭辞なし。SKILL.md が見つからなければ終了コード 1） |
+| `--tag` | `tags` の第 3 要素。`ccw-dispatch.md` の `## タグの決め方` で取り、取れなければ付けない |
+| `--repo owner/repo` | 課題管理先が `git remote origin` と違うときだけ |
+
+- `title`・`tags` の順・`prompt`・`model`・`effort`・`source_url`・`outcome_branch`・`source_revision` はスクリプトが決める（→ [判断 0014](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0014-dispatch-arguments-pin-title-source-and-branch.md)）。`environment_id` は足さない（親を継承する）。
+- `note` で始まる行は、承認表の下に添える（承認表を出さない dispatch では、応答で伝える）。
+- 終了コード 1 は、引数を作らずに、理由を伝えてユーザーに聞くか人へ渡す。
+- dispatch してよいかは判定しない（それは [`gate`](./SKILL.md#フロー語の実在確認)）。
 
 ### モデル割り当て
 
-**既定は `claude-opus-5-6`。** 次の語だけ `claude-sonnet-5-6`（→ [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)）:
+共通のフロー語のモデルの表は、`<根>/scripts/session_closeout/dispatch_args.py` だけにある。選ぶ軸は [判断 0005](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0005-model-follows-whether-errors-surface-immediately.md)。リポ固有のフロー語は[リポ固有の行](#リポ固有の行)で足し、行が無ければ opus になる。
 
-`tdd` / `wizard` / `research` / `prototype`
-
-リポ固有のフロー語は、`## モデル表に足す行` に行があればそのモデル、無ければ既定の opus（書き方は[リポ固有の行](#リポ固有の行)）。共通のフロー語のモデルは、リポの行では変えない。
-
-- `review-dialogue` は opus から動かさない。sonnet 側に Haiku を置かない。
 - dispatch のたびのモデル名の直指定（`sonnet` / `opus` / `haiku`）は受け付けない。表が実態に合わないなら表を直す。
-- `create_session` がモデル ID でエラーを返したら、システムプロンプトのモデル一覧で現行 ID を確かめ、この表を直す。
+- `create_session` がモデル ID でエラーを返したら、システムプロンプトのモデル一覧で現行 ID を確かめ、`dispatch_args.py` の ID を直す（利用側リポからは `hayato1980/claude-skills` への起票を提案する）。
 
 ### effort 割り当て
 
-共通のフロー語の値:
+共通のフロー語の値も `dispatch_args.py` にある。リポの `## effort 表に足す行` の行が、共通の値より優先する。
 
-| フロー語 | `effort` |
-|---|---|
-| `tdd` / `writing-for-agents` / `domain-modeling` / `diagnosing-bugs` / `grilling` / `review-dialogue` | `high` |
-| `research` / `prototype` / `wizard` | `medium` |
-
-リポの `## effort 表に足す行` にそのフロー語の行があれば、共通の値よりリポの行を使う（書き方は[リポ固有の行](#リポ固有の行)）。
-
-- どちらの表にも無いフロー語は渡さず、承認表の `effort` 列を `—` にし、表の下に「表に無いので既定」と 1 行添えて、議論せずに進める。
+- どちらの表にも無いフロー語は `effort` が出ない。承認表の `effort` 列を `—` にし、`note` 行を添えて、議論せずに進める。
 - `create_session` が `effort` を理由に拒否したとき（事前承認済みの場では拒否される）は、`effort` を外して 1 回だけ呼び直す。
 
 ### リポ固有の行
 
-利用側リポの `docs/agents/ccw-dispatch.md` に、1 行 1 フロー語の箇条書きで書く。`agent_doc.sh` はバッククォートの中だけを出すので、行の 2 語とも中に書く。
+利用側リポの `docs/agents/ccw-dispatch.md` に、1 行 1 フロー語の箇条書きで書く。`dispatch-args` はバッククォートの中だけを読むので、行の 2 語とも中に書く。節の中の箇条書きの行と、行頭がバッククォートの行は、行のつもりとして読まれる。
 
-- **`## モデル表に足す行`:** `` - `<フロー語> <sonnet か opus>` ``。書けるのはリポ固有のフロー語だけ。`sonnet`・`opus` は[モデル割り当て](#モデル割り当て)の 2 つの ID にして渡す。書く行が無ければ「なし」と書く（この見出しは消せない）。
-- **`## effort 表に足す行`（任意）:** `` - `<フロー語> <値>` ``。値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。書くのは、リポ固有のフロー語と、共通の値を変えたいフロー語だけ。共通の値のままの語は写さない。書く行が無ければ見出しごと消す（箇条書きが空の見出しは `agent_doc.sh` が書き損じとして終了コード 1 を返す）。
-- 書き損じ（値・形が違う行と、見出しはあるのに箇条書きが空の effort 表）は使わず、モデルは既定の opus、effort は共通の値で引き、承認表の下に書き損じとして 1 行添える。
+- **`## モデル表に足す行`:** `` - `<フロー語> <sonnet か opus>` ``。書けるのはリポ固有のフロー語だけ（共通のフロー語のモデルは、リポの行では変えない）。書く行が無ければ「なし」と書く（この見出しは消せない）。
+- **`## effort 表に足す行`（任意）:** `` - `<フロー語> <値>` ``。値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。書くのは、リポ固有のフロー語と、共通の値を変えたいフロー語だけ。共通の値のままの語は写さない。書く行が無ければ見出しごと消す（箇条書きが空の見出しは書き損じになる）。
+- 書き損じ（値・形が違う行と、見出しはあるのに箇条書きが空の effort 表）は使われず、モデルは既定の opus、effort は共通の値になる。`dispatch-args` が `note` 行で知らせる。
 
 **値の決め方（判断 0005 の軸）:** 判断の質がそのまま成果になるフローは opus と `high`。手を動かす比率が高く、誤りがすぐ表に出るフローは sonnet と `medium`。迷ったら opus と `high`。
 
@@ -67,35 +59,15 @@
 - `tdd xhigh`
 ```
 
-この例のリポでは `run-experiment` は `claude-sonnet-5-6` と `medium`、`tdd` は `claude-sonnet-5-6`（共通）と `xhigh`（リポの行）になる。
+この例のリポでは `run-experiment` は sonnet と `medium`、`tdd` は共通のモデルと `xhigh`（リポの行）になる。
 
 ### 呼び出し例
 
-```
-create_session(
-  title:          "#683 [tdd] feat(skill): issue を CCW セッションへ dispatch するスキルを作る",
-  tags:           ["tdd", "issue-683", "skill"],
-  prompt:         "issue #683 に取り組む。Skill ツールで `mattpocock-skills:tdd` を引数 `#683` で発動する。",
-  model:          "claude-sonnet-5-6",
-  effort:         "high",
-  source_url:     "<ccw-dispatch.md の source_url>",
-  outcome_branch: "claude/issue-683",
-)
-```
-
-そのレビュー（`#683 review-dialogue`）:
-
-```
-create_session(
-  title:           "#683 [review-dialogue] feat(skill): issue を CCW セッションへ dispatch するスキルを作る",
-  tags:            ["review-dialogue", "issue-683", "skill"],
-  prompt:          "issue #683 に取り組む。Skill ツールで `dev-workflow:review-dialogue` を引数 `#683` で発動する。",
-  model:           "claude-opus-5-6",
-  effort:          "high",
-  source_url:      "<ccw-dispatch.md の source_url>",
-  source_revision: "claude/issue-683",
-  outcome_branch:  "claude/issue-683",
-)
+```bash
+# issue の dispatch
+scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue 683 --flow tdd --tag skill
+# そのレビュー
+scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue 683 --flow review-dialogue --tag skill
 ```
 
 dispatch された子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](../review-dialogue/child-review-dispatch.md)）。

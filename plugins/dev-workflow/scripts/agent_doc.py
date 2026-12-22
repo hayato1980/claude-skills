@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """利用側リポの docs/agents/*.md を、契約（agent-headings.json）に沿って読む。読み取りの規則はここ 1 か所が持つ。
 
-呼び手は次の 2 つだけを使う（規則の中身は呼び手に見せない）。
+呼び手は次だけを使う（規則の中身は呼び手に見せない）。
   read     文書と見出しから、値の列を読む（`agent_doc.sh`・hook が使う）
   missing  spec と根から、足りない見出しを数える（`check-agent-headings` の checker が使う）
+  read_rows      値の行と、値を読めなかった行を返す（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
+  section_lines  節の行をそのまま返す（値の形が決まっていない節を読む呼び手が使う。同上）
 
 規則（両方に同じに効く）:
   - 見出しは「## 」で始まる行の完全一致（行末の空白・CR は不一致）。節は次の「## 」行で終わる（「### 」では終わらない）。
@@ -13,6 +15,8 @@
   - 必須の見出し（headings）が無い・空なら読めない。任意の見出し（optional_headings）は、無ければ何も出さず成功し、有るのに空ならエラー。
     ファイル単位の任意（optional）はファイル自体が無くてよい。
   - 値の形は spec が見出しごとに宣言する。既定は箇条書き ``- `x` ``（x を値にする）。value_keys に載せた見出しは `キー: 値` の行（値を値にする）。
+  - read_rows と section_lines は、節が空でも成功する（「有るのに空ならエラー」は read だけ。空の扱いは呼び手が決める）。
+  - read_rows が値の行のつもりとみなすのは、箇条書き（番号つきを含む）の行と、行頭がバッククォートの行。そのうち ``- `x` `` の形だけが値を持つ。
 
 終了コード: 0 = 読めた・不足なし / 1 = 読めない・不足あり（fail-closed）/ 3 = 用法の誤り・spec が壊れている・spec に無い見出し。
 
@@ -37,6 +41,7 @@ from runbook_section import lines
 DEFAULT_SPEC = Path(__file__).resolve().parent.parent / "agent-headings.json"
 
 _BULLET = re.compile(r"- `([^`]+)`")
+_ROW_LIKE = re.compile(r"\s*(?:[-*+]\s|[0-9]+[.)]\s|`)")
 
 
 class SpecError(Exception):
@@ -156,8 +161,8 @@ def _values(body: list[list[str]], key: str | None) -> list[str]:
     return out
 
 
-def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]:
-    """`doc` の見出し `heading`（と旧い名前）の節から、値を文書の順に読む。読めなければ ReadError。"""
+def _section(doc: Path, heading: str, spec: Path) -> tuple[Entry, list[list[str]] | None]:
+    """見出しを持つ spec の 1 ファイル分と、節の本文。任意のファイル・見出しが無ければ本文は None、必須が無ければ ReadError。"""
     try:
         entries = load_spec(spec)
     except SpecError as exc:
@@ -167,17 +172,37 @@ def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]
         raise ReadError(3, f"agent-headings.json に無い見出しです: {heading}")
     if not doc.is_file():
         if owner.optional:
-            return []  # ファイル単位の任意: 設定の無いリポは何もしない
+            return owner, None  # ファイル単位の任意: 設定の無いリポは何もしない
         raise ReadError(1, f"設定ファイルがありません: {doc}")
     body = _sections(_outside_fences(doc), owner.names_for(heading))
-    if body is None:
-        if heading in owner.optional_headings:
-            return []  # 設定の無いリポは何もしない
+    if body is None and heading not in owner.optional_headings:  # 任意の見出し: 設定の無いリポは何もしない
         raise ReadError(1, f"{doc} に『## {heading}』の見出しがありません")
+    return owner, body
+
+
+def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]:
+    """`doc` の見出し `heading`（と旧い名前）の節から、値を文書の順に読む。読めなければ ReadError。"""
+    owner, body = _section(doc, heading, spec)
+    if body is None:
+        return []
     values = _values(body, owner.value_keys.get(heading))
     if not values:
         raise ReadError(1, f"{doc} に『## {heading}』の見出しはありますが、値（{_shape(owner.value_keys.get(heading))}）がありません")
     return values
+
+
+def section_lines(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str] | None:
+    """節のフェンスの外の行（行末の改行・空白を落とす）。任意の見出しが無ければ None。節が空でも読めたことにする。"""
+    body = _section(doc, heading, spec)[1]
+    return None if body is None else [line.rstrip() for section in body for line in section]
+
+
+def read_rows(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[tuple[str, str | None]] | None:
+    """節の値の行のつもりの行を、文書の順に (行, 値) で返す。値を読めない行の値は None。任意の見出しが無ければ None。"""
+    found = section_lines(doc, heading, spec)
+    if found is None:
+        return None
+    return [(line, m.group(1) if (m := _BULLET.match(line)) else None) for line in found if _ROW_LIKE.match(line)]
 
 
 def _shape(key: str | None) -> str:

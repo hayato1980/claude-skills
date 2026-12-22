@@ -98,6 +98,15 @@ class RestGitHub:
 
         return _guarded(f"#{number} の issue / PR を取れない", read)
 
+    def issue_title(self, number: int) -> str:
+        def read() -> str:
+            info = self._get(f"/issues/{number}")
+            if "pull_request" in info:  # issues API は PR も返す
+                raise ValueError(f"#{number} は issue ではなく PR（issue を持たない PR は --pr で渡す）")
+            return info["title"]
+
+        return _guarded(f"#{number} の issue を取れない", read)
+
     def dispatch_records(self, number: int) -> tuple[DispatchRecord, ...]:
         """コメントは 100 件ずつ、尽きるまで読む。"""
 
@@ -115,8 +124,9 @@ class RestGitHub:
         return _guarded(f"#{number} の dispatch の記録を取れない", read)
 
     def pull(self, number: int) -> PullRequest:
-        """PR を 1 本で引いたときだけ head を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""
-        return _guarded(f"PR #{number} を取れない", lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"]))
+        """PR を 1 本で引いたときだけ head と title を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""
+        return _guarded(f"PR #{number} を取れない",
+                        lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"], title=p["title"]))
 
     def pull_body(self, number: int) -> str:
         return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")

@@ -31,7 +31,7 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 1. 依頼に issue があればそれを使う。無ければ、依頼文を逐語に近く起票する。範囲を足さない。
 2. [dispatch する前の門](#dispatch-する前の門)と [`gate`](#フロー語の実在確認)を通す。
 3. [フロー案](./flow-proposal.md#フロー案の出し方)を[承認表](#承認)でオーナーに出し、承認を取る。
-4. 承認されたら [`create_session`](./create-session-args.md#create_session-の引数) で dispatch する。
+4. 承認されたら [`create_session`](./create-session-args.md#create_session-の引数) で dispatch する（引数は `dispatch-args` の出力）。
 5. dispatch のあとは [`after-dispatch.md`](./after-dispatch.md) に従う。親は実装しない。
 
 **dispatch された子には、この節は当てはまらない。** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは子で、頼まれたフローをそのまま実行する。
@@ -46,10 +46,10 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 |---|---|---|
 | `docs/agents/ccw-dispatch.md` | `## dispatch を止めるラベル` | dispatch しない・止めて聞くラベル（[門](#dispatch-する前の門)） |
 | 同上 | `## タグの決め方` | `tags` 第 3 要素（領域／種別）の取り方 |
-| 同上 | `## モデル表に足す行` | リポ固有のフロー語のモデル（書き方は [`create-session-args.md`](./create-session-args.md#リポ固有の行)） |
-| 同上（任意） | `## effort 表に足す行` | 共通の effort 表に足す・上書きするフロー語の `effort`（`<根>/scripts/agent_doc.sh <ccw-dispatch.md のパス> "effort 表に足す行"` で読む。見出しが無ければ共通の表だけで引く） |
+| 同上 | `## モデル表に足す行` | リポ固有のフロー語のモデル（書き方は [`create-session-args.md`](./create-session-args.md#リポ固有の行)。`dispatch-args` が読む） |
+| 同上（任意） | `## effort 表に足す行` | 共通の effort 表に足す・上書きするフロー語の `effort`（`dispatch-args` が読む。見出しが無ければ共通の表だけで引く） |
 | 同上（任意） | `## PR を開くフローに足す行` | リポ固有の「PR を開くフロー」のスキル名（`` - `<スキル名>` `` の箇条書き）。子がそのスキルを発動すると、hook `tdd-seam-policy` が mattpocock のフローと同じくレビュー dispatch と push 前のコマンドを差し込む（`<根>/scripts/agent_doc.sh` で読む。見出しが無ければ hook の固定の一覧だけ） |
-| 同上 | `## source_url` | `create_session` に渡すリポジトリの URL |
+| 同上 | `## source_url` | `create_session` に渡すリポジトリの URL（`https://github.com/<owner>/<repo>` を 1 つ。`dispatch-args` が読む） |
 | `docs/agents/issue-tracker.md`（任意） | — | 課題管理先の owner/repo（ファイルが無ければ `## source_url` の owner/repo） |
 
 ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行`・`## PR を開くフローに足す行`・`docs/agents/issue-tracker.md` は任意**で、無ければ表に書いた扱いで進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
@@ -60,8 +60,8 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 2. **[dispatch する前の門](#dispatch-する前の門)を通す。**（フロー案より先）
 3. **フロー語を取る。** 引数にあればそのまま使う（親は妥当性を判断しない）。無ければ [フロー案](./flow-proposal.md#フロー案の出し方)を issue ごとに出す。既定フローは無い。
 4. **[gate を流す](#フロー語の実在確認)。**
-5. **[承認](#承認)を取る。** 承認後、範囲・方針を足すなら [本文に追記](#範囲方針は本文に追記する)してから次へ。
-6. **`create_session` を issue 1 件につき 1 回**呼ぶ（[引数](./create-session-args.md#create_session-の引数)）。
+5. **[`dispatch-args`](./create-session-args.md#create_session-の引数) を issue ごとに流し、[承認](#承認)を取る。** 承認後、範囲・方針を足すなら [本文に追記](#範囲方針は本文に追記する)してから次へ。
+6. **`create_session` を issue 1 件につき 1 回**、手順 5 の `do` 行の引数のまま呼ぶ。
 7. `session_id` をユーザーに伝えて終わる。**進捗は監視しない**（必要になったら [`after-dispatch.md`](./after-dispatch.md)）。
 
 **明示したフロー語は、その呼び出しの全件に同一適用する。** 混ぜたいときは 2 回打つ。親の案は issue ごとに違ってよい。
@@ -100,19 +100,19 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 
 ## 承認
 
-`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` は確定したフロー語から[モデル割り当て](./create-session-args.md#モデル割り当て)で、`effort` は[effort 割り当て](./create-session-args.md#effort-割り当て)で引く（渡さないときは `—`）。
+`create_session` の前に平文の表を 1 つ出して一括で確認する。選択肢ダイアログは使わない。承認は省かない。`model` と `effort` は `dispatch-args` の出力から写す（`effort` が無いときは `—`）。
 
 フロー語が明示されたときは理由列を付けない。親が案を出したときだけ理由列を足す:
 
 ```
 | issue | タイトル | フロー | model | effort | 理由 |
 |---|---|---|---|---|---|
-| #683 | feat(skill): issue を CCW セッションへ dispatch するスキルを作る | /mattpocock-skills:tdd | claude-sonnet-5-6 | high | 仕様が本文で確定済み |
+| #683 | feat(skill): issue を CCW セッションへ dispatch するスキルを作る | /mattpocock-skills:tdd | <model> | <effort> | 仕様が本文で確定済み |
 | #684 | feat(x): 方針が未確定の機能 | dispatch しない（オーナーのセッションで /grill-with-docs → /to-tickets） | — | — | 範囲が未確定 |
 ```
 
 - 「dispatch しない」行は、OK でも `create_session` を呼ばない。
 - **並行 PR との重なり**を表の下に 1 行添える。引き方と、重なったときにオーナーが選ぶものは [`flow-proposal.md`](./flow-proposal.md#並行-pr-との重なり)。
 - オーナーが `grilling` 等を明示したら通し、表の下に「子のセッションに入って問いに答える必要がある」と添える。
-- 行を書き換えて返されたら、その語に gate・モデル・effort の引き直しを行い、**書き換えがあったときだけ**表を出し直す。
+- 行を書き換えて返されたら、その語で `gate` と `dispatch-args` を流し直し、**書き換えがあったときだけ**表を出し直す。
 - シームは合意しない。列も足さない（→ [判断 0009](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0009-dispatched-tdd-records-seams-instead-of-asking.md)）。
