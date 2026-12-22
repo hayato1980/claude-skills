@@ -15,7 +15,9 @@
   head の本文は、それを開いた行（`--input -`）のものだけを読む。
 - #146（B1）: `head="$BR"` の `$BR` は変数の名前でありブランチ名ではない。値に `$`・バッククォートを含む head は、
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
-- 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
+- 応答に作成された PR（`number` と head を持つ単一のオブジェクト）があれば作成。無ければ、失敗した応答（stderr の HTTP 4xx/5xx、
+  stdout・文字列の応答の gh のエラー行、number の無い message だけの JSON）は作成と見なさない。
+- バックグラウンドへ回った呼び出し（`backgroundTaskId` のある応答）は、まだ結果が無いので作成と見なさない。
 
 コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶ・呼び出しが複数行に分かれる）: コマンド全体に
 `…/pulls` のエンドポイントがあり、応答が作成された PR（`number` と head を持つ単一のオブジェクト）のときだけ作成と見なす。
@@ -28,7 +30,7 @@ import json
 import posixpath
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +44,10 @@ _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
+_HTTP_ERROR = r"HTTP [45][0-9]{2}"
+# gh のエラー行。`2>&1` では応答の JSON と同じ行に続くので、行頭には固定しない。
+_GH_ERROR = re.compile(rf"\bgh: (?:[^\n]*\({_HTTP_ERROR}\)|{_HTTP_ERROR})")
+_JSON_START = re.compile(r"[{\[]")
 
 
 @dataclass(frozen=True)
@@ -68,10 +74,10 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         creation = _creation_in(command)
     except ValueError:
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
-        return None if _failed(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
+        return None if _failed_or_pending(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
     if creation is None:
         return _creation_in_unparsed_command(command, tool_response)
-    if not creation.is_creation or _failed(tool_response):
+    if not creation.is_creation or _failed_or_pending(tool_response):
         return None
     return _created(_readable(_from_command(creation, "head", _head_ref, cwd, read_file)),
                     _from_command(creation, "title", _title_text, cwd, read_file), tool_response)
@@ -87,7 +93,7 @@ def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
 
 def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | None:
     """module docstring の「コマンド行から読めない形」。"""
-    if _failed(response) or not _ENDPOINT_IN_TEXT.search(command):
+    if not _ENDPOINT_IN_TEXT.search(command):
         return None
     head = _created_pr_head(response)
     return _created(head, None, response) if head else None
@@ -281,22 +287,50 @@ def _title_from_response(response: Any) -> str | None:
     return _title_text(body)
 
 
+def _pr_head(body: Any) -> str | None:
+    """`body` が作成された PR（`number` と head を持つオブジェクト）なら head の ref。"""
+    return _head_ref(body) if isinstance(body, dict) and "number" in body else None
+
+
 def _created_pr_head(response: Any) -> str | None:
     """応答が作成された PR（`number` と head を持つ単一のオブジェクト。一覧の配列は除く）なら head の ref。"""
     text = _response_text(response)
     if text is None:
         return None
     try:
-        body = results.payload(text)
+        return _pr_head(results.payload(text))
     except ValueError:
         return None
-    return _head_ref(body) if isinstance(body, dict) and "number" in body else None
 
 
-def _failed(response: Any) -> bool:
-    """gh の失敗（stderr の HTTP 4xx/5xx、または number の無い `message` だけの JSON）。"""
-    if isinstance(response, dict) and re.search(r"HTTP [45][0-9]{2}", str(response.get("stderr") or "")):
+def _json_values(text: str) -> Iterator[Any]:
+    """テキストの中の JSON のオブジェクトと配列を、外側の単位で順に返す。途中で切れた値は、中の読める値を返す。
+
+    切れた一覧や検索結果の行も拾うので、作成かどうかの判定には使わず、失敗と読まないための確認にだけ使う。
+    """
+    decoder = json.JSONDecoder()
+    end = 0
+    for start in _JSON_START.finditer(text):
+        if start.start() < end:
+            continue
+        try:
+            value, end = decoder.raw_decode(text, start.start())
+        except json.JSONDecodeError:
+            continue
+        yield value
+
+
+def _failed_or_pending(response: Any) -> bool:
+    """失敗した、または結果がまだ無いと分かる応答。規則は module docstring。"""
+    printed = _json_values(_response_text(response) or "")  # 前後に別の出力があっても読む（`; echo`・`| jq .`）
+    if _created_pr_head(response) or any(map(_pr_head, printed)):
+        return False
+    if isinstance(response, dict) and response.get("backgroundTaskId"):
+        return True
+    if isinstance(response, dict) and re.search(_HTTP_ERROR, str(response.get("stderr") or "")):
         return True
     text = _response_text(response)
+    if text and _GH_ERROR.search(text):
+        return True
     body = _loads(text) if text else None
     return isinstance(body, dict) and "message" in body and "number" not in body
