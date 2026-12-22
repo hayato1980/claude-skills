@@ -10,6 +10,11 @@
 # すべてが conclusion=success なら OK。
 #
 # 使い方: GATE_BLOCKING_JOBS="gate" judge_gate_checks.sh [--presence] <check-runs.json> [baseline_id]
+#         judge_gate_checks.sh --baseline <check-runs.json> <events.json>...
+#   --baseline: 判定はせず、baseline_id にする値を標準出力に 1 行で返す（既に ready の PR が使う）。
+#   値は、最後の `ready_for_review` イベントより前に始まった（`started_at`）run の最大 id。
+#   そのイベントが無ければ 0。events.json は `GET /repos/{owner}/{repo}/issues/{n}/events` の応答
+#   （ページごとに 1 ファイル）。GATE_BLOCKING_JOBS は読まない。
 #   baseline_id（省略時 0）: この id 以下の check run は無視する。ready 化の直前に
 #   控えた「その時点の最大 id」を渡すと、同一 head SHA で再 ready したときに前サイクルの
 #   結果（stale）を今回の結果として読まない。
@@ -24,6 +29,54 @@ readonly EXIT_OK=0
 readonly EXIT_NG=1
 readonly EXIT_PENDING=2
 readonly EXIT_USAGE=3
+
+# $1: ファイル。check-runs の応答として読めなければ用法エラーで終える。
+require_check_runs() {
+  if [ ! -f "$1" ]; then
+    echo "check-runs ファイルがありません: ${1}" >&2
+    exit "$EXIT_USAGE"
+  fi
+
+  if ! jq empty "$1" 2>/dev/null; then
+    echo "check-runs ファイルを JSON として読めません: ${1}" >&2
+    exit "$EXIT_USAGE"
+  fi
+
+  # 構文が正しい JSON でも check-runs の形とは限らない（トークン期限切れの
+  # `{"message": "..."}` 等）。ここで弾かないと後段の jq が落ち、呼び出し側が終了コード 1 を
+  # 「CI red」と誤解釈する。
+  if ! jq -e 'has("check_runs") and (.check_runs | type == "array") and (.check_runs | all(type == "object"))' "$1" >/dev/null 2>&1; then
+    echo "check-runs ファイルの形が想定と異なります（check_runs が配列でない、または要素が object でありません）: ${1}" >&2
+    exit "$EXIT_USAGE"
+  fi
+}
+
+if [ "${1:-}" = "--baseline" ]; then
+  shift
+  if [ $# -lt 2 ]; then
+    echo "usage: $0 --baseline <check-runs.json> <events.json>..." >&2
+    exit "$EXIT_USAGE"
+  fi
+  require_check_runs "$1"
+  runs_file="$1"
+  shift
+  for events_file in "$@"; do
+    # 時刻の無い ready_for_review を読み飛ばすと境目が 0 になり、古い run を読む。形の違いとして弾く。
+    if ! jq -e 'type == "array" and all(type == "object" and (.event != "ready_for_review" or (.created_at | type) == "string"))' "$events_file" >/dev/null 2>&1; then
+      echo "events ファイルの形が想定と異なります: ${events_file}" >&2
+      exit "$EXIT_USAGE"
+    fi
+  done
+  # 時刻はどちらも GitHub の UTC の ISO 8601（`...Z`）なので、文字列のまま比べる。
+  # jq の順序では null が文字列より小さいので、まだ始まっていない run（started_at が null）は先に除く。
+  jq -n --slurpfile runs "$runs_file" '
+    ([inputs[] | select(.event == "ready_for_review") | .created_at] | max) as $ready
+    | if $ready == null then 0
+      else [$runs[0].check_runs[] | select(.started_at != null and .started_at < $ready) | .id] | max // 0
+      end
+  ' "$@"
+  exit "$EXIT_OK"
+fi
 
 presence_only=false
 if [ "${1:-}" = "--presence" ]; then
@@ -53,23 +106,7 @@ if ! [[ "$baseline_id" =~ ^[0-9]+$ ]]; then
   exit "$EXIT_USAGE"
 fi
 
-if [ ! -f "$runs_file" ]; then
-  echo "check-runs ファイルがありません: ${runs_file}" >&2
-  exit "$EXIT_USAGE"
-fi
-
-if ! jq empty "$runs_file" 2>/dev/null; then
-  echo "check-runs ファイルを JSON として読めません: ${runs_file}" >&2
-  exit "$EXIT_USAGE"
-fi
-
-# 構文が正しい JSON でも check-runs の形とは限らない（トークン期限切れの
-# `{"message": "..."}` 等）。ここで弾かないと後段の jq が落ち、呼び出し側が終了コード 1 を
-# 「CI red」と誤解釈する。
-if ! jq -e 'has("check_runs") and (.check_runs | type == "array") and (.check_runs | all(type == "object"))' "$runs_file" >/dev/null 2>&1; then
-  echo "check-runs ファイルの形が想定と異なります（check_runs が配列でない、または要素が object でありません）: ${runs_file}" >&2
-  exit "$EXIT_USAGE"
-fi
+require_check_runs "$runs_file"
 
 # 名前が一致し、baseline より新しい run だけを、id の昇順に並べて返す（最後が最新）。
 # 名前の絞り込みの規則はここだけ。判定（下）も --presence も同じ絞り方で読む。
