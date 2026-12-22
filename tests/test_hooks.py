@@ -22,7 +22,7 @@ from gitrepo import git
 from relays import HOOK_NAMES
 
 from pr_creation import render
-from pr_creation.__main__ import MANUAL
+from pr_creation.__main__ import MANUAL, TDD_MANUAL
 from runbook_section import read_section
 
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
@@ -454,5 +454,5 @@ class TestTddSeamPolicyReusesTheDispatchRendering:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"),
                         env_extra={"PATH": str(bindir)})
         assert (proc.returncode, proc.stdout) == (1, "")
-        assert "tdd-seam-policy: python3" in proc.stderr and "child-tdd-seam.md" in proc.stderr
-        assert MANUAL in proc.stderr
+        assert "tdd-seam-policy: python3" in proc.stderr
+        assert TDD_MANUAL in proc.stderr and MANUAL in proc.stderr

@@ -105,3 +105,5 @@ def test_an_exception_is_loud_under_the_callers_name(monkeypatch: pytest.MonkeyP
     code, out, err = run_skill(monkeypatch, capsys, branch_repo(tmp_path / "r"), FLOW, github_with())
     assert (code, out) == (1, "") and "boom" in err
     assert err.startswith("tdd-seam-policy:")
+    # jq・python3 が無いときの bash の案内と同じく、シームの手順も知らせる。
+    assert "child-tdd-seam.md" in err and "child-review-dispatch.md" in err

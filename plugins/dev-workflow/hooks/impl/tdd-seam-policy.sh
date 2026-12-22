@@ -16,9 +16,8 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # 判定できないときに、手で読む先を知らせて終わる。
 cannot_judge() {
-  local manual
-  manual="$(<"$root/scripts/pr_creation/manual.md")"
-  echo "tdd-seam-policy: $1 が見つからないため判定できません。claude/issue-<N> で tdd を実行しているなら、dev-workflow の skills/review-dialogue/child-tdd-seam.md「dispatch された tdd のシーム」を読んでください。${manual}" >&2
+  local docs="$root/scripts/pr_creation"
+  echo "tdd-seam-policy: $1 が見つからないため判定できません。$(<"$docs/manual_tdd.md")$(<"$docs/manual.md")" >&2
   exit 1
 }
 

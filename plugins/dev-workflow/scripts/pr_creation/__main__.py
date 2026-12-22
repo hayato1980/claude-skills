@@ -24,8 +24,9 @@ from .render import render
 RULES_RUNBOOK = Path("skills", "review-dialogue", "runbook.md")  # プラグインの根からの相対
 RULES_HEADING = "hook が差し込む最低限"
 PROG = {"hook": "pr-review-dispatch", "skill": "tdd-seam-policy"}  # stderr の接頭辞は呼び出し側の hook 名に合わせる
-# 手で dispatch する案内。python3 が無いときに bash の hook も同じファイルを読む。
-MANUAL = (Path(__file__).parent / "manual.md").read_text(encoding="utf-8").strip()
+# 判定できないときに手で読む先の案内。python3 が無いときに bash の hook も同じファイルを読む。
+MANUAL = (Path(__file__).parent / "manual.md").read_text(encoding="utf-8").strip()  # レビュー dispatch
+TDD_MANUAL = (Path(__file__).parent / "manual_tdd.md").read_text(encoding="utf-8").strip()  # tdd のシーム
 
 
 def _read_file(path: str) -> str | None:
@@ -111,7 +112,8 @@ def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
             return skill(args.plugin_root, args.fallback_cwd, github)
         return hook(args.plugin_root)
     except Exception as e:
-        print(f"{PROG[args.command]}: 判定に失敗しました ({type(e).__name__}: {e})。{MANUAL}", file=sys.stderr)
+        seam = TDD_MANUAL if args.command == "skill" else ""
+        print(f"{PROG[args.command]}: 判定に失敗しました ({type(e).__name__}: {e})。{seam}{MANUAL}", file=sys.stderr)
         return 1
 
 
