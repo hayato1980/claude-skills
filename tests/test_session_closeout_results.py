@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from conftest import UNESCAPED_BREAKS
 
 from session_closeout import results
 
@@ -157,3 +158,15 @@ def test_trigger_id_is_read_from_create_trigger_and_send_later_results(text: str
 
 def test_trigger_id_is_none_when_the_result_has_none() -> None:
     assert results.read_trigger_id("ok") is None
+
+
+@pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)
+def test_ccr_line_returns_one_line_even_with_a_unicode_break_inside_a_string(char: str) -> None:
+    line = _ccr({"title": f"a{char}b"})
+    assert results.ccr_line(f'<other-session id="x">\n  {line}\n</other-session>') == line
+
+
+@pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)
+def test_read_session_reads_an_enveloped_detail_with_a_unicode_break_inside_a_string(char: str) -> None:
+    body = {"id": "s1", "session_context": {}, "title": f"a{char}b"}
+    assert results.read_session(_shapes(body)["envelope"]).body == body

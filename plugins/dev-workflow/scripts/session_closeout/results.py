@@ -39,13 +39,18 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
+def _json_lines(text: str) -> list[str]:
+    """JSON の行を読むための行の割り方。`\\n` だけで割る（JSON の文字列は U+2028 などを素で含むので、`splitlines` は使わない）。"""
+    return text.split("\n")
+
+
 def _is_ccr_line(line: str) -> bool:
     return line.lstrip().startswith('{"ccr"')
 
 
 def ccr_line(text: str) -> str | None:
     """`{"ccr"` で始まる最初の行（字下げは外す）。JSON として読めなければ ValueError。無ければ None。"""
-    for line in text.splitlines():
+    for line in _json_lines(text):
         if _is_ccr_line(line):
             json.loads(line)
             return line.strip()
@@ -53,7 +58,7 @@ def ccr_line(text: str) -> str | None:
 
 
 def _first_json_line(text: str) -> Any | None:
-    for line in text.splitlines():
+    for line in _json_lines(text):
         if line.lstrip().startswith("{"):
             try:
                 return json.loads(line)
@@ -123,7 +128,7 @@ def trim_sessions(text: str) -> str:
     """
     out: list[str] = []
     trimmed = False
-    for line in text.splitlines(keepends=True):
+    for line in _json_lines(text):
         if not trimmed and _is_ccr_line(line):
             try:
                 found = json.loads(line)
@@ -134,11 +139,11 @@ def trim_sessions(text: str) -> str:
                 return text
             rows = [{k: r[k] for k in SESSION_ROW_KEYS if k in r} if isinstance(r, dict) else r for r in body["data"]]
             indent = line[: len(line) - len(line.lstrip())]
-            ending = line[len(line.rstrip("\r\n")):]
+            ending = line[len(line.rstrip("\r")):]
             line = indent + json.dumps({"ccr": {**body, "data": rows}}, ensure_ascii=False) + ending
             trimmed = True
         out.append(line)
-    return "".join(out) if trimmed else text
+    return "\n".join(out) if trimmed else text
 
 
 @dataclass(frozen=True)
