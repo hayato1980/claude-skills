@@ -18,11 +18,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 
+from doc_links import LINK, link_path
 from pr_creation.__main__ import RULES_HEADING, RULES_RUNBOOK
 from runbook_section import calls, duplicate_headings, lines, read_section, sections, span
 
 STEP_NUMBER = re.compile(r"^\d+(?:-\d+[a-z]?)?\.\s")
-LINK = re.compile(r"\]\(\.?/?runbook\.md[^)]*\)")
 WHOLE_READ = re.compile(r"通して読む|\d+\s*[〜~-]\s*\d+\s*行を読む")
 REFERENCE = re.compile(r"手順\s*\d+|(?:→|->)\s*(?:\[|`?[\w./-]+\.md|#\d|手順|\d)|\]\(")
 
@@ -51,6 +51,12 @@ def target(root: Path, caller: Path, written: str) -> Path:
     return Path(os.path.normpath(base / written.replace("<base>", str(base)).replace("<根>", str(root))))
 
 
+def points_at_runbook(root: Path, document: Path, text: str) -> bool:
+    """`text` に、`runbook.md` という文書へのリンクがあるか。ファイル内のアンカーだけのリンクは数えない。"""
+    targets = (m.group(1) for m in LINK.finditer(text) if m.group(1))
+    return any((path := link_path(root, document, t)) is not None and path.name == "runbook.md" for t in targets)
+
+
 def uncalled(runbook: Path, called: set[str]) -> list[str]:
     """手順番号つきの節のうち、どの呼び出しからも引かれないもの。親の節を引けば子の節も引かれたことになる。本文が「→ …」の 1 行だけの節は見ない。"""
     found = sections(runbook)
@@ -68,16 +74,21 @@ def uncalled(runbook: Path, called: set[str]) -> list[str]:
 
 
 def check_section_calls(root: Path) -> list[str]:
-    """節引きの約束: 呼び出しの見出しの実在、runbook を指す段落の呼び出し、通し読みの指示、引かれない節、同名の見出し。"""
+    """節引きの約束: 呼び出しの見出しの実在、runbook を指す段落の呼び出し、通し読みの指示、引かれない節、同名の見出し。
+
+    引かれない節と同名の見出しは、呼び出しのある runbook と、hook が節を引く runbook（`RULES_RUNBOOK`。呼び出しが全部消えても見る）で確かめる。
+    """
     problems = []
     skills = root / "skills"
-    called: dict[Path, set[str]] = {runbook: set() for runbook in skills.rglob("runbook.md")}
+    called: dict[Path, set[str]] = {}
+    if (root / RULES_RUNBOOK).is_file():
+        called[root / RULES_RUNBOOK] = set()
     for document in sorted(skills.rglob("*.md")):
         text = document.read_text(encoding="utf-8")
         if not calls(text):
             continue
         for no, para in paragraphs(text):
-            if LINK.search(para) and not calls(para):
+            if not calls(para) and points_at_runbook(root, document, para):
                 problems.append(f"{document}:{no}: runbook を指す段落に runbook_section.py の呼び出しが無い")
             for written, heading in calls(para):
                 runbook = target(root, document, written)
@@ -112,14 +123,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plugin-root", required=True, type=Path)
     args = parser.parse_args()
-    try:
-        root = args.plugin_root.resolve()
-        problems = check_section_calls(root) + check_injected_rules(root)
-    except (OSError, UnicodeDecodeError) as e:
-        print(f"読めない: {e}", file=sys.stderr)
-        return 3
-    for p in problems:
+    root = args.plugin_root.resolve()
+    problems, unreadable = [], []
+    for check in (check_section_calls, check_injected_rules):  # 片方が読めなくても、もう片方の違反は出す
+        try:
+            problems += check(root)
+        except (OSError, UnicodeDecodeError) as e:
+            unreadable.append(f"読めない: {e}")
+    for p in problems + unreadable:
         print(p, file=sys.stderr)
+    if unreadable:
+        return 3
     return 1 if problems else 0
 
 

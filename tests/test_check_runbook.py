@@ -93,10 +93,16 @@ def test_a_numbered_heading_inside_a_fence_is_not_a_section(tmp_path: Path) -> N
     assert proc.returncode == 0, proc.stderr
 
 
-def test_a_runbook_that_no_document_calls_is_still_checked(tmp_path: Path) -> None:
-    proc = run(plugin(tmp_path, {"skills/other/runbook.md": "### 1. 誰も引かない\n本文\n"}))
+def test_a_runbook_that_is_only_pointed_at_by_anchor_is_left_to_the_link_check(tmp_path: Path) -> None:
+    files = {"skills/foo/SKILL.md": "[r](./runbook.md#1-a) を見る\n", "skills/foo/runbook.md": "### 1. a\n本文\n"}
+    proc = run(plugin(tmp_path, files))
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_the_injected_runbook_is_checked_even_when_every_call_to_it_is_gone(tmp_path: Path) -> None:
+    proc = run(plugin(tmp_path, {"skills/review-dialogue/SKILL.md": "[r](./runbook.md) を見る\n"}))
     assert proc.returncode == 1
-    assert "1. 誰も引かない" in proc.stderr
+    assert "1. 一つ目" in proc.stderr and "2. 二つ目" in proc.stderr
 
 
 def test_fails_on_two_headings_with_the_same_text_and_names_it(tmp_path: Path) -> None:
@@ -148,6 +154,13 @@ def test_a_document_that_only_points_by_anchor_is_left_to_the_link_check(tmp_pat
     assert proc.returncode == 0, proc.stderr
 
 
+def test_fails_on_a_link_to_another_skills_runbook_with_no_call_in_its_paragraph(tmp_path: Path) -> None:
+    other = call("1. 一つ目", "<base>/../review-dialogue/runbook.md") + "\n[r](../review-dialogue/runbook.md#a) を見る\n"
+    proc = run(plugin(tmp_path, {"skills/retro-closeout/SKILL.md": other}))
+    assert proc.returncode == 1
+    assert "retro-closeout/SKILL.md:3" in proc.stderr
+
+
 def with_injected_section(body: str) -> dict[str, str]:
     return {RUNBOOK_PATH: RUNBOOK.replace("返信の先頭に `[修正]` を付ける。", body)}
 
@@ -177,6 +190,13 @@ def test_references_outside_the_injected_section_are_not_read(tmp_path: Path) ->
 def test_exits_3_when_the_runbook_has_no_injected_section(tmp_path: Path) -> None:
     proc = run(plugin(tmp_path, {RUNBOOK_PATH: RUNBOOK.replace("hook が差し込む最低限", "別の節")}))
     assert proc.returncode == 3
+
+
+def test_exit_3_still_reports_the_violations_found_elsewhere(tmp_path: Path) -> None:
+    runbook = RUNBOOK.replace("hook が差し込む最低限", "別の節") + "\n## 別\n\n### 1. 一つ目\n本文\n"
+    proc = run(plugin(tmp_path, {RUNBOOK_PATH: runbook, "skills/review-dialogue/new.md": call("9. 無い")}))
+    assert proc.returncode == 3
+    assert "9. 無い" in proc.stderr and "複数" in proc.stderr and "読めない" in proc.stderr
 
 
 def test_exits_3_when_the_injected_runbook_is_missing(tmp_path: Path) -> None:
