@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import UNESCAPED_BREAKS
 
 from session_closeout import transcript
 
@@ -75,3 +76,12 @@ def test_calls_carry_the_position_of_their_result_line_in_the_whole_record_even_
 def test_after_an_unknown_uuid_is_an_error() -> None:
     with pytest.raises(ValueError, match="起点 nope"):
         transcript.Record.from_lines(_lines(_use("a", "get_session"))).after("nope")
+
+
+@pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)
+def test_read_splits_the_record_only_at_newlines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, char: str) -> None:
+    (tmp_path / "projects" / "p").mkdir(parents=True)
+    events = [_use("a", "get_session"), _res("a", f"x{char}y"), _use("b", "get_session"), _res("b", "z")]
+    (tmp_path / "projects" / "p" / "sid.jsonl").write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    assert [(c.id, c.text, c.line) for c in transcript.Record.read("sid").calls("get_session")] == [("a", f"x{char}y", 1), ("b", "z", 3)]
