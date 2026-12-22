@@ -2,14 +2,14 @@
 
 **読むのは、`create-ccw-session` で dispatch された子（修正側）。** 親は読まない。hook `pr-review-dispatch.sh`（PR 作成時）と `tdd-seam-policy.sh`（PR を作るフローの発動時）がこのファイルの絶対パスを差し込む。根拠は [判断 0001](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0001-review-runs-in-a-separate-session-and-model.md)。
 
-**`<根>`**: このファイルのあるディレクトリ（`create-ccw-session/`）の `../..`（プラグインの根）の絶対パス。
+**`<根>`**: このファイルのあるディレクトリ（`review-dialogue/`）の `../..`（プラグインの根）の絶対パス。
 
 ## レビューの dispatch
 
 - **自分でレビューを回さない。** `/code-review` も `/review-dialogue` も自分の会話内では呼ばない（同じセッション・同じモデルの自己レビューになる）。head が `claude/issue-<番号>` の PR を作った修正側が、フロー語を問わず、別セッションにレビューを dispatch する。手順は下の節。
 - **hook は PR 作成をコマンドの文字列から読む。** スクリプトのファイルから実行した作成と、エンドポイントを変数に入れた作成は拾えないので、hook を待たずに自分で dispatch する。
 - **head が `claude/issue-<番号>` でない修正側（ふつうの直接作業）は dispatch しない。** 線は prompt ではなく head ブランチで引く。レビューはオーナーが `/create-ccw-session #NNN review-dialogue` で別途 dispatch する。
-- **レビュー側は push しない。** 指摘は PR 上のスレッドで届き、直すのは修正側。全スレッドが resolved になるまで往復する（→ [runbook](../review-dialogue/runbook.md)）。
+- **レビュー側は push しない。** 指摘は PR 上のスレッドで届き、直すのは修正側。全スレッドが resolved になるまで往復する（→ 次の節の手順 3）。
 
 ## PR 作成後の自動レビュー dispatch
 
@@ -19,9 +19,9 @@
    - `found <session_id>` → dispatch しない（2 本走ると相手を引けなくなる）。
    - `none` → 手順 2 へ。
    - `ambiguous …`・終了コード 1・中継が無い・失敗 → dispatch せず、相手を引けなかったと明示して人へ渡す。
-2. **`create_session` を 1 回呼ぶ。** 引数は [`create-session-args.md`](./create-session-args.md#呼び出し例) の `review-dialogue` の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグは `docs/agents/ccw-dispatch.md` の `## タグの決め方`）。dispatch する前の門は通し直さない。`effort` は `review-dialogue` の値を [`create-session-args.md`](./create-session-args.md#effort-割り当て) の effort 割り当てで引いて足す。`effort` を理由に拒否されたら、外して 1 回だけ呼び直す。
+2. **`create_session` を 1 回呼ぶ。** 引数は [`create-session-args.md`](../create-ccw-session/create-session-args.md#呼び出し例) の `review-dialogue` の例と同じ。`title` の issue タイトルと第 3 タグは `gh api repos/{owner}/{repo}/issues/<番号>` で取り直す（第 3 タグは `docs/agents/ccw-dispatch.md` の `## タグの決め方`）。dispatch する前の門は通し直さない。`effort` は `review-dialogue` の値を [`create-session-args.md`](../create-ccw-session/create-session-args.md#effort-割り当て) の effort 割り当てで引いて足す。`effort` を理由に拒否されたら、外して 1 回だけ呼び直す。
    - dispatch したレビュー側の id（`create_session` の結果）は覚えておいてよい（`counterpart --child <id>` で上書きできる）。忘れても、`counterpart` が `list_sessions(children=true)` から引く。
-   - **結果が `SESSION_STATUS_PENDING`（上限で未起動）のときは、dispatch できたときと同じに扱い**、手順 3 へ進む。`create_session` は呼び直さず、`send_message` も足さない。起こすのは[ラウンドの閉じ方](../review-dialogue/runbook.md#ラウンドの閉じ方両側共通)に任せ、来なければ runbook の[相手が来ないとき](../review-dialogue/runbook.md#相手が来ないとき)の判定に乗る。
+   - **結果が `SESSION_STATUS_PENDING`（上限で未起動）のときは、dispatch できたときと同じに扱い**、手順 3 へ進む。`create_session` は呼び直さず、`send_message` も足さない。起こすのは[ラウンドの閉じ方](./runbook.md#ラウンドの閉じ方両側共通)に任せ、来なければ runbook の[相手が来ないとき](./runbook.md#相手が来ないとき)の判定に乗る。
    - **`create_session` が auto モードの分類器に拒否されたとき**（`tool_result_meta` の `non_execution_kind` が `automode-blocked`、`remedy` が `allow_rule` で `mcp__claude-code-remote__create_session`）は、**迂回せず止まる**。別の手段で dispatch せず、自分でレビューも回さない。「#<番号> のレビュー側を dispatch したい。`mcp__claude-code-remote__create_session` の許可ルールが要る」とセッションの応答と PR 本体（`[修正] レビュー dispatch が拒否された`）の両方に書き、`ready-for-human` を付けて待つ。許可が返ったら `create_session` を **1 回だけ**呼び直す（再び拒否されたら同じ形で伝えて止まる）。許可ルールの置き場は README「各リポに置く中継スクリプト」。
 3. **runbook「修正側の手順」に合流する。** 通して読まず、**その場面の節だけ**を引く（`<base>` は `<根>/skills/review-dialogue`）。一度引いた節は、文脈に残っていればそれを使い、要約で消えていたら引き直す。
 

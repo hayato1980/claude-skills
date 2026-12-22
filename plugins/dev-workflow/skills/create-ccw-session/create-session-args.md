@@ -98,4 +98,4 @@ create_session(
 )
 ```
 
-dispatch された子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](./child-review-dispatch.md)）。
+dispatch された子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](../review-dialogue/child-review-dispatch.md)）。

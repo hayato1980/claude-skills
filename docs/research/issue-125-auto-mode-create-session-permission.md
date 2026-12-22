@@ -95,7 +95,7 @@
 ### (c) 拒否時の手順を `child-review-dispatch.md` に明記する
 
 - 成立する。拒否文自体が「止まって説明せよ。迂回するな」と求めているので、書く内容はそれと矛盾しない。
-- いまの手順は、拒否に触れていない。節の冒頭「オーナーの指示を待たず」（[`child-review-dispatch.md`](../../plugins/dev-workflow/skills/create-ccw-session/child-review-dispatch.md)「PR 作成後の自動レビュー払い出し」:16）は、拒否されたときの分岐を持たない。手順 1 の失敗時の「人へ渡す」（同節 :21）は `list_sessions` 側の失敗にしか書かれていない。同種の既存の書式が [`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md)「レビュー側の手順」の表（:293）にある（`ready_wait_merge.sh` の拒否: 単独にして 1 回だけやり直し、それでも拒否なら迂回せず、PR 本体に拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す）。
+- いまの手順は、拒否に触れていない。節の冒頭「オーナーの指示を待たず」（[`child-review-dispatch.md`](../../plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md)「PR 作成後の自動レビュー払い出し」:16）は、拒否されたときの分岐を持たない。手順 1 の失敗時の「人へ渡す」（同節 :21）は `list_sessions` 側の失敗にしか書かれていない。同種の既存の書式が [`runbook.md`](../../plugins/dev-workflow/skills/review-dialogue/runbook.md)「レビュー側の手順」の表（:293）にある（`ready_wait_merge.sh` の拒否: 単独にして 1 回だけやり直し、それでも拒否なら迂回せず、PR 本体に拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す）。
 - 書くべき要素（案）: (i) 結果が `Permission for this action was denied by the Claude Code auto mode classifier` なら、`create_session` は走っていない。(ii) 引数を変えての再試行・別の道具での迂回（`ccr/…` の REST や、`send_message` で別セッションに頼む等）をしない。(iii) PR 本体に `[修正] レビューの自動払い出しが権限判定で拒否された` と拒否文の `Reason:` を書き、`ready-for-human` を付けて人へ渡す。(iv) 人が許可を返したら 1 回だけ再実行する（#122 の 23:33 の流れと同じ）。
 - 限界: 人が来るまでレビューが走らない状態は変わらない。権限の根を直すものではない。
 

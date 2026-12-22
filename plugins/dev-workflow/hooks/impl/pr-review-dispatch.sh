@@ -3,7 +3,7 @@
 # PostToolUse hook (matcher: mcp__github__create_pull_request と Bash):
 # 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビュー dispatch を思い出させる。
 #
-# 背景: 手順は create-ccw-session の child-review-dispatch.md にあるが、子はこのスキルを発動しない。PR 作成直後は
+# 背景: 手順は skills/review-dialogue/child-review-dispatch.md にあるが、子はスキルとしては発動しない。PR 作成直後は
 # ハーネスの「subscribe してターンを終える」が勝ち、レビューが dispatch されないまま止まっていた。
 # モデルが文書を読むかどうかに依存しないよう、PR 作成のタイミングで additionalContext を差し込む。
 #
@@ -16,7 +16,7 @@
 set -uo pipefail
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "pr-review-dispatch: python3 が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。" >&2
+  echo "pr-review-dispatch: python3 が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、dev-workflow の skills/review-dialogue/child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。" >&2
   exit 1
 fi
 
