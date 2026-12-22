@@ -15,7 +15,9 @@
   head の本文は、それを開いた行（`--input -`）のものだけを読む。
 - #146（B1）: `head="$BR"` の `$BR` は変数の名前でありブランチ名ではない。値に `$`・バッククォートを含む head は、
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
-- 作成に失敗した応答（HTTP 4xx/5xx、number の無い message だけの JSON）は作成と見なさない。
+- 応答に作成された PR（`number` と head を持つ単一のオブジェクト）があれば作成。無ければ、失敗した応答（stderr の HTTP 4xx/5xx、
+  stdout・文字列の応答の gh のエラー行、number の無い message だけの JSON）は作成と見なさない。
+- バックグラウンドへ回った呼び出し（`backgroundTaskId` のある応答）は、まだ結果が無いので作成と見なさない。
 
 コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶ・呼び出しが複数行に分かれる）: コマンド全体に
 `…/pulls` のエンドポイントがあり、応答が作成された PR（`number` と head を持つ単一のオブジェクト）のときだけ作成と見なす。
@@ -42,6 +44,8 @@ _ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
+# gh のエラー行。`2>&1` では応答の JSON と同じ行に続くので、行頭には固定しない。
+_GH_ERROR = re.compile(r"\bgh: (?:[^\n]*\(HTTP [45][0-9]{2}\)|HTTP [45][0-9]{2})")
 
 
 @dataclass(frozen=True)
@@ -68,10 +72,10 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         creation = _creation_in(command)
     except ValueError:
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
-        return None if _failed(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
+        return None if _not_created(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
     if creation is None:
         return _creation_in_unparsed_command(command, tool_response)
-    if not creation.is_creation or _failed(tool_response):
+    if not creation.is_creation or _not_created(tool_response):
         return None
     return _created(_readable(_from_command(creation, "head", _head_ref, cwd, read_file)),
                     _from_command(creation, "title", _title_text, cwd, read_file), tool_response)
@@ -87,7 +91,7 @@ def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
 
 def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | None:
     """module docstring の「コマンド行から読めない形」。"""
-    if _failed(response) or not _ENDPOINT_IN_TEXT.search(command):
+    if _not_created(response) or not _ENDPOINT_IN_TEXT.search(command):
         return None
     head = _created_pr_head(response)
     return _created(head, None, response) if head else None
@@ -293,10 +297,16 @@ def _created_pr_head(response: Any) -> str | None:
     return _head_ref(body) if isinstance(body, dict) and "number" in body else None
 
 
-def _failed(response: Any) -> bool:
-    """gh の失敗（stderr の HTTP 4xx/5xx、または number の無い `message` だけの JSON）。"""
+def _not_created(response: Any) -> bool:
+    """作成できたと読めない応答。規則は module docstring。"""
+    if _created_pr_head(response):
+        return False
+    if isinstance(response, dict) and response.get("backgroundTaskId"):
+        return True
     if isinstance(response, dict) and re.search(r"HTTP [45][0-9]{2}", str(response.get("stderr") or "")):
         return True
     text = _response_text(response)
+    if text and _GH_ERROR.search(text):
+        return True
     body = _loads(text) if text else None
     return isinstance(body, dict) and "message" in body and "number" not in body

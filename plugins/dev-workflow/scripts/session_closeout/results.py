@@ -21,7 +21,8 @@ def _unwrap(value: Any) -> Any:
         try:
             return _unwrap(json.loads(value))
         except json.JSONDecodeError:
-            return value
+            line = ccr_line(value)  # content ブロックの中の `<other-session …>` の封筒
+            return value if line is None else _unwrap(json.loads(line))
     if isinstance(value, list):
         for part in value:
             text = part.get("text") if isinstance(part, dict) else part
