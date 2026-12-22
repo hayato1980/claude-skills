@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REMOTE_URL_FORMS, SCRIPTS, UNREADABLE_REMOTE_URLS
-from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, run, run_script, serve
+from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, issue_event, old_run, run, run_script, serve
 from gitrepo import git
 
 def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
@@ -118,6 +118,19 @@ class TestWaitForCi:
             proc = run_script(repo, api, "--no-merge", "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: green-no-merge", 0, 0)
 
+    def test_the_precheck_waits_30_seconds_by_default(self, repo: Path, tmp_path: Path) -> None:
+        # sleep を偽物にして、待ちの秒数だけを記録する（実際には待たない）。
+        fake_bin = tmp_path / "bin"
+        fake_bin.mkdir()
+        slept = tmp_path / "slept"
+        (fake_bin / "sleep").write_text(f'#!/bin/sh\necho "$1" >> "{slept}"\n')
+        (fake_bin / "sleep").chmod(0o755)
+        github = FakeGitHub(check_runs=[[]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env={"PATH": f"{fake_bin}:{os.environ['PATH']}", "READY_MERGE_PRECHECK_DELAY": None})
+        assert outcome(proc, github) == ("result: no-ci-run", 1, 0)
+        assert slept.read_text().split() == ["30"]
+
     @pytest.mark.parametrize("name", ["READY_MERGE_POLL_INTERVAL", "READY_MERGE_TIMEOUT", "READY_MERGE_PRECHECK_DELAY"])
     @pytest.mark.parametrize("value", ["abc", "-1", "1.5", ""])
     def test_a_time_setting_that_is_not_a_non_negative_integer_is_config_error(self, repo: Path, name: str, value: str) -> None:
@@ -126,6 +139,59 @@ class TestWaitForCi:
             proc = run_script(repo, api, "7", extra_env={**FAST, name: value})
         assert outcome(proc, github) == ("result: config-error", 1, 0)
         assert github.requests == []
+
+
+class TestReadyPrIgnoresRunsFromBeforeTheLastReady:
+    """既に ready の PR: 直近の ready_for_review より前に始まった run は、今回の結果として読まない。"""
+
+    def test_only_an_old_success_is_no_ci_run(self, repo: Path) -> None:
+        github = FakeGitHub(events=[issue_event("ready_for_review")], check_runs=[[old_run(5)]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: no-ci-run", 1, 0)
+
+    # 新しい run は 3 回目の GET で現れる（それまでは古い run だけ）。
+    def test_an_old_success_then_a_new_failure_is_ci_red(self, repo: Path) -> None:
+        old = old_run(5)
+        github = FakeGitHub(events=[issue_event("ready_for_review")], check_runs=[[old], [old], [old, run(9, "failure")]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: ci-red", 1, 0)
+
+    def test_an_old_skipped_then_a_new_success_is_merged(self, repo: Path) -> None:
+        old = old_run(5, "skipped")
+        github = FakeGitHub(events=[issue_event("ready_for_review")], check_runs=[[old], [old], [old, run(9)]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+
+    def test_a_new_success_that_is_already_there_is_merged(self, repo: Path) -> None:
+        github = FakeGitHub(events=[issue_event("ready_for_review")], check_runs=[[old_run(5, "failure"), run(9)]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+
+    def test_a_failing_events_fetch_is_api_error(self, repo: Path) -> None:
+        github = FakeGitHub()
+        original = github.respond
+
+        def respond(method: str, path: str) -> tuple[int, object]:
+            if method == "GET" and path.endswith("/issues/7/events"):
+                return 500, {"message": "boom"}
+            return original(method, path)
+
+        github.respond = respond  # type: ignore[method-assign]
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: api-error", 1, 0)
+
+    def test_the_last_ready_event_is_found_beyond_the_first_100_events(self, repo: Path) -> None:
+        # 1 ページ目にあるのは前サイクルの ready 化だけ。直近の ready 化は 2 ページ目。
+        events = [issue_event("ready_for_review", "2025-12-31T00:00:00Z"), *[issue_event("labeled")] * 99, issue_event("ready_for_review")]
+        github = FakeGitHub(events=events, check_runs=[[old_run(5)]])
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: no-ci-run", 1, 0)
 
 
 class TestMergeResponse:
@@ -396,7 +462,7 @@ class TestApiFailures:
         original = github.respond
 
         def respond(method: str, path: str) -> tuple[int, object]:
-            if method == "GET" and path.endswith("/check-runs") and github._check_runs_gets >= 1:
+            if method == "GET" and path.endswith("/check-runs") and github._check_runs_gets >= 2:  # baseline と事前確認の後
                 return 500, {"message": "boom"}
             return original(method, path)
 

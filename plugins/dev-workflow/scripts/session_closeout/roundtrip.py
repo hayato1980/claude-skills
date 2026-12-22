@@ -24,13 +24,13 @@ from typing import Any
 from . import results as results_mod
 from . import transcript
 from .counterpart import Options, Target
-from .counterpart import independent_needs, solve as solve_counterpart
+from .counterpart import solve as solve_counterpart
 from .environment import current_session_id
 from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts, trigger_id
-from .loop import ROUNDTRIP_STEPS, Ask, Handoff, Need, Results, Solve, TranscriptResults, gather, steps_for
+from .loop import ROUNDTRIP_STEPS, Handoff, Need, Results, Solve, TranscriptResults, require, steps_for
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -74,7 +74,6 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str) 
 
 def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
     """相手を引いてポークの `do` 行を返す（相手が居なければ `none`）。`close` と `end --merged` が共有する（相手の規則は counterpart.py）。"""
-    gather(results, independent_needs(results, o))  # 互いに独立な呼び足しは 1 回の出力にまとめる（#204）
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
         raise Handoff(f"handoff ambiguous {','.join(verdict.ids)}: 相手の候補が複数ある。人へ渡す")
@@ -147,11 +146,7 @@ def wait(results: Results, facts: RoundFacts, role: str, now: datetime, count_op
     poke_id = trigger_id(last)
     if not poke_id:
         raise Handoff("最後のポークの結果から予約の id を読めない")
-    need = Need("get_trigger", {"trigger_id": poke_id})
-    body = results.get(need)
-    if body is None:
-        raise Ask([need])
-    assert isinstance(body, results_mod.TriggerDetail)
+    body = require(results, Need("get_trigger", {"trigger_id": poke_id}), results_mod.TriggerDetail)
     if body.ended_reason == "auto_disabled_session_gone":
         return Plan(("give-up partner-gone",))
     failed = body.last_run.get("status") == "FAILED"

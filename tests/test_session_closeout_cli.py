@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from conftest import SCRIPTS
 from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
@@ -278,3 +280,17 @@ def test_without_an_injected_github_the_real_one_needs_a_token(
     page = _write(tmp_path, "p", [_row("a", ["issue-7"])], has_more=False, last_id="a")
     assert main(["--repo", REPO, str(page)]) == 1
     assert "GH_TOKEN" in capsys.readouterr().err
+
+
+# 既知のサブコマンドの列挙（独立した値）。session_closeout/__main__.py に足したら、ここも足す。
+SUBCOMMANDS = (
+    "counterpart", "body-check", "threads", "trim-hook", "record-hook", "self-archive",
+    "roundtrip", "events", "dispatch-record", "gate",
+)
+
+
+def test_help_lists_every_subcommand() -> None:
+    proc = subprocess.run([str(SCRIPTS / "session_closeout.sh"), "--help"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    listed = {line.strip() for line in proc.stdout.splitlines()}
+    assert [name for name in SUBCOMMANDS if name not in listed] == []

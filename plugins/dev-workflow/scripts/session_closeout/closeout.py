@@ -79,9 +79,11 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
     return json.dumps(out, ensure_ascii=False, indent=2)
 
 
-def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
+def run(argv: list[str], make_github: Callable[[str], GitHub], *, epilog: str) -> int:
     """`make_github` は対象リポ（owner/repo）に束縛した GitHub の port を作る（入口が渡す。GitHub に触るのは入口側）。"""
-    ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__)
+    # 改行を保つ（折り返すと、epilog のサブコマンド名が `-` の位置で割れる）。
+    ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__, epilog=epilog,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
     ap.add_argument("--pr", type=int, action="append", help="対象を絞る PR 番号（issue を持たない PR の `pr-<番号>` タグ。複数可）")

@@ -28,7 +28,7 @@ set -euo pipefail
 #
 # 時間の設定（テスト用。環境変数で変える）: READY_MERGE_POLL_INTERVAL（CI の確認間隔、既定 30 秒）・
 # READY_MERGE_TIMEOUT（CI 完了待ちの上限、既定 2400 秒）・
-# READY_MERGE_PRECHECK_DELAY（既に ready の PR で CI run が見つからなかったとき、確かめ直すまでの待ち、既定 5 秒）。
+# READY_MERGE_PRECHECK_DELAY（既に ready の PR で CI run が見つからなかったとき、確かめ直すまでの待ち、既定 30 秒）。
 RESULT=""
 tmp_dir=""
 # 語の行（ready_wait_merge.words: `<語> <終了コード> <do|judge> <次にやること>`）を引き、WORD_CODE（終了コード）と WORD_LINE（`<do|judge> <次にやること>`）に入れる。
@@ -147,7 +147,7 @@ _seconds_setting() {
 }
 _seconds_setting POLL_INTERVAL_SECONDS READY_MERGE_POLL_INTERVAL 30
 _seconds_setting TIMEOUT_SECONDS READY_MERGE_TIMEOUT 2400
-_seconds_setting PRECHECK_DELAY_SECONDS READY_MERGE_PRECHECK_DELAY 5
+_seconds_setting PRECHECK_DELAY_SECONDS READY_MERGE_PRECHECK_DELAY 30
 readonly POLL_INTERVAL_SECONDS TIMEOUT_SECONDS PRECHECK_DELAY_SECONDS
 
 # 向き先は READY_MERGE_GH_API で差し替えられる（未設定なら本物の GitHub）。テストが手元の偽 API
@@ -362,6 +362,30 @@ run_post_merge_checks() {
 }
 
 
+# 直近の ready_for_review より前に始まった run の最大 id を BASELINE_ID に置く（そのイベントが無ければ 0）。
+# 取れないときは api-error で止める（0 に倒すと古い run を今回の結果として読む）。
+# _fetch_and_judge と同じく、コマンド置換の中で呼ばないこと。
+_baseline_from_last_ready() {
+  local page=1 events_file events_files=() judge_exit
+  # 古い順に返るので、直近のイベントは最後のページにある。100 件に満たないページが終わり。
+  # 形が想定外の応答はここでは止めず、下の judge に弾かせる。
+  while :; do
+    events_file="${tmp_dir}/events-${page}.json"
+    _call_or_die "PR のイベントの取得に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/events?per_page=100&page=${page}"
+    printf '%s' "$API_BODY" > "$events_file"
+    events_files+=("$events_file")
+    [ "$(jq 'length' "$events_file" 2>/dev/null || true)" = "100" ] || break
+    page=$((page + 1))
+  done
+  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  printf '%s' "$API_BODY" > "$runs_file"
+  set +e
+  BASELINE_ID=$(bash "$JUDGE_SCRIPT" --baseline "$runs_file" "${events_files[@]}")
+  judge_exit=$?
+  set -e
+  [ "$judge_exit" -eq 0 ] || die judge-error "baseline の計算が想定外の終了コードです: ${judge_exit}"
+}
+
 # ---- PR 番号の解決 ----
 if [ -z "$PR_NUMBER" ]; then
   branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)
@@ -447,9 +471,12 @@ else
   if [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
     echo "すでに ready の PR では手元ゲートを実行しないので、--skip-local-gate は無視して続けます（コメントも残しません）。"
   fi
-  # ready化 自体をスキップするので、前サイクルの結果を混同する余地は無い
-  # （baseline_id は 0 のまま。既存の run をそのまま今回の結果として見てよい）。
-  readonly BASELINE_ID=0
+  # この head SHA には、前サイクルの run が残っていて今回の run がまだ無いことがある
+  # （timeout の後の再実行など）。直近の ready 化より前に始まった run は、今回の結果として読まない。
+  # この実行では ready 化しないので、直前の最大 id を控えられない。境目は PR のイベントから引く
+  # （ready 化の直後でイベントの反映が遅れていると、前サイクルの run を読む余地は残る）。
+  _baseline_from_last_ready
+  readonly BASELINE_ID
 
   # ready 化後の push では CI が再実行されない（synchronize を意図的に持たない。
   # 対象リポの『CI が走る条件』を参照）。つまり「既に ready」な PR に新しい commit を
@@ -458,7 +485,7 @@ else
   # この head SHA にブロッキングジョブの run が1件もないことを早期に検知して
   # 即座に終える（total_count だと無関係な check run の存在で素通りしてしまうため、
   # ジョブ名で絞る。名前の絞り方は判定と同じ judge_gate_checks.sh --presence に任せる）。
-  # PR が最初から非 draft で開かれた直後は、opened イベントの check run 登録が
+  # PR を非 draft で開いた直後や ready 化した直後は、check run の登録が
   # 数秒〜数十秒遅れることがある。1回だけ猶予を置いて再確認し、
   # 「本当に CI が無い」と「まだ登録されていないだけ」を誤診しないようにする。
   precheck_present=false
@@ -473,7 +500,7 @@ else
     fi
   done
   if [ "$precheck_present" = false ]; then
-    die no-ci-run "この head SHA (${pr_head_sha}) に対する CI run がありません。" \
+    die no-ci-run "この head SHA (${pr_head_sha}) に対する、直近の ready 化より後の CI run がありません。" \
       "ready化後の push では CI は再実行されません（対象リポの『CI が走る条件』を参照）。draft に戻してから再度 ready にしてください。"
   fi
 fi

@@ -50,7 +50,7 @@
 
 | ファイル | 読むスキル | 契約する見出しと中身 |
 |---|---|---|
-| `docs/agents/issue-tracker.md` | 全般 | 課題管理先（GitHub の owner/repo、使うツール）、tracker に書くコメントの署名・定型 |
+| `docs/agents/issue-tracker.md` | `create-ccw-session`・`issue-inventory` | 任意（ファイルごと無くてよい）: 課題管理先（GitHub の owner/repo、使うツール）、tracker に書くコメントの署名・定型<br>無いとき: 課題管理先は、`create-ccw-session` が `ccw-dispatch.md` の `source_url`、`issue-inventory` が `git remote -v` から決める。署名・定型は実行環境の既定に従う |
 | `docs/agents/triage-labels.md` | `issue-inventory` | triage ラベルの対応表。棚卸しで除外するラベル・子セッションへ dispatch できないラベル・評価の補正 |
 | `docs/agents/review-dialogue.md` | `review-dialogue` | `## オーナーマージの基準表`（基準・当たる・当たらない）／`## CI が走る条件`／`## push 前に流すコマンド` |
 | `docs/agents/pr-merge-gate.md` | `ready-merge`・`ready_wait_merge.sh` | `## CI で止めるジョブ`（`- \`ジョブ名\`` の箇条書き。**無い・空ならマージしない**）<br>任意: `## ready 前に実行するコマンド`（`- \`コマンド\`` の箇条書き。draft → ready 化の前に書いた順に実行し、失敗したら ready にしない。**見出しが無ければ何もしない・見出しがあって空ならエラー**）<br>任意: `## マージ後に main で流すコマンド`（同じ書き方。マージ成功の**後**に、マージでできた main のコミットを一時的に取り出して書いた順に実行する。赤でもマージの結果は変えず、落ちたコマンドとマージのコミット SHA を標準エラーに出す。`--no-merge` では流さない。見出しが無ければ何もしない） |

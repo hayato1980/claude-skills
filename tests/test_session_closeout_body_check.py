@@ -1,7 +1,8 @@
-"""`session_closeout body-check`: PR 本文の識別子・数値が差分と合っているか。偽の GitHub port（PR 本文）と一時 git リポ（差分）に向けて CLI を呼び、終了コードと警告行だけを見る。"""
+"""`session_closeout body-check`: PR 本文の識別子・数値が差分と合っているか、head の issue を閉じるキーワードがあるか。偽の GitHub port（PR の本文と head）と一時 git リポ（差分）に向けて CLI を呼び、終了コードと警告行だけを見る。"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from gitrepo import commit, git, write
 from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
+from session_closeout.judge import PullRequest
 
 REPO = "acme/widgets"
 PR = 7
@@ -31,10 +33,14 @@ def _change(repo: Path, files: dict[str, str]) -> None:
     commit(repo, "change")
 
 
-def _check(repo: Path, body: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str = "main") -> tuple[int, str]:
+def _pull_on(head: str) -> Callable[[int], PullRequest]:
+    return lambda number: PullRequest(number=number, state="open", merged=False, draft=True, head=head)
+
+
+def _check(repo: Path, body: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str = "main", head: str = "feature") -> tuple[int, str]:
     """(終了コード, 標準出力)。差分の基準は既定で `main`。"""
     monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(repo))
-    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base], github=StubGitHub(pull_body=lambda number: body))
+    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base], github=StubGitHub(pull_body=lambda number: body, pull=_pull_on(head)))
     return code, capsys.readouterr().out
 
 
@@ -157,3 +163,51 @@ def test_exit_code_is_3_when_the_pull_request_body_cannot_be_read(work: Path, mo
 
     assert code == 3
     assert f"PR #{PR} の本文を取れない" in capsys.readouterr().err
+
+
+NOT_CLOSING = "本文に #511 を閉じるキーワードが無い（head が claude/issue-511。閉じるなら `Closes #511` を書く）\n"
+
+
+def test_warns_when_the_body_of_an_issue_branch_pr_does_not_close_the_issue(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"a.py": "x = 1\n"})
+
+    code, out = _check(work, "シームは #511 のコメント。", monkeypatch, capsys, head="claude/issue-511")
+
+    assert (code, out) == (1, NOT_CLOSING)
+
+
+@pytest.mark.parametrize(
+    "keyword",
+    ["close", "Closes", "closed", "FIX", "Fixes", "fixed", "resolve", "Resolves", "RESOLVED", "Closes:"],
+)
+def test_passes_when_the_body_closes_the_issue_with_any_form_of_the_keyword(keyword: str, work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"a.py": "x = 1\n"})
+
+    assert _check(work, f"本文。\n\n{keyword} #511\n", monkeypatch, capsys, head="claude/issue-511") == (0, "")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Closes #5110",
+        "Closes #51",
+        "discloses #511",
+        "`Closes #511` はこれから書く。",
+        "```\nCloses #511\n```",
+        "Closes other/repo#511",
+        "fix `a.py` #511",
+    ],
+)
+def test_warns_when_what_looks_like_a_closing_keyword_does_not_close_the_issue(body: str, work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"a.py": "x = 1\n"})
+
+    code, out = _check(work, body, monkeypatch, capsys, head="claude/issue-511")
+
+    assert code == 1
+    assert NOT_CLOSING in out
+
+
+def test_passes_when_the_keyword_names_the_issue_with_its_own_repository(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"a.py": "x = 1\n"})
+
+    assert _check(work, f"Fixes {REPO}#511", monkeypatch, capsys, head="claude/issue-511") == (0, "")

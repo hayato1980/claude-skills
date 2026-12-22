@@ -25,6 +25,7 @@ PAYLOAD_SHAPES = {
     "content block array": json.dumps([{"type": "text", "text": json.dumps(BODY)}]),
     "content object": json.dumps({"content": [{"type": "text", "text": json.dumps(BODY)}]}),
     "stdout": json.dumps({"stdout": json.dumps(BODY)}),
+    "envelope in a content block": json.dumps([{"type": "text", "text": f'<other-session id="x">\n{_ccr(BODY)}\n</other-session>'}]),
 }
 
 

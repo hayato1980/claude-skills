@@ -8,6 +8,7 @@ from __future__ import annotations
 from transcript_fixture import write_transcript
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -456,6 +457,20 @@ def test_reviewer_is_found_from_the_children_listing_when_the_child_id_is_lost(t
     children = _page(tmp_path, "children", [_row("session_rev", ["issue-49", "review"])])
     detail = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", str(children), detail], capsys)
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+def test_the_children_file_is_read_only_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # パイプ（シェルの `<(…)`）で渡した一覧は 1 度しか読めない。
+    listing = _page(tmp_path, "children", [_row("session_rev", ["issue-49", "review"])]).read_bytes()
+    read_end, write_end = os.pipe()
+    os.write(write_end, listing)
+    os.close(write_end)
+    try:
+        detail = _child_detail(tmp_path, "session_rev", tags=["issue-49", "review"])
+        rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--children", f"/dev/fd/{read_end}", detail], capsys)
+    finally:
+        os.close(read_end)
     assert (rc, out.strip()) == (0, "found session_rev")
 
 

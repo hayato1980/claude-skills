@@ -152,6 +152,59 @@ class TestPresenceMode:
         assert run("--presence", str(write(tmp_path, [check_run("gate")])), jobs="").returncode == USAGE
 
 
+class TestBaseline:
+    """`--baseline`: 最後の ready_for_review より前に始まった run の最大 id を標準出力に返す。"""
+
+    def baseline(self, tmp_path: Path, runs: list[dict[str, Any]], *event_pages: str) -> subprocess.CompletedProcess[str]:
+        paths = []
+        for index, page in enumerate(event_pages):
+            path = tmp_path / f"events-{index}.json"
+            path.write_text(page, encoding="utf-8")
+            paths.append(str(path))
+        return run("--baseline", str(write(tmp_path, runs)), *paths, jobs=None)
+
+    @staticmethod
+    def events(*items: tuple[str, str]) -> str:
+        return json.dumps([{"event": event, "created_at": at} for event, at in items])
+
+    @staticmethod
+    def started(rid: int, at: str | None) -> dict[str, Any]:
+        return {**check_run("gate", rid=rid), "started_at": at}
+
+    def test_the_last_ready_event_across_pages_is_the_border(self, tmp_path: Path) -> None:
+        runs = [self.started(3, "2026-01-01T00:00:00Z"), self.started(7, "2026-01-01T00:20:00Z"), self.started(9, "2026-01-01T00:40:00Z")]
+        first = self.events(("ready_for_review", "2026-01-01T00:10:00Z"), ("convert_to_draft", "2026-01-01T00:25:00Z"))
+        second = self.events(("ready_for_review", "2026-01-01T00:30:00Z"))
+        proc = self.baseline(tmp_path, runs, first, second)
+        assert (proc.returncode, proc.stdout) == (OK, "7\n")
+
+    def test_runs_not_started_before_the_event_are_above_the_border(self, tmp_path: Path) -> None:
+        # 同じ秒に始まった run と、まだ始まっていない run は今回のサイクル。
+        runs = [self.started(3, "2026-01-01T00:00:00Z"), self.started(7, "2026-01-01T00:10:00Z"), self.started(9, None)]
+        proc = self.baseline(tmp_path, runs, self.events(("ready_for_review", "2026-01-01T00:10:00Z")))
+        assert (proc.returncode, proc.stdout) == (OK, "3\n")
+
+    def test_without_a_ready_event_the_border_is_0(self, tmp_path: Path) -> None:
+        runs = [self.started(3, "2026-01-01T00:00:00Z")]
+        proc = self.baseline(tmp_path, runs, self.events(("labeled", "2026-01-01T00:10:00Z")))
+        assert (proc.returncode, proc.stdout) == (OK, "0\n")
+
+    @pytest.mark.parametrize("page", ['{"message": "Bad credentials"}', "[1]", "", '[{"event": "ready_for_review"}]'])
+    def test_an_unexpected_events_shape_is_usage_error(self, tmp_path: Path, page: str) -> None:
+        proc = self.baseline(tmp_path, [], page)
+        assert (proc.returncode, proc.stdout) == (USAGE, "")
+
+    def test_an_unexpected_check_runs_shape_is_usage_error(self, tmp_path: Path) -> None:
+        runs = tmp_path / "runs.json"
+        runs.write_text('{"message": "Bad credentials"}', encoding="utf-8")
+        events = tmp_path / "events.json"
+        events.write_text("[]", encoding="utf-8")
+        assert run("--baseline", str(runs), str(events)).returncode == USAGE
+
+    def test_no_events_file_is_usage_error(self, tmp_path: Path) -> None:
+        assert run("--baseline", str(write(tmp_path, []))).returncode == USAGE
+
+
 class TestUsage:
     def test_missing_blocking_jobs_is_usage_error(self, tmp_path: Path) -> None:
         proc = run(str(write(tmp_path, [check_run("gate")])), jobs=None)
