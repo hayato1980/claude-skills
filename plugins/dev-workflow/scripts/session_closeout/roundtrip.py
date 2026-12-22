@@ -107,7 +107,7 @@ def _outside_rule(facts: RoundFacts, now: datetime) -> list[str]:
         name = str(c.input.get("name", ""))
         try:
             text = transcript.result_text(c.text)
-        except ValueError:  # 往復と無関係かもしれない予約の結果が読めなくても、`end` 全体は止めない
+        except (ValueError, OSError):  # 往復と無関係かもしれない予約の結果が読めなくても、`end` 全体は止めない
             text = ""
         tid = results_mod.read_trigger_id(text)
         fire_at = results_mod.read_fire_at(text)

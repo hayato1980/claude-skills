@@ -717,6 +717,14 @@ def test_end_warns_without_failing_when_an_outside_reminders_saved_result_was_tr
     assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")
 
 
+def test_end_warns_without_failing_when_an_outside_reminders_saved_result_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    gone = _x("m1", "send_later", {"delay_minutes": 20, "message": "m", "name": "保険"}, f"Full output saved to: {tmp_path / 'gone.txt'}")
+    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *gone])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")
+
+
 def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                           capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
