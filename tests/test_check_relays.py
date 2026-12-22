@@ -5,14 +5,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT
+from fake_github import Response as ApiResponse
+from fake_github import serve_routes
 
 SCRIPT = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "check_relays.py"
 NAMES = ("ready_wait_merge.sh", "session_closeout.sh")
+OFFLINE_API = "http://127.0.0.1:9"  # 何も待ち受けていない。テストは本物の GitHub に触れない。
+TEMPLATE_PATH = "plugins/dev-workflow/templates/session_closeout.sh"
+RAW = "https://raw.githubusercontent.com/hayato1980/claude-skills"
 
 
 class Result:
@@ -25,10 +33,15 @@ class Result:
     def annotations(self) -> list[str]:
         return [line for line in self.stdout.splitlines() if line.startswith("::error")]
 
+    @property
+    def warnings(self) -> list[str]:
+        return [line for line in self.stdout.splitlines() if line.startswith("::warning")]
 
-def run(plugin: Path, root: Path, ignore: str = "") -> Result:
-    cmd = [sys.executable, str(SCRIPT), "--plugin-root", str(plugin), "--root", str(root), "--ignore-list", ignore]
-    return Result(subprocess.run(cmd, capture_output=True, text=True, check=False))
+
+def run(plugin: Path, root: Path, ignore: str = "", ref: str = "main", api: str = OFFLINE_API) -> Result:
+    cmd = [sys.executable, str(SCRIPT), "--plugin-root", str(plugin), "--root", str(root), "--ignore-list", ignore, "--ref", ref]
+    env = {**os.environ, "GITHUB_API_URL": api, "GITHUB_TOKEN": "t"}
+    return Result(subprocess.run(cmd, capture_output=True, text=True, check=False, env=env, timeout=60))
 
 
 def setup(tmp_path: Path) -> tuple[Path, Path]:
@@ -72,10 +85,7 @@ def test_stale_copy_fails_with_diff_and_fix_command(tmp_path: Path) -> None:
     assert "scripts/ci/session_closeout.sh" in note
     assert "-echo session_closeout.sh v1%0A+echo session_closeout.sh v2" in note
     assert "ready_wait_merge.sh" not in note  # 一致している方は出さない
-    # 直し方は利用者の手元で打てる形（ランナー上の絶対パスを出さない）。
-    fix = 'cp "<プラグインの根>/templates/session_closeout.sh" scripts/ci/session_closeout.sh'
-    assert f"{fix} && chmod +x scripts/ci/session_closeout.sh" in note
-    assert str(plugin) not in proc.out
+    assert str(plugin) not in proc.out  # ランナー上の絶対パスを出さない
 
 
 def test_annotation_escapes_percent(tmp_path: Path) -> None:
@@ -113,3 +123,122 @@ def test_ignored_stale_copy_is_skipped(tmp_path: Path) -> None:
     proc = run(plugin, root, ignore="scripts/ci/session_closeout.sh")
     assert proc.returncode == 0
     assert not proc.annotations
+
+
+TEMPLATE = b"#!/usr/bin/env bash\n# usage v2\n\nset -e\n  # indented v2\necho run\n"
+
+
+def stale(tmp_path: Path, content: bytes, *, executable: bool = True, ref: str = "main", api: str = OFFLINE_API) -> Result:
+    """テンプレートが TEMPLATE で、写しが content のリポを検査する。"""
+    plugin, root = setup(tmp_path)
+    (plugin / "templates" / "session_closeout.sh").write_bytes(TEMPLATE)
+    dest = copy(plugin, root, "session_closeout.sh", executable=executable)
+    dest.write_bytes(content)
+    return run(plugin, root, ref=ref, api=api)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(TEMPLATE.replace(b"# usage v2", b"# usage v1"), id="comment"),
+        pytest.param(TEMPLATE.replace(b"  # indented v2", b"\t# indented v1"), id="indented-comment"),
+        pytest.param(TEMPLATE.replace(b"# usage v2\n", b""), id="comment-removed"),
+        pytest.param(TEMPLATE.replace(b"\n\n", b"\n"), id="blank-line-removed"),
+    ],
+)
+def test_copy_differing_only_in_comments_or_blank_lines_warns(tmp_path: Path, content: bytes) -> None:
+    proc = stale(tmp_path, content)
+    assert proc.returncode == 0
+    assert not proc.annotations
+    assert len(proc.warnings) == 1
+    assert "scripts/ci/session_closeout.sh" in proc.warnings[0]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(TEMPLATE.replace(b"echo run", b"echo old"), id="code"),
+        pytest.param(TEMPLATE.replace(b"echo run", b"echo old").replace(b"# usage v2", b"# usage v1"), id="code-and-comment"),
+        pytest.param(TEMPLATE.replace(b"echo run", b"echo run # v1"), id="trailing-comment-on-code-line"),
+        pytest.param(TEMPLATE.replace(b"#!/usr/bin/env bash", b"#!/bin/sh"), id="shebang"),
+        pytest.param(TEMPLATE.replace(b"#!/usr/bin/env bash\n", b""), id="shebang-removed"),
+        pytest.param(b"\n" + TEMPLATE, id="shebang-not-on-first-line"),
+        pytest.param(TEMPLATE.replace(b"\n", b"\r\n"), id="crlf"),
+    ],
+)
+def test_copy_differing_in_behavior_lines_fails(tmp_path: Path, content: bytes) -> None:
+    proc = stale(tmp_path, content)
+    assert proc.returncode == 1
+    assert len(proc.annotations) == 1
+    assert not proc.warnings
+
+
+def test_comment_only_copy_without_exec_bit_fails(tmp_path: Path) -> None:
+    proc = stale(tmp_path, TEMPLATE.replace(b"# usage v2", b"# usage v1"), executable=False)
+    assert proc.returncode == 1
+    assert len(proc.annotations) == 1
+    assert "chmod +x scripts/ci/session_closeout.sh" in proc.annotations[0]
+    assert len(proc.warnings) == 1
+
+
+def blob_sha(content: bytes) -> str:
+    """git の blob の SHA（contents API の `sha`）。"""
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
+def history(*versions: tuple[str, bytes]) -> dict[tuple[str, str], ApiResponse | object]:
+    """テンプレートを変えたコミット（新しい順）と、その時点の中身を返す偽の API。"""
+    base = "/repos/hayato1980/claude-skills"
+    routes: dict = {("GET", f"{base}/commits"): (200, [{"sha": commit} for commit, _ in versions])}
+
+    def contents(path: str) -> ApiResponse:
+        commit = path.rsplit("ref=", 1)[1]
+        return 200, {"sha": blob_sha(dict(versions)[commit])}
+
+    routes[("GET", f"{base}/contents/{TEMPLATE_PATH}")] = contents
+    return routes
+
+
+def command(commit: str) -> str:
+    rel = "scripts/ci/session_closeout.sh"
+    return f"curl -fsSL {RAW}/{commit}/{TEMPLATE_PATH} -o {rel} && chmod +x {rel}"
+
+
+@pytest.mark.parametrize(
+    ("content", "level"),
+    [(TEMPLATE.replace(b"echo run", b"echo old"), "annotations"), (TEMPLATE.replace(b"v2", b"v1"), "warnings")],
+    ids=["error", "warning"],
+)
+def test_fix_command_points_at_the_commit_holding_the_compared_template(tmp_path: Path, content: bytes, level: str) -> None:
+    # ref（main）はアクションの取得後に先へ進みうる。一番新しいコミットの版は、比べたものと違う。
+    with serve_routes(history(("newer111", b"#!/bin/bash\necho later\n"), ("compared222", TEMPLATE))) as (api, seen):
+        proc = stale(tmp_path, content, api=api)
+    [note] = getattr(proc, level)
+    assert command("compared222") in note
+    listing = seen[0]
+    assert f"path={TEMPLATE_PATH.replace('/', '%2F')}" in listing.path
+    assert "sha=main" in listing.path
+    assert listing.authorization == "Bearer t"
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        pytest.param({}, id="api-error"),
+        pytest.param(history(("newer111", b"echo later\n")), id="no-commit-matches"),
+    ],
+)
+def test_fix_command_falls_back_to_the_ref_and_says_so(tmp_path: Path, routes: dict) -> None:
+    with serve_routes(routes) as (api, _):
+        proc = stale(tmp_path, TEMPLATE.replace(b"echo run", b"echo old"), ref="v9", api=api)
+    assert proc.returncode == 1
+    [note] = proc.annotations
+    assert command("v9") in note
+    assert "比べた版と違うことがあります" in note
+
+
+def test_matching_copies_do_not_call_the_api(tmp_path: Path) -> None:
+    with serve_routes({}) as (api, seen):
+        proc = stale(tmp_path, TEMPLATE, api=api)
+    assert proc.returncode == 0
+    assert seen == []
