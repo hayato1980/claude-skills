@@ -116,6 +116,7 @@ def test_a_budget_file_update_that_arrived_on_the_base_is_not_the_prs(tmp_path: 
         (HOOK, "cat <<'EOF'\n## 手順\nissue #12 の話\nEOF\n", len("## 手順".encode()) + len("issue #12 の話".encode())),
         (HOOK, "cat <<-EOF >&2\n\t# 手順\n\tEOF\n# コメント\n", len("# 手順".encode())),
         (HOOK, "read -r a <<<\"$x\" # 行末のコメント\n# 次の行のコメント\n", 0),
+        ("plugins/p/scripts/pr_creation/manual.md", "# 見出し\n", len("# 見出し\n".encode())),
         ("README.md", "長い説明\n", 0),
         ("plugins/p/scripts/tool.py", 'x = "あい"\n', 0),
         ("plugins/p/skills/s/data.json", "あい\n", 0),

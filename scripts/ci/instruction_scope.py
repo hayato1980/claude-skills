@@ -22,6 +22,6 @@ def scope_of(path: str) -> Scope | None:
         return Scope(is_script=False)
     if parts[2] == "hooks" and path.endswith((".sh", ".py")):
         return Scope(is_script=True)
-    if parts[2:4] == ("scripts", "pr_creation") and path.endswith(".py"):
-        return Scope(is_script=True)
+    if parts[2:4] == ("scripts", "pr_creation") and path.endswith((".py", ".md")):
+        return Scope(is_script=path.endswith(".py"))  # .md は差し込み文そのもの
     return None
