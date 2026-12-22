@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # PostToolUse hook (matcher: Skill):
-# この本体は 2 つの役目を持つ。hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
+# この本体は、下の 2 つの役目と、`dev-workflow:*` の発動を version-notice.sh へ渡す入口（3 つ目。下の段落）を持つ。
+# hooks.json の登録名（中継 tdd-seam-policy.sh）は変えられないので、名前は役目の 1 つ目のまま:
 #   1. （本来の役目・判断 0009）dispatch された修正側が `mattpocock-skills:tdd` を発動したとき、上流の
 #      「シームをユーザーと合意する」を置き換える手順（review-dialogue の child-tdd-seam.md「dispatch された tdd のシーム」）を思い出させる。
 #   2. （#74 の保険・判断 0009 の追記・判断 0023）PR を開くフロー（FLOWS_THAT_OPEN_A_PR と、対象リポの docs/agents/ccw-dispatch.md
@@ -9,11 +10,14 @@
 #      PR 作成後のレビュー dispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
 #
+# `dev-workflow:*` のスキルの発動は、上の 2 つではなく version-notice.sh に渡す（版の食い違いの通知と背景の更新。
+# ブランチは問わない。判断 0020）。hooks.json の Skill の登録がこの 1 本なので、ここが入口になる。
+#
 # 背景（判断 0009）: dispatch された修正側の会話にはオーナーがいない。合意を求めて止まる・根拠が会話にしか
 # 残らない・レビュー基準に反するシームを選ぶ、が起きていた。手順は skills/review-dialogue/child-tdd-seam.md に
 # あるが、修正側はスキルとしては発動しないので、文書に書くだけでは届かない。tdd を発動した時点で additionalContext を差し込む。
 #
-# 判定:
+# 判定（役目の 1 つ目と 2 つ目。`dev-workflow:*` は先に version-notice.sh へ渡し、ここを通らない）:
 #   - `tool_input.skill`（先頭の `/` は許す）が FLOWS_THAT_OPEN_A_PR のどれか、または対象リポの
 #     docs/agents/ccw-dispatch.md「## PR を開くフローに足す行」に挙がったスキルのときだけ（見出しが無い・読めないときは
 #     FLOWS_THAT_OPEN_A_PR だけ。#235）。tdd にはシームの手順を足し、全フローに共通でレビュー dispatch と
@@ -37,6 +41,8 @@ fi
 input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
+# dev-workflow のスキルの発動は、版の食い違いの通知に渡す（比べる処理は version-notice.sh）。
+case "$skill" in dev-workflow:*) exec bash "$(dirname "$0")/version-notice.sh" skill <<<"$input" ;; esac
 # dispatch された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
 FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling mattpocock-skills:writing-for-agents "
 
