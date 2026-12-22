@@ -72,8 +72,8 @@ def broken_links(root: Path) -> list[str]:
     for doc in documents(root):
         plugin = plugin_root(root, doc)
         for target, anchor in LINK.findall(outside_fences(doc.read_text(encoding="utf-8"))):
-            url = SCHEME.match(target) is not None
-            if url:
+            is_url = SCHEME.match(target) is not None
+            if is_url:
                 inside = repo_path(target)
                 if inside is None:
                     continue
@@ -81,7 +81,7 @@ def broken_links(root: Path) -> list[str]:
             else:
                 dest = (doc.parent / target).resolve() if target else doc.resolve()
             label = f"{doc.relative_to(root)} -> {target}"
-            if not url and plugin is not None and not dest.is_relative_to(plugin.resolve()):
+            if not is_url and plugin is not None and not dest.is_relative_to(plugin.resolve()):
                 problems.append(f"{label}（プラグインの根の外）")
             elif not dest.exists() or (
                 anchor and dest.suffix == ".md" and unquote(anchor) not in heading_slugs(dest)
