@@ -473,7 +473,8 @@ else
   fi
   # この head SHA には、前サイクルの run が残っていて今回の run がまだ無いことがある
   # （timeout の後の再実行など）。直近の ready 化より前に始まった run は、今回の結果として読まない。
-  # ここは ready 化の直後ではないので、境目は PR のイベントから引ける。
+  # この実行では ready 化しないので、直前の最大 id を控えられない。境目は PR のイベントから引く
+  # （ready 化の直後でイベントの反映が遅れていると、前サイクルの run を読む余地は残る）。
   _baseline_from_last_ready
   readonly BASELINE_ID
 
