@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from . import results
@@ -184,16 +183,6 @@ def page_from(page: results.SessionsPage) -> Page:
     )
 
 
-def load_pages(paths: list[Path]) -> list[Page]:
-    pages = []
-    for p in paths:
-        try:
-            pages.append(parse_page(p.read_text(encoding="utf-8")))
-        except ValueError as e:
-            raise ValueError(f"{p}: {e}") from e
-    return pages
-
-
 def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
     """続きがあるのに、末尾から `stop_after` 件がアーカイブ済みの行なので打ち切ってよい、か。
 
@@ -238,19 +227,6 @@ def is_older_than(pages: list[Page], since: datetime | None) -> bool:
     if since is None or not pages or not pages[-1].has_more:
         return False
     return any(s.created_at is not None and s.created_at < since for s in pages[-1].sessions)
-
-
-def next_after_id(pages: list[Page]) -> str | None:
-    """取得順に渡されたページが揃っていれば None、続きがあれば次に渡す `after_id` を返す。
-
-    ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
-    検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `stop_reason` が 1 か所で判定する（呼ぶのは `listing.read_bundles`（`counterpart` / `gate` / 既定の締め））。
-    """
-    for i, page in enumerate(pages[:-1]):
-        if not page.has_more:
-            raise ValueError(f"{i + 1} 枚目が最終ページ（has_more=false）なのに後ろにページがある。取得順に渡す")
-    return pages[-1].last_id if pages[-1].has_more else None
 
 
 def normalize_session_id(raw: str) -> str:

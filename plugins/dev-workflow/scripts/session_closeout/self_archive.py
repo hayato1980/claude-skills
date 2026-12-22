@@ -27,7 +27,7 @@ def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
     while True:
         body = require(results, Need("list_triggers", dict(args)), results_mod.TriggersPage)
         pages.append(body)
-        if not body.has_more and not body.next_cursor:
+        if not body.continues:
             return pages
         if not body.next_cursor:
             raise ValueError("続きがあるのに next_cursor が無い")

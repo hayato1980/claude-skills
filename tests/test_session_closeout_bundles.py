@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from session_closeout.bundles import (ARCHIVED, group, is_truncated, issue_branch, issue_of, issue_tag, next_after_id, parse_page, pr_tag,
+from session_closeout.bundles import (ARCHIVED, group, is_truncated, issue_branch, issue_of, issue_tag, parse_page, pr_tag,
                                       repo_from_remote_url, validate_buckets)
 
 REPO = "acme/widgets"
@@ -159,24 +159,6 @@ class TestStatusBucket:
         row = _row("old", tags=[], status=ARCHIVED)
         del row["status_bucket"]
         assert parse_page(_page_json([row])).sessions[0].id == "old"
-
-
-class TestNextAfterId:
-    def test_complete_when_last_page_has_no_more(self) -> None:
-        pages = [parse_page(_page_json([_row("a", tags=[])], has_more=True)),
-                 parse_page(_page_json([_row("b", tags=[])]))]
-        assert next_after_id(pages) is None
-
-    def test_points_after_last_page_given(self) -> None:
-        pages = [parse_page(_page_json([_row("a", tags=[])], has_more=True)),
-                 parse_page(_page_json([_row("b", tags=[])], has_more=True))]
-        assert next_after_id(pages) == "b"
-
-    def test_final_page_not_at_end_is_an_order_error(self) -> None:
-        pages = [parse_page(_page_json([_row("b", tags=[])])),
-                 parse_page(_page_json([_row("a", tags=[])], has_more=True))]
-        with pytest.raises(ValueError, match="1 枚目が最終ページ"):
-            next_after_id(pages)
 
 
 class TestRepoScope:

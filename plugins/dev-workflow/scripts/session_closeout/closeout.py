@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short, load_pages, next_after_id
+from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
 from .listing import Policy, read_bundles
@@ -95,8 +95,6 @@ def run(argv: list[str], make_github: Callable[[str], GitHub], *, epilog: str) -
 
     def setup(env: Env) -> tuple[Results, Solve]:
         repo = env.repo
-        if args.pages:
-            next_after_id(load_pages(args.pages))  # ファイル渡しは、ページの順序の誤りをここで止める
         results = open_results(args.pages, args.session, None, args.cursor)
         render = _render_json if args.format == "json" else _render_table
         return results, lambda r: Report(_solve(r, args, repo, env.self_id, make_github=make_github, render=render))

@@ -113,6 +113,16 @@ CALL_PAGE_1 = 'call list_triggers {"enabled":true,"limit":100}'
 PAGE_1_ARGS = {"enabled": True, "limit": 100}
 
 
+def test_pages_given_in_reverse_order_stop_instead_of_archiving(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """続きの無いページを先に読むと、残りの自分宛ての予約を捨てて `archive-self` になる。"""
+    first = _write(tmp_path, "p1.json", json.dumps({"data": [_trigger("来週の dispatch", ME)], "has_more": True, "next_cursor": "CUR1"}))
+    last = _write(tmp_path, "p2.json", json.dumps({"data": [_trigger("他人宛て", "session_other")], "has_more": False}))
+    rc = main(["self-archive", "--pr", "95", str(last), str(first)])
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (1, "")
+    assert f"{last}: " in cap.err and "取得順に渡す" in cap.err
+
+
 def _self_archive(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
     rc = main(["self-archive", "--pr", "95", *argv])
     cap = capsys.readouterr()

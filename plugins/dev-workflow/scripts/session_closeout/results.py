@@ -146,6 +146,10 @@ class SessionsPage:
     has_more: bool
     last_id: str | None
 
+    @property
+    def continues(self) -> bool:
+        return self.has_more
+
 
 @dataclass(frozen=True)
 class SessionDetail:
@@ -164,6 +168,10 @@ class TriggersPage:
     data: list[dict[str, Any]]
     has_more: bool
     next_cursor: str | None
+
+    @property
+    def continues(self) -> bool:
+        return self.has_more or bool(self.next_cursor)
 
 
 def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
