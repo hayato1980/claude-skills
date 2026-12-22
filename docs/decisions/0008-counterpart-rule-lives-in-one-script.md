@@ -2,11 +2,17 @@
 
 > 相手を引くときの入力の取り方は [判断 0016](./0016-session-lookup-avoids-list-sessions.md)（`children=true` と `get_session`）と [判断 0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)（`call` 行で頼み、記録から読む）で変えた。規則を 1 か所に置くことは変わらない。
 >
-> 決めたこと 2 の prose に残すものを、「`call` 行を呼んで同じコマンドを再実行する手順」から、出力では決められない判断だけに狭めた。状態ごとの次の動きは出力が言う（[判断 0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) 決めたこと 7）。狭めた後の版を正とする。
+> 決めたことのうち prose に残すものを、「`call` 行を呼んで同じコマンドを再実行する手順」から、出力では決められない判断だけに狭めた。状態ごとの次の動きは出力が言う（[判断 0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) 決めたこと 7）。狭めた後の版を正とする。
+>
+> 候補の絞り込みのうち「対象タグ無し」に、レビュー側の親の例外を足した（「決めたこと」の 2 つめの項）。この版を正とする。
 
 ## 決めたこと
 
 - **往復の「相手」を引く規則は `session_closeout counterpart` の 1 か所だけに置く。** 候補の絞り込み（アーカイブ済み・自分・対象タグ無し・別リポ）、向き（`--want reviewer|fixer`）、`get_session` での revision の確認、曖昧なときは 1 本を選ばず拒否、はここが持つ。対象ブランチは既定で `claude/issue-<番号>`、head がそれと違う PR は `--head` で渡す（`--issue` と併用できる）。自分の session id が決まらないときは、自分の除外が黙って無効になるので終了コード 1 で止める。結果は `found <id>` / `none` / `ambiguous <id>,…`。
+- **レビュー側の親（`parent_session_id`。引数は `--parent`）は、issue・PR のタグを一つも持たなくても修正側と認める。** レビューは修正側が自分で dispatch するので、親子の関係がタグの代わりに対象との結びつきを示す。手元で開いたセッションが PR を作ると、修正側なのにタグを持たない。
+  - 免じるのは対象タグだけ。アーカイブ済み・自分・別リポの除外と、レビュー側でないことの確認は、親にも同じ規則を当てる。
+  - 別の issue・PR のタグを持つ親は認めない。タグが別の対象との結びつきを示している。
+  - 「レビューは修正側が dispatch する」という前提に依る。修正側でなく、issue・PR のタグも無いセッションが dispatch すると、そのセッションを修正側と取り違える。
 - runbook・create-ccw-session・retro-closeout・`pr-review-dispatch` hook は「スクリプトを呼ぶ」ことと、出力では決められない判断だけを書く。規則も、状態ごとの次の動き（`call` 行を呼んで再実行する・`found` / `none` / `ambiguous` のそれぞれで何をする・人へ渡す）も写さない。次の動きは、スクリプトが出力の `次:` 行で言う（→ [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) 決めたこと 7）。prose に残る判断は、相手をスクリプトを通さず自分で決めない、`ambiguous` でも 1 本を選ばない、中継が無ければ相手を引けなかったと明示して人へ渡す、の類。判断は、出力の `次:` 行と言っていることが重なっても残してよい（写さないのは、出力を読めば分かる動きの説明のほう）。
 - **中継（`scripts/ci/session_closeout.sh`）が無い・失敗したときは「相手を引けなかった」と明示して人へ渡す。** 古い prose の手順（`list_sessions` を `jq` で読む）は逃げ道として残さない。残すと規則が 2 か所になり、また割れる。
 - review-dialogue を使うリポも、`scripts/ci/session_closeout.sh` の中継と許可ルール `Bash(scripts/ci/session_closeout.sh*)` が必須になる。
