@@ -35,7 +35,7 @@ READY_WAIT_MERGE_HEADER = """\
 # プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
-# 使い方: scripts/ci/ready_wait_merge.sh [--plugin-root <dir>] [--no-merge] [--skip-local-gate "<理由>"] [PR番号]
+# 使い方: scripts/ci/ready_wait_merge.sh [--plugin-root <dir>] [--no-merge] [--skip-local-gate "<理由>"] <PR番号>
 """
 
 SESSION_CLOSEOUT_HEADER = """\

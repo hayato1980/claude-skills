@@ -32,6 +32,10 @@ class GitHub(Protocol):
         """PR 1 本の state・head ブランチ・タイトル。"""
         ...
 
+    def pull_labels(self, number: int) -> frozenset[str]:
+        """PR に付いているラベル名。"""
+        ...
+
     def pull_body(self, number: int) -> str:
         """PR の本文（無ければ空文字）。"""
         ...
