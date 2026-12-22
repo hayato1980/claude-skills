@@ -4,7 +4,7 @@
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx（任意: pytest-xdist。入っていれば pytest を並列にする）。
 # 環境変数:
-#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で検査を外す（main への push）。
+#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で差分を見る検査を外し、予算の検査は HEAD の予算と比べる（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
 #   CHECK_PR_NUMBER     判断の番号検査と予算の検査に渡す PR 番号（任意。予算の検査がラベルを確かめるのに要る）。
 #   CHECK_GITHUB_TOKEN  判断の番号検査と予算の検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
@@ -63,10 +63,13 @@ refresh_diff_base() {
 context_budget() {
   local base
   base="$(diff_base)"
-  [[ "${base}" == skip ]] && return 0
+  # 予算の検査は差分でなく合計を見る。差分の基準が無い main への push では HEAD の予算と比べる。
+  [[ "${base}" == skip ]] && base=HEAD
   local args=(check --root . --base "${base}")
   [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
-  GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_context_budget.py "${args[@]}"
+  # 検査は GH_TOKEN を先に読むので、渡された token は両方の名前に入れる（この関数の中だけ）。
+  [[ -n "${CHECK_GITHUB_TOKEN:-}" ]] && local -x GH_TOKEN="${CHECK_GITHUB_TOKEN}" GITHUB_TOKEN="${CHECK_GITHUB_TOKEN}"
+  python scripts/ci/check_context_budget.py "${args[@]}"
 }
 
 history_in_added_lines() {

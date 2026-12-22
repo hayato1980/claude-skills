@@ -112,6 +112,10 @@ def test_a_budget_file_update_that_arrived_on_the_base_is_not_the_prs(tmp_path: 
         (HOOK, "x=1 # 行末のコメント\n", 0),
         (HOOK, "msg=\"対象 #1\"\n", len('msg="対象 #1"'.encode())),
         (RENDER, '"""モジュールの説明。"""\n\n\ndef f():\n    """関数の説明。"""\n    # コメント\n    return "あい"  # 行末のコメント\n', len('return "あい"'.encode())),
+        ("plugins/p/hooks/impl/inject.py", '# コメント\nprint("あい")\n', len('print("あい")'.encode())),
+        (HOOK, "cat <<'EOF'\n## 手順\nissue #12 の話\nEOF\n", len("## 手順".encode()) + len("issue #12 の話".encode())),
+        (HOOK, "cat <<-EOF >&2\n\t# 手順\n\tEOF\n# コメント\n", len("# 手順".encode())),
+        (HOOK, "read -r a <<<\"$x\" # 行末のコメント\n# 次の行のコメント\n", 0),
         ("README.md", "長い説明\n", 0),
         ("plugins/p/scripts/tool.py", 'x = "あい"\n', 0),
         ("plugins/p/skills/s/data.json", "あい\n", 0),
@@ -189,20 +193,25 @@ def paged(items: list[dict[str, object]]):
     return route
 
 
-def record(tmp_path: Path, body: str | None) -> tuple[subprocess.CompletedProcess[str], list[Request]]:
-    """`budget-raise` を付けたときのイベントで `record` を走らせる。"""
+POSTED = {("POST", f"{API_PREFIX}/issues/{PR}/comments"): (201, {"id": 1})}
+
+
+def record(
+    tmp_path: Path, body: str | None, at: str = LABELED_AT, routes: dict = POSTED
+) -> tuple[subprocess.CompletedProcess[str], list[Request]]:
+    """`budget-raise` を付けたときのイベントで `record` を走らせる。at はイベントの時点の PR の `updated_at`。"""
     event = tmp_path / "event.json"
-    event.write_text(json.dumps({"label": {"name": "budget-raise"}, "pull_request": {"number": PR, "body": body}}), encoding="utf-8")
-    routes = {("POST", f"{API_PREFIX}/issues/{PR}/comments"): (201, {"id": 1})}
+    pull = {"number": PR, "body": body, "updated_at": at}
+    event.write_text(json.dumps({"label": {"name": "budget-raise"}, "pull_request": pull}), encoding="utf-8")
     with serve_routes(routes) as (url, seen):
         env = clean_env(GITHUB_API_URL=url, GITHUB_TOKEN="t", GITHUB_REPOSITORY=f"{OWNER}/widgets", GITHUB_EVENT_PATH=str(event))
         proc = subprocess.run([sys.executable, str(SCRIPT), "record"], capture_output=True, text=True, check=False, env=env)
     return proc, seen
 
 
-def record_of(tmp_path: Path, body: str | None) -> str:
+def record_of(tmp_path: Path, body: str | None, at: str = LABELED_AT) -> str:
     """その本文の PR にラベルを付けたときに投稿される控えのコメントの本文。"""
-    proc, seen = record(tmp_path, body)
+    proc, seen = record(tmp_path, body, at)
     assert proc.returncode == 0, proc.stderr
     assert len(seen) == 1
     return json.loads(seen[0].body)["body"]
@@ -295,7 +304,7 @@ def test_an_amount_changed_after_labeling_voids_the_label_until_it_is_restored(t
 
 def test_relabeling_approves_the_new_amount(tmp_path: Path) -> None:
     repo = raised_repo(tmp_path)
-    old = comment(record_of(tmp_path, "budget-raise: +5"), at="2026-01-01T00:01:00Z")
+    old = comment(record_of(tmp_path, "budget-raise: +5", "2026-01-01T00:00:40Z"), at="2026-01-01T00:01:00Z")
     events = [labeled(at="2026-01-01T00:00:40Z"), labeled(event="unlabeled", at="2026-01-01T00:05:00Z"), labeled()]
     proc = check_pr(repo, RAISE_20, events, [old, comment(record_of(tmp_path, RAISE_20))])
     assert proc.returncode == 0, proc.stderr
@@ -335,6 +344,32 @@ def test_a_later_record_does_not_override_the_first_one_for_this_labeling(tmp_pa
     first = comment(record_of(tmp_path, "budget-raise: +5"))
     later = comment(record_of(tmp_path, RAISE_20), at="2026-01-01T00:20:00Z")
     assert check_pr(repo, RAISE_20, [labeled()], [first, later]).returncode == 1
+
+
+@pytest.mark.parametrize(("body", "code"), [("budget-raise: +20", 0), ("budget-raise: +500", 1)])
+def test_a_record_of_a_removed_labeling_that_arrives_late_is_not_read(tmp_path: Path, body: str, code: int) -> None:
+    """外す前の付与（+500）の控えが、付け直し（+20）の後に投稿される順序。"""
+    repo = raised_repo(tmp_path)
+    events = [labeled(at="2026-01-01T00:00:00Z"), labeled(event="unlabeled", at="2026-01-01T00:05:00Z"), labeled()]
+    stale = comment(record_of(tmp_path, "budget-raise: +500", "2026-01-01T00:00:00Z"), at="2026-01-01T00:10:05Z")
+    current = comment(record_of(tmp_path, "budget-raise: +20"))
+    proc = check_pr(repo, body, events, [stale, current])
+    assert proc.returncode == code, proc.stdout + proc.stderr
+
+
+def test_the_pr_timestamp_of_a_labeling_may_be_slightly_before_its_event(tmp_path: Path) -> None:
+    repo = raised_repo(tmp_path)
+    proc = check_pr(repo, RAISE_20, [labeled()], [comment(record_of(tmp_path, RAISE_20, "2026-01-01T00:09:59Z"))])
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize("response", [{"message": "x"}, []])
+def test_a_github_response_of_an_unexpected_shape_is_an_error(tmp_path: Path, response: object) -> None:
+    repo = raised_repo(tmp_path)
+    with serve_routes({("GET", f"{API_PREFIX}/pulls/{PR}"): (200, response)}) as (url, _):
+        env = clean_env(GITHUB_API_URL=url, GITHUB_TOKEN="t", GITHUB_REPOSITORY=f"{OWNER}/widgets")
+        proc = check(repo, "--pr", str(PR), env=env)
+    assert proc.returncode == 3 and "Traceback" not in proc.stderr, proc.stderr
 
 
 def test_events_and_comments_past_the_first_page_are_read(tmp_path: Path) -> None:
@@ -380,9 +415,5 @@ def test_the_body_is_not_expanded_and_not_copied_into_the_record(tmp_path: Path)
 
 
 def test_record_fails_loudly_when_it_cannot_post(tmp_path: Path) -> None:
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"label": {"name": "budget-raise"}, "pull_request": {"number": PR, "body": RAISE_20}}), encoding="utf-8")
-    with serve_routes({}) as (url, _):
-        env = clean_env(GITHUB_API_URL=url, GITHUB_TOKEN="t", GITHUB_REPOSITORY=f"{OWNER}/widgets", GITHUB_EVENT_PATH=str(event))
-        proc = subprocess.run([sys.executable, str(SCRIPT), "record"], capture_output=True, text=True, check=False, env=env)
+    proc, _ = record(tmp_path, RAISE_20, routes={})
     assert proc.returncode == 3 and proc.stderr

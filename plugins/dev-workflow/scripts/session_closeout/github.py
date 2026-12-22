@@ -23,7 +23,7 @@ from .judge import IssueState, PullRequest
 from .threads import ReviewThread, ThreadComment
 
 API = "https://api.github.com"
-COMMENTS_PER_PAGE = 100
+PER_PAGE = 100
 
 
 def token_from_env() -> str:
@@ -107,21 +107,28 @@ class RestGitHub:
 
         return _guarded(f"#{number} の issue を取れない", read)
 
+    def _pages(self, path: str) -> list[Any]:
+        """一覧を 100 件ずつ、尽きるまで読む。"""
+        found: list[Any] = []
+        page = 1
+        while True:
+            batch = self._get(f"{path}?per_page={PER_PAGE}&page={page}")
+            found += batch
+            if len(batch) < PER_PAGE:
+                return found
+            page += 1
+
     def dispatch_records(self, number: int) -> tuple[DispatchRecord, ...]:
-        """コメントは 100 件ずつ、尽きるまで読む。"""
+        return _guarded(f"#{number} の dispatch の記録を取れない",
+                        lambda: tuple(r for c in self._pages(f"/issues/{number}/comments") for r in parse_records(c.get("body") or "")))
 
-        def read() -> tuple[DispatchRecord, ...]:
-            found: list[DispatchRecord] = []
-            page = 1
-            while True:
-                comments = self._get(f"/issues/{number}/comments?per_page={COMMENTS_PER_PAGE}&page={page}")
-                for c in comments:
-                    found += parse_records(c.get("body") or "")
-                if len(comments) < COMMENTS_PER_PAGE:
-                    return tuple(found)
-                page += 1
+    def issue_comments(self, number: int) -> list[dict[str, Any]]:
+        """issue / PR のコメントの全件（投稿順）。応答の形のまま返す。"""
+        return _guarded(f"#{number} のコメントを取れない", lambda: self._pages(f"/issues/{number}/comments"))
 
-        return _guarded(f"#{number} の dispatch の記録を取れない", read)
+    def issue_events(self, number: int) -> list[dict[str, Any]]:
+        """issue / PR のイベントの全件（古い順）。応答の形のまま返す。"""
+        return _guarded(f"#{number} のイベントを取れない", lambda: self._pages(f"/issues/{number}/events"))
 
     def pull(self, number: int) -> PullRequest:
         """PR を 1 本で引いたときだけ head と title を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""

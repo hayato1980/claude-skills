@@ -8,11 +8,12 @@
 予算を上げる（`check`）: 次の全部を満たすラベル `budget-raise` だけが有効。ほかは付いていないものとして扱う。
   - PR に付いていて、最後に付けた者（PR のイベント）がリポのオーナー。
   - PR 本文に `budget-raise: +<バイト>` の行がちょうど 1 本ある。
-  - その量が、ラベルを付けた時点の控えと同じ。控えは、その付与の後に `github-actions[bot]` が最初に投稿し、編集されていないコメント。
+  - その量が、ラベルを付けた時点の控えと同じ。控えは `github-actions[bot]` のコメントで、付与の時点の PR の `updated_at` を持つ。
+    最後の付与の控え（コメントの投稿が付与以降で、持つ時刻が付与の STAMP_SLACK より前でないもの）のうち最初の 1 件を読み、編集されていれば無効。
 有効なら `budget + 量` を予算とみなし、PR の予算ファイルもその値（tolerance はベースのまま）であることを求める。
 無効なら、合計が予算内でも予算ファイルの変更を落とす。
 
-控えを残す（`record`）: `pull_request_target` の `labeled` で呼び、イベント（GITHUB_EVENT_PATH）の PR 本文の量をコメントにする。
+控えを残す（`record`）: `pull_request_target` の `labeled` で呼び、イベント（GITHUB_EVENT_PATH）の PR 本文の量と `updated_at` をコメントにする。
 
 GitHub の読み書きには GH_TOKEN（または GITHUB_TOKEN）を使う。リポは GITHUB_REPOSITORY、無ければ origin から取る。
 
@@ -20,6 +21,7 @@ GitHub の読み書きには GH_TOKEN（または GITHUB_TOKEN）を使う。リ
   - 対象は判断 0021 の「対象」（instruction_scope.py）。
   - 手順書は全バイト。
   - スクリプトは、コメントと docstring を除いた行のうち非 ASCII を含むものの、行頭の空白を除いたバイト（差し込み文の近似）。
+    シェルのヒアドキュメントの中は出力する文なので、`#` 以降も数える。
 
 終了コード: 0 = 予算内（`record` は投稿した） / 1 = 超過、または予算ファイルが認められる値でない / 3 = 入力が読めない・壊れている・GitHub に届かない。
 """
@@ -33,25 +35,28 @@ import os
 import re
 import subprocess
 import sys
-import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 from instruction_scope import scope_of
 
 # 向き先の制限（token を送る先）と origin の読み方は、プラグインのものを使う。
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
 from session_closeout.bundles import repo_from_remote_url
-from session_closeout.github import api_from_env, token_from_env
+from session_closeout.github import RestGitHub, from_env
 
 BUDGET_FILE = ".github/context-budget.json"
 LABEL = "budget-raise"
 INLINE_COMMENT = re.compile(r"\s#")
 AMOUNT_LINE = re.compile(r"budget-raise:[ \t]*\+([0-9]+)[ \t]*")
 AMOUNT_FORM = f"{LABEL}: +<バイト>"
-RECORD_MARK = re.compile(r"<!-- context-budget-record: ([0-9]+|none) -->")
+RECORD_MARK = re.compile(r"<!-- context-budget-record: (\{.*?\}) -->")
 RECORD_AUTHOR = "github-actions[bot]"
+# 付与のイベントの時刻と、その時点の PR の `updated_at` は秒単位でずれる。付け直しはこれより間が空く。
+STAMP_SLACK = timedelta(seconds=10)
+HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?([\"']?)([A-Za-z_]\w*)\2")
 
 
 class InputError(Exception):
@@ -87,6 +92,28 @@ def _docstring_lines(text: str) -> set[int]:
     return lines
 
 
+def _shell_lines(lines: list[str]) -> Iterator[str]:
+    """コメントを落とした行の列。ヒアドキュメントの中の行は、そのまま返す。"""
+    pending: list[tuple[str, bool]] = []  # 閉じていないヒアドキュメントの (区切りの語, `<<-` か)
+    for line in lines:
+        if pending:
+            word, strips_tabs = pending[0]
+            if (line.lstrip("\t") if strips_tabs else line) == word:
+                pending.pop(0)
+            else:
+                yield line
+            continue
+        code = _without_comment(line)
+        pending = [(m.group(3), m.group(1) == "-") for m in HEREDOC.finditer(code)]
+        yield code
+
+
+def _python_lines(text: str) -> Iterator[str]:
+    """コメントと docstring を落とした行の列。"""
+    skipped = _docstring_lines(text)
+    return (_without_comment(line) for number, line in enumerate(text.split("\n"), 1) if number not in skipped)
+
+
 def size_of(rel: str, data: bytes) -> int:
     """対象ファイル 1 つが予算に数えるバイト数。対象外は 0。"""
     scope = scope_of(rel)
@@ -95,13 +122,8 @@ def size_of(rel: str, data: bytes) -> int:
     if not scope.is_script:
         return len(data)
     text = data.decode("utf-8")
-    skipped = _docstring_lines(text) if rel.endswith(".py") else set()
-    total = 0
-    for number, line in enumerate(text.split("\n"), 1):
-        code = _without_comment(line).strip()
-        if number not in skipped and not code.isascii():
-            total += len(code.encode())
-    return total
+    lines = _python_lines(text) if rel.endswith(".py") else _shell_lines(text.split("\n"))
+    return sum(len(code.encode()) for line in lines if not (code := line.strip()).isascii())
 
 
 def total_size(root: Path) -> int:
@@ -130,12 +152,9 @@ def parse_budget(text: str, where: str) -> Budget:
     return Budget(*values)
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", check=False)
-
-
-def _resolve(root: Path, *args: str) -> str:
-    result = _git(root, *args)
+def _git(root: Path, *args: str) -> str:
+    """git を走らせて標準出力を返す。失敗は InputError。"""
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
         raise InputError(result.stderr.strip() or f"git {' '.join(args)} が失敗しました")
     return result.stdout.strip()
@@ -143,9 +162,9 @@ def _resolve(root: Path, *args: str) -> str:
 
 def file_at(root: Path, ref: str) -> str | None:
     """ref の予算ファイルの中身。無ければ None。"""
-    if not _resolve(root, "ls-tree", "--name-only", ref, "--", BUDGET_FILE):
+    if not _git(root, "ls-tree", "--name-only", ref, "--", BUDGET_FILE):
         return None
-    return _resolve(root, "show", f"{ref}:{BUDGET_FILE}")
+    return _git(root, "show", f"{ref}:{BUDGET_FILE}")
 
 
 def working_file(root: Path) -> str | None:
@@ -157,54 +176,19 @@ def working_file(root: Path) -> str | None:
         raise InputError(f"{BUDGET_FILE}: {e}") from e
 
 
-# --- GitHub ---
+# --- ラベルと控え ---
 
 
-class GitHub:
-    """この検査が使う REST の読み書き。失敗は InputError。"""
-
-    def __init__(self, root: Path) -> None:
-        try:
-            self.api, self.token = api_from_env(), token_from_env()
-            self.repo = os.environ.get("GITHUB_REPOSITORY") or repo_from_remote_url(_resolve(root, "remote", "get-url", "origin"))
-        except ValueError as e:
-            raise InputError(str(e)) from e
-
-    def _request(self, path: str, data: dict[str, Any] | None = None) -> Any:
-        headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"}
-        body = None if data is None else json.dumps(data).encode()
-        url = f"{self.api}/repos/{self.repo}{path}"
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=30) as resp:
-                return json.load(resp)
-        except (OSError, ValueError) as e:
-            raise InputError(f"GitHub の {path}: {type(e).__name__}: {e}") from e
-
-    def pull(self, number: int) -> dict[str, Any]:
-        return self._request(f"/pulls/{number}")
-
-    def all(self, path: str) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        for page in range(1, 100):
-            batch = self._request(f"{path}?per_page=100&page={page}")
-            items.extend(batch)
-            if len(batch) < 100:
-                return items
-        raise InputError(f"GitHub の {path}: ページが多すぎます")
-
-    def comment(self, number: int, body: str) -> None:
-        self._request(f"/issues/{number}/comments", {"body": body})
-
-
-# --- ラベル ---
+class Void(Exception):
+    """ラベルが有効でない。引数は理由。"""
 
 
 @dataclass(frozen=True)
-class Raise:
-    """予算を上げる量。ラベルが有効でなければ amount は None で、reason に理由。"""
+class Record:
+    """ラベルを付けた時点の控え。amount は本文に量の行が無ければ None。"""
 
+    at: datetime
     amount: int | None
-    reason: str = ""
 
 
 def amount_in(body: str | None) -> int | None:
@@ -213,53 +197,86 @@ def amount_in(body: str | None) -> int | None:
     return int(found[0]) if len(found) == 1 else None
 
 
-def record_body(amount: int | None) -> str:
-    shown = f"+{amount}" if amount is not None else f"無し（PR 本文に `{AMOUNT_FORM}` の行がちょうど 1 本ではありません）"
-    return f"`{LABEL}` を付けた時点の量: {shown}\n\n<!-- context-budget-record: {amount if amount is not None else 'none'} -->"
+def _shown(amount: int | None) -> str:
+    return f"+{amount}" if amount is not None else "無し"
 
 
-def label_raise(github: GitHub, number: int) -> Raise:
-    pull = github.pull(number)
-    if not any(label["name"] == LABEL for label in pull["labels"]):
-        return Raise(None, f"PR にラベル `{LABEL}` がありません")
-    events = [
-        e for e in github.all(f"/issues/{number}/events") if e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == LABEL
-    ]
+def record_body(at: str, amount: int | None) -> str:
+    note = "" if amount is not None else f"（PR 本文に `{AMOUNT_FORM}` の行がちょうど 1 本ではありません）"
+    return f"`{LABEL}` を付けた時点の量: {_shown(amount)}{note}\n\n<!-- context-budget-record: {json.dumps({'at': at, 'raise': amount})} -->"
+
+
+def read_record(body: str | None) -> Record | None:
+    """コメントの本文の控え。控えでなければ None。"""
+    mark = RECORD_MARK.search(body or "")
+    if not mark:
+        return None
+    try:
+        doc = json.loads(mark.group(1))
+        return Record(datetime.fromisoformat(doc["at"]), doc["raise"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def github_for(root: Path) -> tuple[RestGitHub, str]:
+    """対象のリポに束縛した GitHub と、そのオーナー。"""
+    try:
+        repo = os.environ.get("GITHUB_REPOSITORY") or repo_from_remote_url(_git(root, "remote", "get-url", "origin"))
+        return from_env(repo), repo.split("/")[0]
+    except ValueError as e:
+        raise InputError(str(e)) from e
+
+
+def approved_amount(github: RestGitHub, owner: str, number: int) -> int:
+    """有効なラベルが承認した量。有効でなければ Void。"""
+    if LABEL not in github.pull_labels(number):
+        raise Void(f"PR にラベル `{LABEL}` がありません")
+    events = [e for e in github.issue_events(number) if e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == LABEL]
     if not events or events[-1]["event"] != "labeled":
-        return Raise(None, f"ラベル `{LABEL}` を付けたイベントがありません")
-    owner = github.repo.split("/")[0]
+        raise Void(f"ラベル `{LABEL}` を付けたイベントがありません")
     actor = (events[-1]["actor"] or {}).get("login", "")
     if actor.lower() != owner.lower():
-        return Raise(None, f"ラベルを付けた {actor} はオーナー（{owner}）ではありません")
-    current = amount_in(pull["body"])
+        raise Void(f"ラベルを付けた {actor} はオーナー（{owner}）ではありません")
+    current = amount_in(github.pull_body(number))
     if current is None:
-        return Raise(None, f"PR 本文に `{AMOUNT_FORM}` の行がちょうど 1 本ありません")
-    recorded = _recorded(github, number, events[-1]["created_at"])
-    if isinstance(recorded, Raise):
-        return recorded
-    if recorded != str(current):
-        return Raise(None, f"ラベルを付けた時点の量（{'+' + recorded if recorded != 'none' else '無し'}）と今の量（+{current}）が違います。元の量に戻すか、オーナーがラベルを付け直します")
-    return Raise(current)
+        raise Void(f"PR 本文に `{AMOUNT_FORM}` の行がちょうど 1 本ありません")
+    recorded = _record_of(github, number, datetime.fromisoformat(events[-1]["created_at"])).amount
+    if recorded != current:
+        raise Void(f"ラベルを付けた時点の量（{_shown(recorded)}）と今の量（+{current}）が違います。元の量に戻すか、オーナーがラベルを付け直します")
+    return current
 
 
-def _recorded(github: GitHub, number: int, labeled_at: str) -> str | Raise:
-    """ラベルを付けた時点の控えの量（数字か none）。読めるものが無ければ、その理由。"""
-    for comment in github.all(f"/issues/{number}/comments"):
+def _record_of(github: RestGitHub, number: int, labeled_at: datetime) -> Record:
+    """labeled_at の付与の控え。読めるものが無ければ Void。"""
+    for comment in github.issue_comments(number):
         user = comment["user"] or {}
-        mark = RECORD_MARK.search(comment["body"] or "")
-        # 日時は同じ形の UTC の文字列なので、文字列の大小で比べられる。
-        if mark and user.get("login") == RECORD_AUTHOR and user.get("type") == "Bot" and comment["created_at"] >= labeled_at:
-            if comment["updated_at"] != comment["created_at"]:
-                return Raise(None, "ラベルを付けた時点の量の控えが編集されています。オーナーがラベルを付け直します")
-            return mark.group(1)
-    return Raise(None, "ラベルを付けた時点の量の控えがありません。ワークフロー record-budget-raise の実行を確かめ、無ければオーナーがラベルを付け直します")
+        if user.get("login") != RECORD_AUTHOR or user.get("type") != "Bot" or datetime.fromisoformat(comment["created_at"]) < labeled_at:
+            continue
+        record = read_record(comment["body"])
+        if record is None or record.at < labeled_at - STAMP_SLACK:  # 外す前の付与の控えが遅れて届いた
+            continue
+        if comment["updated_at"] != comment["created_at"]:
+            raise Void("ラベルを付けた時点の量の控えが編集されています。オーナーがラベルを付け直します")
+        return record
+    raise Void("ラベルを付けた時点の量の控えがありません。ワークフロー record-budget-raise の実行を確かめ、無ければオーナーがラベルを付け直します")
+
+
+def label_raise(root: Path, number: int | None) -> int:
+    """この PR のラベルが承認した量。有効でなければ Void。"""
+    if number is None:
+        raise Void("PR の番号が無いのでラベルを確かめていません。PR があれば CHECK_PR_NUMBER で渡して流し直します")
+    github, owner = github_for(root)
+    try:
+        return approved_amount(github, owner, number)
+    except (ValueError, KeyError, TypeError) as e:
+        raise InputError(f"GitHub の PR #{number}: {type(e).__name__}: {e}") from e
 
 
 # --- 判定 ---
 
 
 def check(root: Path, base: str, pr: int | None) -> int:
-    _resolve(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     size = total_size(root)
     head_text = working_file(root)
     base_text = file_at(root, base)
@@ -271,20 +288,18 @@ def check(root: Path, base: str, pr: int | None) -> int:
         print(f"{base} に {BUDGET_FILE} が無いので、作業ツリーの予算と比べます")
     else:
         limit = parse_budget(base_text, base)
-        changed = _changed(file_at(root, _resolve(root, "merge-base", base, "HEAD")), head_text)
+        changed = _changed(file_at(root, _git(root, "merge-base", base, "HEAD")), head_text)
         if changed or size > limit.budget + limit.tolerance:
-            if pr is None:
-                raised = Raise(None, "PR の番号が無いのでラベルを確かめていません。PR があれば CHECK_PR_NUMBER で渡して流し直します")
-            else:
-                raised = label_raise(GitHub(root), pr)
-            if raised.amount is None:
-                problems.append(f"ラベル `{LABEL}` は無効です: {raised.reason}")
+            try:
+                amount = label_raise(root, pr)
+            except Void as e:
+                problems.append(f"ラベル `{LABEL}` は無効です: {e}")
                 if changed:
                     problems.append(f"{BUDGET_FILE} を変えられるのは、ラベル `{LABEL}` が有効な PR だけです")
             else:
-                limit = Budget(limit.budget + raised.amount, limit.tolerance)
+                limit = Budget(limit.budget + amount, limit.tolerance)
                 if head_text is None or parse_budget(head_text, "作業ツリー") != limit:
-                    problems.append(f"{BUDGET_FILE} を budget {limit.budget}・tolerance {limit.tolerance} にします（ベースの予算 + {raised.amount}）")
+                    problems.append(f"{BUDGET_FILE} を budget {limit.budget}・tolerance {limit.tolerance} にします（ベースの予算 + {amount}）")
     allowed = limit.budget + limit.tolerance
     print(f"合計 {size} バイト / 予算 {limit.budget} + 許容幅 {limit.tolerance} = {allowed}")
     if size > allowed:
@@ -304,11 +319,15 @@ def _changed(before: str | None, after: str | None) -> bool:
 
 def record(root: Path) -> int:
     try:
-        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-        number, body = event["pull_request"]["number"], event["pull_request"]["body"]
+        pull = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["pull_request"]
+        number, body, at = pull["number"], pull["body"], pull["updated_at"]
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise InputError(f"GITHUB_EVENT_PATH: {type(e).__name__}: {e}") from e
-    GitHub(root).comment(number, record_body(amount_in(body)))
+    github, _ = github_for(root)
+    try:
+        github.post_comment(number, record_body(at, amount_in(body)))
+    except ValueError as e:
+        raise InputError(str(e)) from e
     return 0
 
 

@@ -20,7 +20,7 @@ def scope_of(path: str) -> Scope | None:
         return None
     if parts[2] == "skills" and path.endswith(".md"):
         return Scope(is_script=False)
-    if parts[2] == "hooks" and path.endswith(".sh"):
+    if parts[2] == "hooks" and path.endswith((".sh", ".py")):
         return Scope(is_script=True)
     if parts[2:4] == ("scripts", "pr_creation") and path.endswith(".py"):
         return Scope(is_script=True)

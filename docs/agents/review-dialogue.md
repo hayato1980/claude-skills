@@ -33,13 +33,13 @@ bash scripts/ci/check_all.sh
 
 ## 文脈サイズの予算
 
-`check_all.sh` の `context-budget` は、手順書と hook の差し込み文の合計サイズが `main` の `.github/context-budget.json` の「予算 + 許容幅」を超えると落ちる（→ [判断 0024](../decisions/0024-context-size-budget-is-checked-against-the-base-branch.md)）。超えたら、まず対象の文を減らす。
+`check_all.sh` の `context-budget` は、手順書と hook の差し込み文の合計サイズが `main` の `.github/context-budget.json` の「予算 + 許容幅」を超えると落ちる（→ [判断 0024](../decisions/0024-context-size-budget-is-checked-against-the-base-branch.md)）。超えたら、まず対象の文を減らす。main への push では `HEAD` の予算と比べるので、並行した PR の増加が積み重なって超えると main が赤になる。
 
 ⚠️ **ラベル `budget-raise` を付けるのはオーナー本人だけ。セッションは付けない**（付け外しもしない）。セッションはオーナーと同じアカウントで動くので、検査はセッションが付けたラベルを見分けられない。
 
 予算を上げる順:
 
-1. PR 本文に `budget-raise: +<バイト>` の行を 1 本だけ書き、同じ PR で `.github/context-budget.json` の `budget` を「`main` の値 + その量」にする（`tolerance` は変えない）。
+1. PR 本文に `budget-raise: +<バイト>` の行を 1 本だけ書き、同じ PR で `.github/context-budget.json` の `budget` を「`main` の値 + その量」にする（`tolerance` は変えない）。ラベルが有効になるまで `context-budget` は落ちる。落ちたのがこれだけなら、draft のまま push してよい。
 2. draft のまま、オーナーにラベル `budget-raise` を頼む。付くと、ワークフロー `record-budget-raise` がその時点の量を PR のコメントに控える。
 3. 控えのコメントが出てから `CHECK_PR_NUMBER=<番号> bash scripts/ci/check_all.sh` で確かめ、ready にする。ready の後にラベルが付いたら、draft に戻して再度 ready にする。
 
