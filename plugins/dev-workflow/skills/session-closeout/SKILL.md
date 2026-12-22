@@ -74,7 +74,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN .
 mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant", "result"], limit=100)
 ```
 
-結果がファイルに保存されたら [runbook](../review-dialogue/runbook.md#list_events-の保存ファイルの読み方) の 1 行で読む。最後のユーザー指示から最終ターンまでを読み、足りなければ `before_id=<first_id>` で遡る。読み終えたら、[`landing.md`](./landing.md)「1. 拾う」で書き出して突き合わせる。未回答の問いが見つかったら、その束を**未了**に戻す。
+結果がファイルに保存されたら [`landing.md`](./landing.md#list_events-の保存ファイルの読み方) の 1 行で読む。最後のユーザー指示から最終ターンまでを読み、足りなければ `before_id=<first_id>` で遡る。読み終えたら、[`landing.md`](./landing.md)「1. 拾う」で書き出して突き合わせる。未回答の問いが見つかったら、その束を**未了**に戻す。
 
 完了条件: 終了と判定した束のセッションを全部読み終え、拾ったものそれぞれに着地先が決まっている。
 
