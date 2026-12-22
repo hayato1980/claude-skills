@@ -42,8 +42,8 @@ from instruction_scope import scope_of
 
 # 向き先の制限（token を送る先）と origin の読み方は、プラグインのものを使う。
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
-from session_closeout.bundles import repo_from_remote_url  # noqa: E402
-from session_closeout.github import api_from_env, token_from_env  # noqa: E402
+from session_closeout.bundles import repo_from_remote_url
+from session_closeout.github import api_from_env, token_from_env
 
 BUDGET_FILE = ".github/context-budget.json"
 LABEL = "budget-raise"
