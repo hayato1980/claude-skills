@@ -4,10 +4,10 @@
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx（任意: pytest-xdist。入っていれば pytest を並列にする）。
 # 環境変数:
-#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準（既定 origin/main）。`skip` で検査を外す（main への push）。
+#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で検査を外す（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
-#   CHECK_PR_NUMBER     判断の番号検査に渡す PR 番号（任意）。
-#   CHECK_GITHUB_TOKEN  判断の番号検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
+#   CHECK_PR_NUMBER     判断の番号検査と予算の検査に渡す PR 番号（任意。予算の検査がラベルを確かめるのに要る）。
+#   CHECK_GITHUB_TOKEN  判断の番号検査と予算の検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
@@ -60,6 +60,15 @@ refresh_diff_base() {
   fi
 }
 
+context_budget() {
+  local base
+  base="$(diff_base)"
+  [[ "${base}" == skip ]] && return 0
+  local args=(check --root . --base "${base}")
+  [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
+  GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_context_budget.py "${args[@]}"
+}
+
 history_in_added_lines() {
   local base
   base="$(diff_base)"
@@ -101,7 +110,8 @@ run absolute-paths python scripts/ci/check_absolute_paths.py --root .
 run history-in-added-lines history_in_added_lines
 run test-file-reads test_file_reads
 run orphaned-links orphaned_links
-run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root .
+run context-budget context_budget
+run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root . --ignore-list .github/workflows/record-budget-raise.yml
 run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .
 
 if ((${#failed[@]} > 0)); then
