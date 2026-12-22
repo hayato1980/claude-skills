@@ -112,12 +112,12 @@ def test_lines_は_crlf_の改行を行末に残す() -> None:
     assert lines("a\r\nb\r\n") == [(1, "a\r\n", False), (2, "b\r\n", False)]
 
 
-def test_calls_は_runbook_を引く呼び出しの見出しを出現順に返す() -> None:
+def test_calls_は_runbook_を引く呼び出しのパスと見出しを出現順に返す() -> None:
     text = (
         '`<根>/scripts/runbook_section.py <base>/runbook.md "1. 一つ目"` を引く。\n'
         '```bash\n<根>/scripts/runbook_section.py ./runbook.md "親"\n```\n'
     )
-    assert calls(text) == ["1. 一つ目", "親"]
+    assert calls(text) == [("<base>/runbook.md", "1. 一つ目"), ("./runbook.md", "親")]
 
 
 def test_calls_は_runbook_以外の文書への呼び出しと呼び出しの無い文書に何も返さない() -> None:

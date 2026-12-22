@@ -94,11 +94,7 @@ run pytest python -m pytest tests -q "${PYTEST_PARALLEL[@]}"
 run no-private-names no_private_names
 run agent-headings python scripts/ci/check_heading_references.py --spec plugins/dev-workflow/agent-headings.json --readme README.md --plugin-root plugins/dev-workflow
 run link-anchors python scripts/ci/check_link_anchors.py --root .
-run runbook-section-calls-review-dialogue python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/SKILL.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-run runbook-section-calls-child-review-dispatch python scripts/ci/check_runbook_section_calls.py --skill plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-run runbook-uncalled-sections python scripts/ci/check_runbook_uncalled_sections.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md --reached-by plugins/dev-workflow/skills/review-dialogue/SKILL.md --reached-by plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md --reached-by plugins/dev-workflow/skills/review-dialogue/runbook.md
-run runbook-duplicate-headings python scripts/ci/check_runbook_duplicate_headings.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
-run injected-rules python scripts/ci/check_injected_rules.py --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
+run runbook python scripts/ci/check_runbook.py --plugin-root plugins/dev-workflow
 run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run decision-numbers decision_numbers
 run absolute-paths python scripts/ci/check_absolute_paths.py --root .

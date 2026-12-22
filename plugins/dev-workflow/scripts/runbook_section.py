@@ -16,7 +16,7 @@ from pathlib import Path
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _LINE = re.compile(r"[^\n]*\n|[^\n]+")
-_CALL = re.compile(r'runbook_section\.py\s+\S*runbook\.md\s+"([^"]+)"')
+_CALL = re.compile(r'runbook_section\.py\s+(\S*runbook\.md)\s+"([^"]+)"')
 
 
 def lines(text: str) -> list[tuple[int, str, bool]]:
@@ -38,8 +38,8 @@ def lines(text: str) -> list[tuple[int, str, bool]]:
     return out
 
 
-def calls(text: str) -> list[str]:
-    """`runbook_section.py <…>/runbook.md "<見出し>"` の呼び出しの見出しを、出現順に返す。手順書が runbook の節を引く書き方の規則。"""
+def calls(text: str) -> list[tuple[str, str]]:
+    """`runbook_section.py <…>/runbook.md "<見出し>"` の呼び出しの (書かれた runbook のパス, 見出し) を、出現順に返す。手順書が runbook の節を引く書き方の規則。"""
     return _CALL.findall(text)
 
 
