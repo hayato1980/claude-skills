@@ -26,7 +26,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 修正側      直して push、または反論 → スレッドに返信 → ラウンドを閉じる
             （CI 赤・コンフリクトは通知で自分で起きて直す。ただし PR が ready の間は push せず、draft に戻ってから）
                   ↓ ポークで起床（1〜2 分）
-レビュー側  直ったスレッドは返信せず resolve、反論には取り下げ or 維持を明示
+レビュー側  直ったスレッドは返信せず resolve、反論には取り下げ（→ resolve）or 維持を明示
                   ↓
             全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → `roundtrip end --merged`（修正側をポークし、チェックインを消す）→ 終了
                             （needs-owner-merge なら --no-merge で ready 化して CI を見届けて止める / CI 赤・コンフリクトなら draft に戻して往復へ。直すのは修正側）
@@ -98,12 +98,15 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番�
 GitHub への書き込み（返信・resolve・レビュー投稿・コメント・PR 作成など）が 403 `secondary rate limit` で拒否されたら、次の順に行う。拒否は数十分続くことがあり、続けて再試行しても通らない。読み取りと push は止めなくてよい。
 
 1. **残りの書き込みを止める。**
-2. **15 分後の再試行を予約する。** `mcp__claude-code-remote__send_later` を `delay_minutes=15` で呼び、`message` に残っている書き込み（宛先と本文）とこの節の見出しを書く。
-3. **相手に 1 回だけ知らせる。** 再試行がまた拒否されても送り直さない。相手がまだいない PR 作成では飛ばす。
-   - 相手は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <fixer|reviewer> --issue <番号>`（issue を持たない PR は `--pr <PR 番号> --head <PR の head ブランチ>`）で引き、判定が出るまで標準エラーの `次:` 行に従う。`found` 以外なら知らせずに 4 へ進む。
-   - `mcp__claude-code-remote__send_message` で送る（GitHub を通らないので届く）: `PR #<番号>: GitHub の二次レート制限で投稿が止まっている。再試行は <HH:MM> UTC。runbook「二次レート制限で拒否されたとき（両側共通）」の「知らせを受けた側」に従ってほしい。返信は不要。`
-4. **ターンを終え、予約で起きたら残りを投稿する。** また拒否されたら 1 に戻る。通るまで 15 分間隔で繰り返す。
-5. **残りを全部投稿してから、[ラウンドを閉じる](#ラウンドの閉じ方両側共通)**（PR 作成なら、[レビューの dispatch](./child-review-dispatch.md) へ進む）。それまで `roundtrip wait` と、`--no-poke` を付けない `roundtrip close` は呼ばない。返信の無いまま相手を起こすか、相手が黙っていると誤って判定する。
+2. **相手に 1 回だけ知らせる。** 知らせ済みなら送り直さない。相手がまだいない PR 作成では飛ばす。
+   - 相手は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <fixer|reviewer> (--issue <番号> | --pr <issue を持たない PR の番号>) [--head <head が claude/issue-<番号> でないときの head ブランチ>]` で引き、`call` 行が出たら標準エラーの `次:` 行に従って再実行する。
+   - `found` なら `mcp__claude-code-remote__send_message` で送る（GitHub を通らないので届く）: `PR #<番号>: GitHub の二次レート制限で投稿が止まっている。再試行は <15 分後の HH:MM> UTC。runbook「二次レート制限で拒否されたとき（両側共通）」の「知らせを受けた側」に従ってほしい。返信は不要。`
+   - `none` なら知らせずに 3 へ進む。それ以外で引けないときは、1 本を選ばず、「相手を引けなかった」とセッションの応答に明示して 3 へ進む（再試行は相手を引けなくても続けられる）。
+3. **15 分後の再試行を予約し、ターンを終える。** `mcp__claude-code-remote__send_later` を `delay_minutes=15` で呼び、`message` に、残っている書き込み（宛先と本文）・中断した手順・相手に知らせ済みか・この節の見出しを書く。
+4. **予約で起きたら残りを投稿する。** また拒否されたら 1 に戻る。通るまで 15 分間隔で繰り返す。予約より先に別の起床（チェックイン・ポーク・通知）が来ても、GitHub への書き込みはせず、予約を待つ。
+5. **残りを全部投稿したら、中断した手順の続きに戻る。** 往復の途中なら[ラウンドを閉じる](#ラウンドの閉じ方両側共通)、最後の resolve なら[マージまで進める](#7-合意--マージまで進める)、人へ渡す途中なら[その続き](#8-決裂--打ち切り--人へ渡す)、PR 作成なら[レビューの dispatch](./child-review-dispatch.md)。
+
+投稿し終えるまで `roundtrip wait` と、`--no-poke` を付けない `roundtrip close` は呼ばない（チェックインで起きたときも同じ）。返信の無いまま相手を起こすか、相手が黙っていると誤って判定する。
 
 **知らせを受けた側:** 相手が黙っていると扱わず、`scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> --no-poke` でチェックインを段 1 から張り直し、ターンを終える。
 
@@ -144,10 +147,10 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 - **直ったと確かめた**: 返信せず、[resolve](#6-スレッドを-resolve-する) だけする。resolve がレビュー側の確認の印になる。
 - **直しが足りない**: 何が足りないかを返信する。
 - **反論された**: 必ず**「取り下げ」か「維持」を明示**して返信する。
-  - **取り下げる**: 修正側が**事実**を示したとき（テストが通る出力、該当コードが存在しない、仕様書の該当箇所）。事実訂正なので、正しければ取り下げる。
+  - **取り下げる**: 修正側が**事実**を示したとき（テストが通る出力、該当コードが存在しない、仕様書の該当箇所）。事実訂正なので、正しければ取り下げる。返信したら [resolve](#6-スレッドを-resolve-する) する。
   - **維持する**: 反論が判断の相違にとどまるとき。維持されたら修正側は従う。
 
-レビュー側は PR を購読しないので、人のコメントでは起きない。ポークかチェックインで起きたら、自分の番のスレッドを引き、前回起きてから増えた PR 本体コメントと合わせて見て、**役割マーカーの無いコメント（人が書いたもの）も**修正側の返信と同じく応える。
+レビュー側は PR を購読しないので、人のコメントでは起きない。ポークかチェックインで起きたら、自分の番のスレッドを引き、前回起きてから増えた PR 本体コメントと合わせて見て、**役割マーカーの無いコメント（人が書いたもの）にも**応える。人のコメントには必ず返信する（resolve だけで済ませない）。
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> threads --pr <PR 番号> --role reviewer
