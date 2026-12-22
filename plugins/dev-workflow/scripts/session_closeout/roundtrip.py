@@ -69,7 +69,7 @@ def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
 
 def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str) -> dict[str, Any]:
     return {"name": poke_name(pr, PARTNER_ROLE[role]), "persistent_session_id": partner_id, "run_once_at": _utc(now + POKE_DELAY),
-            "initiation": "own_followup", "prompt": prompt.format(pr=pr)}
+            "initiation": "own_followup", "prompt": prompt}
 
 
 def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
@@ -90,7 +90,7 @@ def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now
         return Plan(("none", *_checkin(pr, role, 1, now)))
     if facts.poke_pending():  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    poke = _poke_line(results, o, pr, role, now, ROUND_PROMPT)
+    poke = _poke_line(results, o, pr, role, now, ROUND_PROMPT.format(pr=pr))
     return Plan((*_delete_own_checkin(facts), poke, *_checkin(pr, role, 1, now)))
 
 
@@ -101,7 +101,7 @@ def _delete_own_checkin(facts: RoundFacts) -> tuple[str, ...]:
 
 def _outside_rule(facts: RoundFacts, now: datetime) -> list[str]:
     return [f"warn {r.trigger_id or '(id を読めない)'} 名前（{r.name or '無し'}）が往復の規則の外で `end` は拾えない。往復の予約なら `delete_trigger` で手で消す（往復と無関係なら無視してよい）"
-            for r in facts.unreachable(now)]
+            for r in facts.pending_outside_rule(now)]
 
 
 def end(facts: RoundFacts, now: datetime) -> Plan:
@@ -113,9 +113,10 @@ def end(facts: RoundFacts, now: datetime) -> Plan:
 def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -> Plan:
     """マージ後の閉じ方（レビュー側）: 修正側を retro-closeout でポークし、自分のチェックインを消す。"""
     pr = facts.pr
-    if facts.poke_pending(MERGED_PROMPT.format(pr=pr)):  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
+    prompt = MERGED_PROMPT.format(pr=pr)
+    if facts.poke_pending(prompt):  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
         return end(facts, now)
-    return Plan((_poke_line(results, o, pr, "reviewer", now, MERGED_PROMPT), *end(facts, now).lines))
+    return Plan((_poke_line(results, o, pr, "reviewer", now, prompt), *end(facts, now).lines))
 
 
 def _hold_owner_merge(facts: RoundFacts) -> Plan:

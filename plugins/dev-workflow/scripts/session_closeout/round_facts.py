@@ -1,4 +1,4 @@
-"""往復の今ラウンドの事実（今の段・ポーク・未消化のチェックイン・送った確認。`end` が拾えない予約も）を、セッションの記録から 1 度だけ引く。
+"""往復の自分の側のラウンドの事実（今の段・ポーク・未消化のチェックイン・送った確認。`end` が拾えない予約も）を、セッションの記録から 1 度だけ引く。
 
 規則は 1 つ: 失敗した呼び出し（`is_error`）は無かったことにする。`roundtrip` の `close` / `wait` / `end` は、記録の読みをすべてここに任せる（判断 0008）。
 呼び出し（`transcript.Call`）は外へ出さず、予約の id・削除済み・起動済みもここで判定する。
@@ -33,7 +33,7 @@ class NoCheckin:
 
 @dataclass(frozen=True)
 class Poke:
-    """今ラウンドのポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
+    """最後の `close` 以後のポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
 
     _call: transcript.Call
 
@@ -63,10 +63,10 @@ class Reminder:
 @dataclass(frozen=True)
 class RoundFacts:
     pr: int
-    last_poke: Poke | None  # 今ラウンドの成功したポークの最後
-    poke_count: int  # 今ラウンドの成功したポークの数
+    last_poke: Poke | None  # 最後の `close` 以後の成功したポークの最後
+    poke_count: int  # 最後の `close` 以後の成功したポークの数
     _checkins: tuple[transcript.Call, ...]  # この PR の成功した `send_later`（チェックイン）。記録の順
-    _start: int  # 今ラウンドの起点: 最後の段 1 のチェックインの位置（無ければ -1）
+    _start: int  # 最後の段 1 のチェックインの位置（無ければ -1）
     _prompts_since_checkin: tuple[str, ...]  # 最後のチェックインより後の、成功したポークの本文
     _deleted: frozenset[str]  # 消した（`delete_trigger` が成功した）予約の id
     _messages: tuple[transcript.Call, ...]  # 成功した `send_message`
@@ -91,7 +91,7 @@ class RoundFacts:
         """最後のチェックインより後に、成功したポークがある（ポークまで張って止まった）。`prompt` を渡せば、本文が同じポークだけを数える。"""
         return any(prompt is None or p == prompt for p in self._prompts_since_checkin)
 
-    def unreachable(self, now: datetime) -> tuple[Reminder, ...]:
+    def pending_outside_rule(self, now: datetime) -> tuple[Reminder, ...]:
         """名前が往復の規則の外で、記録の中で消されていない、まだ起動していない `send_later`。`end` は名前の規則でしか自分の予約を探さないので拾えず、アーカイブ後に届く。
         起動時刻（結果の `fire_at`）が今より前なら起動済みで届かないので除く。読めないときは残す。"""
         out: list[Reminder] = []
@@ -113,7 +113,7 @@ class RoundFacts:
         return self._start < 0
 
     def sent_confirmation(self, partner: str) -> bool:
-        """今ラウンドに、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""
+        """最後の `close` 以後に、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""
         return any(c.line > self._start and c.input.get("session_id") == partner for c in self._messages)
 
     def own_checkin(self) -> str | NoCheckin:
@@ -139,7 +139,7 @@ class RoundFacts:
 
 
 def _round_pokes(sends: list[transcript.Call], triggers: list[transcript.Call], pr: int) -> tuple[transcript.Call, ...]:
-    """今ラウンドのポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
+    """最後の `close` 以後のポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
     1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`）。"""
     calls = sorted((*sends, *triggers), key=lambda c: c.line)
     first = [i for i, c in enumerate(calls) if c.tool == "send_later" and (n := _name_of(c)) and n.pr == pr and n.step == 1]
