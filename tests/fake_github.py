@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from conftest import SCRIPTS
 
@@ -25,9 +26,25 @@ GATE_DOC = "## CI で止めるジョブ\n\n- `gate`\n"
 PROXY_BLOCK = {"message": "This endpoint is blocked in Claude Code sessions. Use the REST shim instead."}
 
 
-def run(run_id: int, conclusion: str | None = "success", name: str = "gate") -> dict[str, object]:
+# 直近の ready 化の時刻と、その前（前サイクル）・後（今回）に始まった run の時刻。
+BEFORE_READY = "2026-01-01T00:00:00Z"
+READY_AT = "2026-01-01T00:10:00Z"
+AFTER_READY = "2026-01-01T00:10:08Z"
+
+
+def run(run_id: int, conclusion: str | None = "success", name: str = "gate", started_at: str = AFTER_READY) -> dict[str, object]:
     status = "completed" if conclusion else "in_progress"
-    return {"id": run_id, "name": name, "status": status, "conclusion": conclusion, "html_url": "u"}
+    return {"id": run_id, "name": name, "status": status, "conclusion": conclusion, "html_url": "u", "started_at": started_at}
+
+
+def old_run(run_id: int, conclusion: str | None = "success") -> dict[str, object]:
+    """直近の ready 化より前に始まった run。"""
+    return run(run_id, conclusion, started_at=BEFORE_READY)
+
+
+def issue_event(event: str, created_at: str = READY_AT) -> dict[str, object]:
+    """GET /issues/{n}/events の 1 件。"""
+    return {"id": 1, "event": event, "created_at": created_at}
 
 
 Response = tuple[int, object]
@@ -50,6 +67,8 @@ class FakeGitHub:
     check_runs_status: int = 200
     # None 以外なら、check-runs の応答の本体をこれにする（HTTP 200 のまま形が想定外の応答の再現）。
     check_runs_body: object | None = None
+    # GET /issues/<n>/events の全件（古い順）。page・per_page で切って返す。空は、最初から ready で開いた PR。
+    events: list[dict[str, object]] = field(default_factory=list)
     # GET /pulls?head=...（引数なしで PR を探す経路）。None なら open PR を 1 件返す。
     pr_search: Response | None = None
     comment_status: int = 201
@@ -104,6 +123,11 @@ class FakeGitHub:
             if self.check_runs_body is not None:
                 return 200, self.check_runs_body
             return 200, {"check_runs": self.check_runs[index]}
+        if method == "GET" and path == f"{base}/issues/{self.pr}/events":
+            query = parse_qs(urlsplit(self.requests[-1][1]).query)
+            per_page = int(query.get("per_page", ["30"])[0])
+            start = (int(query.get("page", ["1"])[0]) - 1) * per_page
+            return 200, self.events[start : start + per_page]
         if method == "GET" and path == f"{base}/pulls":
             return self.pr_search or (200, [{"number": self.pr}])
         if method == "POST" and path == "/graphql":
@@ -202,7 +226,8 @@ def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Respon
         yield f"http://127.0.0.1:{port}", seen
 
 
-def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str] | None = None, script: Path = SCRIPT) -> subprocess.CompletedProcess[str]:
-    # PRECHECK_DELAY の既定は 5 秒（本番の待ち）。待ちを見るテストは extra_env で上書きする。
+def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str | None] | None = None, script: Path = SCRIPT) -> subprocess.CompletedProcess[str]:
+    # PRECHECK_DELAY の既定は 30 秒（本番の待ち）。待ちを見るテストは extra_env で上書きする。値が None の名前は環境から外す。
     env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_PRECHECK_DELAY": "0", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
+    env = {name: value for name, value in env.items() if value is not None}
     return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, check=False, env=env, cwd=repo, timeout=60)
