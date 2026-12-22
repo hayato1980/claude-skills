@@ -8,10 +8,11 @@ argument-hint: "#NNN"
 
 引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー dispatch。手順 2 で見分ける）。
 
-このスキルは**レビュー側**として動く。往復の作法はすべて [`runbook.md`](./runbook.md) が正準。**runbook は通して読まず、手順ごとに該当節だけを `runbook_section.py` で引く**（`<base>` はこのスキルの base directory、`<根>` はその `../..`）。相手が来ないとき（`roundtrip wait`）も同様:
+このスキルは**レビュー側**として動く。往復の作法はすべて [`runbook.md`](./runbook.md) が正準。**runbook は通して読まず、手順ごとに該当節だけを `runbook_section.py` で引く**（`<base>` はこのスキルの base directory、`<根>` はその `../..`）。相手が来ないとき（`roundtrip wait`）と、GitHub への書き込みが 403 `secondary rate limit` で拒否されたときも同様:
 
 ```bash
 <根>/scripts/runbook_section.py <base>/runbook.md "相手が来ないとき"
+<根>/scripts/runbook_section.py <base>/runbook.md "二次レート制限で拒否されたとき（両側共通）"
 ```
 
 リポ固有の設定（オーナーマージの基準表・CI が走る条件・push 前に流すコマンド）は対象リポの `docs/agents/review-dialogue.md` が持つ。**無ければ、基準表を推測せず、マージに進む前に止まってユーザーに聞く。**

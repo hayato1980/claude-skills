@@ -13,7 +13,7 @@
 
 ## PR 作成後の自動レビュー dispatch
 
-`claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を待たず、subscribe してターンを終える前に行う。
+`claude/issue-<番号>` への push と draft PR 作成を終えたら、オーナーの指示を待たず、subscribe してターンを終える前に行う。PR 作成が 403 `secondary rate limit` で拒否されたら、続けて再試行せず、手順 3 のコードブロックの「書き込みが拒否された」の節を先に引いて従う。
 
 1. **相手（レビュー側）が既にいないか確かめる。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` を `bash` を前置せず実行し、判定が出るまで標準エラーの `次:` 行に従う（判定の規則は → [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。
    - `found <session_id>` → dispatch しない（2 本走ると相手を引けなくなる）。
@@ -47,6 +47,9 @@
    <根>/scripts/runbook_section.py <base>/runbook.md "相手が来ないとき"
    <根>/scripts/runbook_section.py <base>/runbook.md "6. チェックインを使い切っても thread が 0 なら人へ渡す"
    <根>/scripts/runbook_section.py <base>/runbook.md "6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる"
+
+   # GitHub への書き込み（PR 作成を含む）が 403 `secondary rate limit` で拒否された
+   <根>/scripts/runbook_section.py <base>/runbook.md "二次レート制限で拒否されたとき（両側共通）"
 
    # マージされた
    <根>/scripts/runbook_section.py <base>/runbook.md "8. マージされたら retro を回して締める"
