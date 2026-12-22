@@ -338,7 +338,7 @@ class TestBlankJobNames:
 class TestUsage:
     @pytest.mark.parametrize(
         "args",
-        [("--bogus", "7"), ("7", "8"), ("abc",), ("--skip-local-gate",), ("--skip-local-gate", "  ", "7"), ("--skip-local-gate", "--no-merge", "7")],
+        [("--bogus", "7"), ("7", "8"), ("abc",), ("--skip-local-gate",), ("--skip-local-gate", "  ", "7"), ("--skip-local-gate", "--no-merge", "7"), (), ("--no-merge",), ("--skip-local-gate", "理由"), ("",)],
     )
     def test_bad_arguments_are_usage_error_with_no_request(self, repo: Path, args: tuple[str, ...]) -> None:
         github = FakeGitHub()
@@ -470,27 +470,6 @@ class TestApiFailures:
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: api-error", 1, 0)
-
-    def test_pr_search_500_is_api_error(self, repo: Path) -> None:
-        github = FakeGitHub(pr_search=(500, {"message": "boom"}))
-        git(repo, "checkout", "-q", "-b", "claude/issue-7")
-        with serve(github) as api:
-            proc = run_script(repo, api, extra_env=FAST)
-        assert outcome(proc, github) == ("result: api-error", 1, 0)
-
-    def test_no_open_pr_for_the_branch_is_pr_not_found(self, repo: Path) -> None:
-        github = FakeGitHub(pr_search=(200, []))
-        git(repo, "checkout", "-q", "-b", "claude/issue-7")
-        with serve(github) as api:
-            proc = run_script(repo, api, extra_env=FAST)
-        assert outcome(proc, github) == ("result: pr-not-found", 1, 0)
-
-    def test_pr_found_by_branch_is_merged(self, repo: Path) -> None:
-        github = FakeGitHub()
-        git(repo, "checkout", "-q", "-b", "claude/issue-7")
-        with serve(github) as api:
-            proc = run_script(repo, api, extra_env=FAST)
-        assert outcome(proc, github) == ("result: merged", 0, 1)
 
 
 class TestHumanMessages:

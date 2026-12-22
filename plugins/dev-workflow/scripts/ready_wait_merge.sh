@@ -15,10 +15,9 @@
 # 対象リポ: 環境変数 READY_MERGE_REPO_ROOT、無ければカレントの git 作業ツリー。
 # 各リポの scripts/ci/ready_wait_merge.sh（中継）が READY_MERGE_REPO_ROOT を渡す。
 #
-# 使い方: ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] [PR番号]（下の USAGE と同じ）
+# 使い方: ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] <PR番号>（下の USAGE と同じ）
 #   --no-merge: ready 化して CI を見届け、green でもマージせずに終了コード 0 で止める
 #   （review-dialogue の 7-2a = needs-owner-merge の PR 用。マージはオーナーが行う）。
-#   PR番号 省略時は現在の git ブランチに対応する open PR を自動解決する。
 set -euo pipefail
 
 # 結果の語彙。stdout の最終行に `result: <語>` を 1 行出し、呼び出し側（runbook・SKILL）はそこで分岐する。
@@ -74,10 +73,10 @@ die() {
 }
 
 # ---- 引数の解釈 ----
-readonly USAGE='ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] [PR番号]'
+readonly USAGE='ready_wait_merge.sh [--no-merge] [--skip-local-gate "<理由>"] <PR番号>'
 
-# 形: ready_wait_merge.sh [--skip-local-gate "<理由>"] [PR番号]（順不同）。
-# 抜け道なので、理由なしは API を 1 つも呼ぶ前に拒否する（直後が無い・空・空白だけ・`--` 始まり）。
+# オプションと PR番号は順不同。
+# --skip-local-gate は抜け道なので、理由なしは API を 1 つも呼ぶ前に拒否する（直後が無い・空・空白だけ・`--` 始まり）。
 PR_NUMBER=""
 SKIP_LOCAL_GATE_REASON=""
 NO_MERGE=false
@@ -111,9 +110,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 readonly SKIP_LOCAL_GATE_REASON NO_MERGE
-if [ -n "$PR_NUMBER" ] && ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+if [ -z "$PR_NUMBER" ]; then
+  die usage-error "PR番号を指定してください（使い方: ${USAGE}）"
+fi
+if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
   die usage-error "PR番号は数字で指定してください: '${PR_NUMBER}'"
 fi
+readonly PR_NUMBER
 
 # `cd` は `CDPATH` の export や関数/エイリアス上書きで解決先を印字したり別所へ飛んだりする。
 # 隣のスクリプトを確実に指すため、この形で解決する。
@@ -385,17 +388,6 @@ _baseline_from_last_ready() {
   set -e
   [ "$judge_exit" -eq 0 ] || die judge-error "baseline の計算が想定外の終了コードです: ${judge_exit}"
 }
-
-# ---- PR 番号の解決 ----
-if [ -z "$PR_NUMBER" ]; then
-  branch=$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)
-  _call_or_die "PR検索に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/pulls?head=${OWNER}:${branch}&state=open"
-  PR_NUMBER=$(printf '%s' "$API_BODY" | jq -r '.[0].number // empty')
-  if [ -z "$PR_NUMBER" ]; then
-    die pr-not-found "ブランチ '${branch}' に対応する open PR が見つかりません。PR番号を引数で指定してください。"
-  fi
-fi
-readonly PR_NUMBER
 
 echo "対象PR: #${PR_NUMBER}"
 

@@ -69,8 +69,6 @@ class FakeGitHub:
     check_runs_body: object | None = None
     # GET /issues/<n>/events の全件（古い順）。page・per_page で切って返す。空は、最初から ready で開いた PR。
     events: list[dict[str, object]] = field(default_factory=list)
-    # GET /pulls?head=...（引数なしで PR を探す経路）。None なら open PR を 1 件返す。
-    pr_search: Response | None = None
     comment_status: int = 201
     merge_sha: str = ""
     graphql: Response = (200, {"data": {"markPullRequestReadyForReview": {"pullRequest": {"number": 7, "isDraft": False}}}})
@@ -128,8 +126,6 @@ class FakeGitHub:
             per_page = int(query.get("per_page", ["30"])[0])
             start = (int(query.get("page", ["1"])[0]) - 1) * per_page
             return 200, self.events[start : start + per_page]
-        if method == "GET" and path == f"{base}/pulls":
-            return self.pr_search or (200, [{"number": self.pr}])
         if method == "POST" and path == "/graphql":
             return self.graphql
         if method == "POST" and path == f"{base}/pulls/{self.pr}/ccr/ready_for_review":
