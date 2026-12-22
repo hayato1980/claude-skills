@@ -34,6 +34,10 @@ REMOTE_URL_FORMS = (
 UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
 
 
+# `\n` のほかに `str.splitlines()` が割る文字のうち、JSON の文字列がエスケープせずに含められるもの（#525）。
+UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
+
+
 # フェンスの規則の細部（開き・閉じの組）。`agent_doc.sh` と `check_agent_headings.py` の 2 つのテストが同じ表を使う。
 # 規則そのもの（`runbook_section.lines`）の正しさは test_runbook_section.py が持ち、ここは「利用側がその規則で読む」ことの確認用。
 # 閉じる組: 開きと閉じの後ろの行はフェンスの外に戻る。

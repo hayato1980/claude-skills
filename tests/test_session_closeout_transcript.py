@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import UNESCAPED_BREAKS
 
 from session_closeout import transcript
 
@@ -75,10 +76,6 @@ def test_calls_carry_the_position_of_their_result_line_in_the_whole_record_even_
 def test_after_an_unknown_uuid_is_an_error() -> None:
     with pytest.raises(ValueError, match="起点 nope"):
         transcript.Record.from_lines(_lines(_use("a", "get_session"))).after("nope")
-
-
-# `\n` のほかに `str.splitlines()` が割る文字のうち、JSON の文字列がエスケープせずに含められるもの（#525）。
-UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
 
 
 @pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)

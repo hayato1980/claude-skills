@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from conftest import HOOKS
+from conftest import HOOKS, UNESCAPED_BREAKS
 from stub_github import gate_github
 
 import json
@@ -38,8 +38,7 @@ def test_trim_keeps_only_the_listed_fields_and_the_paging() -> None:
     assert (page.has_more, page.last_id) == (True, "session_a")
 
 
-# `\n` のほかに `str.splitlines()` が割る文字のうち、JSON の文字列がエスケープせずに含められるもの（#525）。
-@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"], ids=ascii)
+@pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)
 def test_trim_reads_a_row_with_a_unicode_break_inside_a_string(char: str) -> None:
     body = {"data": [{**ROW, "title": f"a{char}b"}], "has_more": False}
     text = f'<other-session id="x">\r\n{json.dumps({"ccr": body}, ensure_ascii=False)}\r\n</other-session>'

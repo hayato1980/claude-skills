@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from conftest import UNESCAPED_BREAKS
 
 from session_closeout import results
 
@@ -157,10 +158,6 @@ def test_trigger_id_is_read_from_create_trigger_and_send_later_results(text: str
 
 def test_trigger_id_is_none_when_the_result_has_none() -> None:
     assert results.read_trigger_id("ok") is None
-
-
-# `\n` のほかに `str.splitlines()` が割る文字のうち、JSON の文字列がエスケープせずに含められるもの（#525）。
-UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
 
 
 @pytest.mark.parametrize("char", UNESCAPED_BREAKS, ids=ascii)
