@@ -2,9 +2,10 @@
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`hold owner-merge`（`wait --owner-merge-pending`。オーナーのマージ待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
+`hold owner-merge` / `hold owner`（修正側の `wait`。オーナー待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 `end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
+修正側の `wait` は毎回 PR のラベルを読み、`needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して段を進め、段を使い切っていたら終了コード 1（打ち切りにしない）。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が最初に失敗した行で止め、残りは呼ばずに同じサブコマンドを再実行する（拒否を含む）。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。失敗が常に最後の行になるので、`wait` が前の段を消さずに次の段を張る前提も崩れない。
@@ -15,7 +16,9 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
@@ -35,6 +38,8 @@ from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
 PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
+# PR のラベル → 修正側の `wait` がオーナー待ちと判定したときに出す行。両方付いていれば先の行。
+OWNER_WAIT_LABELS = {"needs-owner-merge": "hold owner-merge", "ready-for-human": "hold owner"}
 ROUND_PROMPT = "PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"
 MERGED_PROMPT = "PR #{pr} がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
 
@@ -119,9 +124,9 @@ def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -
     return Plan((_poke_line(results, o, pr, "reviewer", now, prompt), *end(facts, now).lines))
 
 
-def _hold_owner_merge(facts: RoundFacts) -> Plan:
-    """オーナーのマージ待ち: 次の段を張らず、自分の最後のチェックインを消して待機を示す（起きるのは購読の merged イベント）。"""
-    return Plan((*_delete_own_checkin(facts), "hold owner-merge"))
+def _hold(facts: RoundFacts, line: str) -> Plan:
+    """オーナー待ち: 次の段を張らず、自分の最後のチェックインを消して待機を示す（起きるのは購読の PR イベントと相手のポーク）。"""
+    return Plan((*_delete_own_checkin(facts), line))
 
 
 def wait(results: Results, facts: RoundFacts, role: str, now: datetime, count_open_threads: Callable[[], int]) -> Plan:
@@ -172,8 +177,8 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割")
     ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
-    ap.add_argument("--open-threads", type=int, default=None, help="`wait` 用。未対応のレビュー thread の数（段を使い切ったとき、1 以上なら相手に確かめる）。付けなければ `wait` が PR のスレッドから自分で数える（`resolved=false` で承認依頼スレッドを除く）")
-    ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。PR に `needs-owner-merge` が付き、未対応のスレッドが無い（承認依頼スレッドを除く）とき付ける。次の段を張らず、最後のチェックインを消して待つ")
+    ap.add_argument("--open-threads", type=int, default=None, help="`wait` 用。未対応のレビュー thread の数（0 で待ちのラベルが付いていればオーナー待ち。段を使い切ったとき 1 以上なら相手に確かめる）。付けなければ `wait` が PR のスレッドから自分で数える（`resolved=false` で承認依頼スレッドを除く）")
+    ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。付けなくても `wait` がラベルとスレッドを読んで判定する。付ければ読まずに `hold owner-merge`（次の段を張らず、最後のチェックインを消して待つ）")
     ap.add_argument("--merged", action="store_true", help="`end` をレビュー側（--role reviewer）で、マージを確かめたあとに呼ぶときだけ。修正側を retro-closeout でポークし、自分のチェックインを消す")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
@@ -206,7 +211,9 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         if args.action == "end":
             return results, lambda r: end(facts, now)
         if args.owner_merge_pending:
-            return results, lambda r: _hold_owner_merge(facts)
+            return results, lambda r: _hold(facts, OWNER_WAIT_LABELS["needs-owner-merge"])
+
+        @functools.cache
         def count_open_threads() -> int:
             if args.role == "reviewer":
                 return 0  # レビュー側は数えない（`--open-threads` も付けられない）
@@ -214,6 +221,23 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
                 return args.open_threads
             return count_open(make_github(env.repo).review_threads(args.pr))
 
+        def owner_wait() -> str | None:
+            """修正側がオーナー待ちなら出す行。待ちのラベルが無ければスレッドは読まない。"""
+            if args.role != "fixer":
+                return None
+            try:
+                labels = make_github(env.repo).pull_labels(args.pr)
+                line = next((line for label, line in OWNER_WAIT_LABELS.items() if label in labels), None)
+                return line if line and count_open_threads() == 0 else None
+            except ValueError as e:
+                if advance(facts.last_step()) is None:  # 読めないまま打ち切ると、オーナー待ちの PR を「相手が来ない」扱いにする
+                    raise
+                print(f"オーナー待ちかを確かめられないので段を進める: {e}", file=sys.stderr)
+                return None
+
+        hold = owner_wait()
+        if hold:
+            return results, lambda r: _hold(facts, hold)
         return results, lambda r: wait(r, facts, args.role, now, count_open_threads)
 
     return launch(args, setup, with_verdict_steps=True)

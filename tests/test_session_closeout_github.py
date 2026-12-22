@@ -60,6 +60,14 @@ def test_pull_request_state_is_read_with_its_head_branch() -> None:
     assert (pr.number, pr.state, pr.merged, pr.draft, pr.head) == (3, "closed", True, False, "claude/issue-72")
 
 
+def test_pull_request_labels_are_read_by_name() -> None:
+    row = {**PR_ROW, "labels": [{"id": 1, "name": "needs-owner-merge"}, {"id": 2, "name": "bug"}]}
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, _):
+        labels = github.RestGitHub(REPO, "tok", api=api).pull_labels(3)
+
+    assert labels == {"needs-owner-merge", "bug"}
+
+
 def test_pull_request_body_is_empty_when_the_pr_has_none() -> None:
     with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "body": None})}) as (api, _):
         assert github.RestGitHub(REPO, "tok", api=api).pull_body(3) == ""
