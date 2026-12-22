@@ -20,4 +20,4 @@
 mcp__claude-code-remote__set_session_tags(session_ids=["<自分の session id>"], add=["pr-<PR番号>"])
 ```
 
-付けないと、レビュー側が相手を引けず、往復が片方向になる。dispatch したあとは [child-review-dispatch.md](./child-review-dispatch.md) 手順 3 のコードブロックに従い、場面ごとに runbook の節を引く。
+付けないと、レビュー側が相手を引けず、往復が片方向になる。dispatch したあとは [child-review-dispatch.md](../review-dialogue/child-review-dispatch.md) 手順 3 のコードブロックに従い、場面ごとに runbook の節を引く。
