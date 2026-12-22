@@ -11,15 +11,18 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from conftest import HOOKS, PLUGIN, SCRIPTS
+from conftest import HOOKS, PLUGIN
+from fake_github import serve_routes
+from gitrepo import git
 from relays import HOOK_NAMES
 
+from pr_creation import render
+from pr_creation.__main__ import MANUAL
 from runbook_section import read_section
 
 DISPATCH_HOOK = HOOKS / "impl" / "pr-review-dispatch.sh"
@@ -123,7 +126,7 @@ class TestPrReviewDispatchHook:
             (bindir / tool).symlink_to(found)
         proc = run_dispatch(mcp_payload("claude/issue-1"), env_path=str(bindir))
         assert proc.returncode == 1
-        assert "python3" in proc.stderr
+        assert "python3" in proc.stderr and MANUAL in proc.stderr
         assert proc.stdout.strip() == ""
 
     def test_a_module_of_the_same_name_in_the_cwd_is_not_picked_up(self, tmp_path: Path) -> None:
@@ -392,14 +395,29 @@ class TestTddSeamPolicyRepoSpecificFlows:
         assert "最初の push の前に" in ctx and "push 前に流すコマンド" in ctx and self.PUSH_LINE in ctx
 
 
+class TestTddSeamPolicyOnAMergedBranch:
+    """ブランチの PR がマージ済みなら、振り返りで参照に呼んだスキルには何も差し込まない。"""
+
+    @pytest.mark.parametrize("merged_at, injected", [("2026-01-01T00:00:00Z", False), (None, True)])
+    def test_the_pr_state_is_read_from_the_origin_repo(self, tmp_path: Path, merged_at: str | None, injected: bool) -> None:
+        repo = make_repo(tmp_path / "r", "claude/issue-570")
+        git(repo, "remote", "add", "origin", "https://github.com/acme/widgets")
+        pull = {"number": 1, "state": "closed", "merged_at": merged_at, "draft": False}
+        routes = {("GET", "/repos/acme/widgets/issues/570"): (200, {"state": "closed"}),
+                  ("GET", "/repos/acme/widgets/pulls"): (200, [pull])}
+        with serve_routes(routes) as (api, seen):
+            proc = run_seam("mattpocock-skills:writing-for-agents", cwd=repo,
+                            env_extra={"GITHUB_API_URL": api, "GH_TOKEN": "t", "no_proxy": "127.0.0.1"})
+        assert (proc.returncode, bool(proc.stdout)) == (0, injected)
+        assert any("head=acme%3Aclaude%2Fissue-570" in r.path for r in seen)
+
+
 RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
 
 
 def rendered_reminder(issue: int) -> str:
-    """tdd-seam-policy が差し込むはずの dispatch 文。正本（pr_creation の render サブコマンド）に直接聞く。"""
-    proc = subprocess.run([sys.executable, "-m", "pr_creation", "render", "--plugin-root", str(PLUGIN), "--issue", str(issue)],
-                          cwd=SCRIPTS, capture_output=True, text=True, check=True)
-    return proc.stdout.strip()
+    """tdd-seam-policy が差し込むはずの dispatch 文（正本は pr_creation の render）。"""
+    return render(issue, str(PLUGIN), read_section(RUNBOOK, "hook が差し込む最低限").strip(), pr_created=False)
 
 
 class TestTddSeamPolicyReusesTheDispatchRendering:
@@ -435,8 +453,6 @@ class TestTddSeamPolicyReusesTheDispatchRendering:
             (bindir / tool).symlink_to(found)
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"),
                         env_extra={"PATH": str(bindir)})
-        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert proc.returncode == 0
-        assert "tdd-seam-policy" in proc.stderr
-        assert "child-review-dispatch.md" in ctx and "対象 issue: #74" in ctx
-        assert "counterpart" not in ctx  # 手順の文面は写さない
+        assert (proc.returncode, proc.stdout) == (1, "")
+        assert "tdd-seam-policy: python3" in proc.stderr and "child-tdd-seam.md" in proc.stderr
+        assert MANUAL in proc.stderr

@@ -15,8 +15,11 @@
 # 防ぎたい「レビューが dispatch されないまま止まる」がそのまま起きる。入力が読めない・判定対象外は何も出さず exit 0。
 set -uo pipefail
 
+# 中継に渡す根は、この hook 自身の置き場から組み立てる（CLAUDE_PLUGIN_ROOT は旧版のプロセスで旧版を指すので信じない）。
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "pr-review-dispatch: python3 が見つからないため判定できません。head が claude/issue-<N> の PR を作ったなら、dev-workflow の skills/review-dialogue/child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。" >&2
+  echo "pr-review-dispatch: python3 が見つからないため判定できません。$(<"$root/scripts/pr_creation/manual.md")" >&2
   exit 1
 fi
 
@@ -26,8 +29,5 @@ input="$(cat)"
 case "$input" in
   *'"tool_name":"Bash"'* | *'"tool_name": "Bash"'*) case "$input" in *pulls*) ;; *) exit 0 ;; esac ;;
 esac
-
-# 中継に渡す根は、この hook 自身の置き場から組み立てる（CLAUDE_PLUGIN_ROOT は旧版のプロセスで旧版を指すので信じない）。
-root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 printf '%s' "$input" | { cd "$root/scripts" && python3 -m pr_creation hook --plugin-root "$root"; }
