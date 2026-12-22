@@ -428,6 +428,14 @@ def test_wait_on_a_ready_for_human_pr_with_open_threads_still_asks_the_partner(t
     assert _do(out[0])[0] == "send_message" and _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4"
 
 
+def test_wait_on_a_pr_with_both_labels_does_not_say_it_waits_only_for_a_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_c1"), START])
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49",
+                            pull_labels=_labelled("needs-owner-merge", "ready-for-human"), review_threads=_fetching([]))
+    assert (rc, out[-1]) == (0, "hold owner")
+
+
 def _unreadable(pr: int) -> frozenset[str]:
     raise ValueError("PR #95 のラベルを取れない")
 
@@ -443,6 +451,13 @@ def test_wait_keeps_climbing_the_ladder_when_the_labels_cannot_be_read(tmp_path:
 def test_wait_hands_off_instead_of_giving_up_when_the_labels_cannot_be_read_at_the_last_step(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable, review_threads=_fetching([]))
+    assert (rc, out) == (1, []) and "PR #95 のラベルを取れない" in err
+
+
+def test_wait_hands_off_instead_of_saying_the_partner_is_gone_when_the_labels_cannot_be_read(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("FAILED", "auto_disabled_session_gone")))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable)
     assert (rc, out) == (1, []) and "PR #95 のラベルを取れない" in err
 
