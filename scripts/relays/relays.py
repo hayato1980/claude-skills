@@ -17,7 +17,6 @@ class CiRelay(TypedDict):
     outputs: list[str]
     script: str  # プラグインの scripts/ にある呼び先
     repo_root_env: str  # 呼び先へ渡す REPO_ROOT の環境変数名
-    plugin_root_option: bool  # 先頭の --plugin-root を受けるか
     header: str  # 冒頭のコメント（set -euo pipefail の直前まで）
 
 
@@ -49,7 +48,7 @@ SESSION_CLOSEOUT_HEADER = """\
 # プラグイン本体の場所は、先頭に `--plugin-root <dir>` があればその版（スキルが読み込まれた版と同じものを呼ぶため）、
 # 無ければ ~/.claude/plugins/installed_plugins.json から探す。<dir> は
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/<マーケット>/dev-workflow/<版> でなければ止める。
-# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [@@SUBCOMMANDS@@] <保存ファイル>... [...]  （先頭の語が無ければ締めの判定）
+# 使い方: scripts/ci/session_closeout.sh [--plugin-root <dir>] [引数...]  （引数はそのまま本体へ渡す。サブコマンドの一覧は --help）
 """
 
 RELAYS: list[Relay] = [
@@ -59,7 +58,6 @@ RELAYS: list[Relay] = [
         "outputs": ["plugins/dev-workflow/templates/ready_wait_merge.sh", "scripts/ci/ready_wait_merge.sh"],
         "script": "ready_wait_merge.sh",
         "repo_root_env": "READY_MERGE_REPO_ROOT",
-        "plugin_root_option": True,
         "header": READY_WAIT_MERGE_HEADER,
     },
     {
@@ -67,7 +65,6 @@ RELAYS: list[Relay] = [
         "outputs": ["plugins/dev-workflow/templates/session_closeout.sh", "scripts/ci/session_closeout.sh"],
         "script": "session_closeout.sh",
         "repo_root_env": "SESSION_CLOSEOUT_REPO_ROOT",
-        "plugin_root_option": True,
         "header": SESSION_CLOSEOUT_HEADER,
     },
 ]
