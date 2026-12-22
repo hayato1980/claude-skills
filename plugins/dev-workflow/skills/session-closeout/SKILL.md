@@ -82,13 +82,13 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 [`landing.md`](./landing.md)「2. 着地先を決める」「3. 承認表を出す」に従う。
 
-後続の issue を dispatch するかどうか・どのフローかは、[`create-ccw-session`](../create-ccw-session/flow-proposal.md) の「フロー案の出し方」で issue ごとに案を出し、`gate`（フロー語の実在・重複セッション等）も同スキルどおり通す。
+後続の issue を dispatch するかどうか・どのフローかは、[`create-ccw-session`](../create-ccw-session/flow-proposal.md) の「フロー案の出し方」で issue ごとに案を出し、`gate`（フロー語の実在・重複セッション等）も同スキルどおり通す。承認表の dispatch 行の model と effort は、[`dispatch-args`](../create-ccw-session/create-session-args.md#create_session-の引数) の出力から写す（まだ起票していない issue の行は、`--issue` を付けずに流す）。
 
 ### 6. OK が出た行だけを、この順で実行する
 
 1. **コメント**（**記録**の再発コメントを含む。書き方は [`landing.md`](./landing.md)「4. 書き込む」）
 2. **起票**（**記録**の新規観察 issue を含む。書き方は同上）。採番された番号を、その issue を指す dispatch 行に入れる
-3. **dispatch**（`mcp__claude-code-remote__create_session`）。引数（`title` / `tags` / `prompt` / `model` / `source_url` / `outcome_branch`）は [`create-ccw-session`](../create-ccw-session/create-session-args.md) の「`create_session` の引数」に従う。ここで書き写さない
+3. **dispatch**（`mcp__claude-code-remote__create_session`）。issue の番号が決まってから [`dispatch-args`](../create-ccw-session/create-session-args.md#create_session-の引数) を流し、`do` 行の引数のまま呼ぶ
 4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
 アーカイブを最後に回すのは、コンテナが解放されて取りこぼした知見を拾い直せなくなるため。
@@ -108,5 +108,5 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
 | 重複を確かめる | → [`landing.md`](./landing.md)「重複の確認」 |
 | 着地させる | `gh api repos/{owner}/{repo}/issues/<番号>/comments`（コメント）、`issues`（起票）、`issues/<番号>/labels`（ラベル） |
-| dispatch する | `create_session`（引数は `create-ccw-session`） |
+| dispatch する | `create_session`（引数は `session_closeout.sh dispatch-args` の出力） |
 | 片付ける | `archive_session`（戻すときは `unarchive_session`） |

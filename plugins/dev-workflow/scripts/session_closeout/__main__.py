@@ -43,6 +43,7 @@ SUBCOMMANDS: dict[str, Inputs] = {
     "events": _argv,
     "dispatch-record": _argv_github,
     "gate": _argv_github,
+    "dispatch-args": _argv_github,
 }
 
 

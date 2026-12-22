@@ -20,6 +20,10 @@ class GitHub(Protocol):
         """issue の state・作成時刻と、head が `claude/issue-<番号>` の PR 一覧。コメントは読まない。"""
         ...
 
+    def issue_title(self, number: int) -> str:
+        """issue のタイトル。番号が PR なら `ValueError`。"""
+        ...
+
     def dispatch_records(self, number: int) -> tuple[DispatchRecord, ...]:
         """issue のコメントにある dispatch の記録（古い順）。読むのは `gate` だけ。"""
         ...

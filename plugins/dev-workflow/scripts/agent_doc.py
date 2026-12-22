@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """利用側リポの docs/agents/*.md を、契約（agent-headings.json）に沿って読む。読み取りの規則はここ 1 か所が持つ。
 
-呼び手は次の 2 つだけを使う（規則の中身は呼び手に見せない）。
+呼び手は次だけを使う（規則の中身は呼び手に見せない）。
   read     文書と見出しから、値の列を読む（`agent_doc.sh`・hook が使う）
   missing  spec と根から、足りない見出しを数える（`check-agent-headings` の checker が使う）
+  section_lines / bullet_value  節の行と、箇条書き 1 行の値（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
 
 規則（両方に同じに効く）:
   - 見出しは「## 」で始まる行の完全一致（行末の空白・CR は不一致）。節は次の「## 」行で終わる（「### 」では終わらない）。
@@ -156,8 +157,8 @@ def _values(body: list[list[str]], key: str | None) -> list[str]:
     return out
 
 
-def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]:
-    """`doc` の見出し `heading`（と旧い名前）の節から、値を文書の順に読む。読めなければ ReadError。"""
+def _section(doc: Path, heading: str, spec: Path) -> tuple[Entry, list[list[str]] | None]:
+    """見出しを持つ spec の 1 ファイル分と、節の本文。任意のファイル・見出しが無ければ本文は None、必須が無ければ ReadError。"""
     try:
         entries = load_spec(spec)
     except SpecError as exc:
@@ -167,17 +168,35 @@ def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]
         raise ReadError(3, f"agent-headings.json に無い見出しです: {heading}")
     if not doc.is_file():
         if owner.optional:
-            return []  # ファイル単位の任意: 設定の無いリポは何もしない
+            return owner, None  # ファイル単位の任意: 設定の無いリポは何もしない
         raise ReadError(1, f"設定ファイルがありません: {doc}")
     body = _sections(_outside_fences(doc), owner.names_for(heading))
-    if body is None:
-        if heading in owner.optional_headings:
-            return []  # 設定の無いリポは何もしない
+    if body is None and heading not in owner.optional_headings:  # 任意の見出し: 設定の無いリポは何もしない
         raise ReadError(1, f"{doc} に『## {heading}』の見出しがありません")
+    return owner, body
+
+
+def read_values(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str]:
+    """`doc` の見出し `heading`（と旧い名前）の節から、値を文書の順に読む。読めなければ ReadError。"""
+    owner, body = _section(doc, heading, spec)
+    if body is None:
+        return []
     values = _values(body, owner.value_keys.get(heading))
     if not values:
         raise ReadError(1, f"{doc} に『## {heading}』の見出しはありますが、値（{_shape(owner.value_keys.get(heading))}）がありません")
     return values
+
+
+def section_lines(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[str] | None:
+    """節のフェンスの外の行（行末の改行・空白を落とす）。任意の見出しが無ければ None。節が空でも読めたことにする。"""
+    body = _section(doc, heading, spec)[1]
+    return None if body is None else [line.rstrip() for section in body for line in section]
+
+
+def bullet_value(line: str) -> str | None:
+    """箇条書き 1 行 ``- `x` `` の値。その形でなければ None。"""
+    m = _BULLET.match(line)
+    return m.group(1) if m else None
 
 
 def _shape(key: str | None) -> str:

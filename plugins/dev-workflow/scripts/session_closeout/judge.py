@@ -21,6 +21,7 @@ class PullRequest:
     merged: bool
     draft: bool
     head: str = ""  # head ブランチ名（PR 束の役割判定に使う）
+    title: str = ""  # PR を 1 本で引いたときだけ入る
 
 
 @dataclass(frozen=True)

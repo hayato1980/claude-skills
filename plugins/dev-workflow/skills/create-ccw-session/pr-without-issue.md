@@ -5,14 +5,13 @@
 - **門は PR のラベルで行う。** PR にラベルが無いのは「止めて聞く」に当てない（オーナー自身が出した成果物で、triage の対象ではない）。「dispatch しない」「止めて聞く」のラベルが付いているときだけ止める。
 - **`gate` は流さない**（`--flow` は issue 用）。
 
-`create_session` の引数のうち、次の 4 つを差し替える。ほかは [`create-session-args.md`](./create-session-args.md#create_session-の引数) の表と同じ。
+`create_session` の引数は [`create-session-args.md`](./create-session-args.md#create_session-の引数) のとおりスクリプトで作る。`--issue` の代わりに `--pr` を渡す（`review-dialogue` だけ）:
 
-| 引数 | 値 |
-|---|---|
-| `title` | `PR #<番号> [review-dialogue] <PR タイトル逐語>` |
-| `tags` | `["review-dialogue", "pr-<PR番号>", "<第 3 要素>"]` |
-| `prompt` | ``PR #<PR番号> に取り組む。Skill ツールで `dev-workflow:review-dialogue` を引数 `#<PR番号>` で発動する。``（読み替えの指示は書かない） |
-| `source_revision` / `outcome_branch` | PR の head ブランチ名そのもの（`gh api repos/{owner}/{repo}/pulls/<PR番号>` の `head.ref`） |
+```bash
+scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --pr <PR番号> --flow review-dialogue [--tag <第3要素>]
+```
+
+`<根>` はプラグインの根の絶対パス。出力の引数は書き足さず、そのまま呼ぶ（読み替えの指示も足さない）。
 
 **修正側はこのセッション自身**（役割は PR に対する立場に宿る）。`create_session` の前に、自分へ `pr-<PR番号>` タグを付ける。自分の id は `get_session()`（`session_id` 省略）で読む:
 

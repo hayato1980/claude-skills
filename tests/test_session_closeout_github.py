@@ -147,3 +147,20 @@ def test_from_env_without_a_token_is_a_value_error(monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     with pytest.raises(ValueError, match="GH_TOKEN"):
         github.from_env(REPO)
+
+
+def test_the_issue_title_is_read_verbatim() -> None:
+    with serve_routes({ISSUE: (200, {"title": "feat: 題 `x`"})}) as (api, _):
+        assert github.RestGitHub(REPO, "tok", api=api).issue_title(72) == "feat: 題 `x`"
+
+
+def test_a_pull_request_number_is_not_an_issue() -> None:
+    # GitHub の issues API は PR も返す（`pull_request` キーつき）。
+    with serve_routes({ISSUE: (200, {"title": "t", "pull_request": {"url": "u"}})}) as (api, _):
+        with pytest.raises(ValueError, match="#72.*--pr"):
+            github.RestGitHub(REPO, "tok", api=api).issue_title(72)
+
+
+def test_pull_request_is_read_with_its_title() -> None:
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "title": "PR の題"})}) as (api, _):
+        assert github.RestGitHub(REPO, "tok", api=api).pull(3).title == "PR の題"
