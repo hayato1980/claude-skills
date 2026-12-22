@@ -26,12 +26,14 @@ class StubGitHub:
         dispatch_records: Callable[[int], tuple[DispatchRecord, ...]] | None = None,
         issue_title: Callable[[int], str] | None = None,
         pull: Callable[[int], PullRequest] | None = None,
+        pull_labels: Callable[[int], frozenset[str]] | None = None,
         pull_body: Callable[[int], str] | None = None,
         review_threads: Callable[[int], list[ReviewThread]] | None = None,
         post_comment: Callable[[int, str], None] | None = None,
     ) -> None:
         self._issue, self._dispatch_records, self._pull = issue, dispatch_records, pull
         self._pull_body, self._review_threads, self._post_comment = pull_body, review_threads, post_comment
+        self._pull_labels = pull_labels
         self._issue_title = issue_title
 
     def issue(self, number: int) -> IssueState:
@@ -49,6 +51,10 @@ class StubGitHub:
     def pull(self, number: int) -> PullRequest:
         assert self._pull is not None, "PR を読むはずがない"
         return self._pull(number)
+
+    def pull_labels(self, number: int) -> frozenset[str]:
+        assert self._pull_labels is not None, "PR のラベルを読むはずがない"
+        return self._pull_labels(number)
 
     def pull_body(self, number: int) -> str:
         assert self._pull_body is not None, "PR の本文を読むはずがない"
