@@ -74,7 +74,7 @@ class TestPrReviewDispatchHook:
         ctx = dispatch_context(run_dispatch(mcp_payload("claude/issue-1429")))
         assert "PR 作成後の自動レビュー dispatch" in ctx
         assert "#1429" in ctx and "claude/issue-1429" in ctx
-        path = HOOKS.parent / "skills" / "create-ccw-session" / "child-review-dispatch.md"
+        path = HOOKS.parent / "skills" / "review-dialogue" / "child-review-dispatch.md"
         assert str(path) in ctx and path.is_file()
         assert f"scripts/ci/session_closeout.sh --plugin-root {PLUGIN} counterpart --want reviewer --issue 1429" in ctx
         assert "`/code-review` は回さない" in ctx
@@ -263,7 +263,7 @@ class TestTddSeamPolicy:
         proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-1"),
                         env_extra={"CLAUDE_PLUGIN_ROOT": str(root)})
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        for rel in ("skills/create-ccw-session/child-tdd-seam.md", "skills/create-ccw-session/child-review-dispatch.md",
+        for rel in ("skills/review-dialogue/child-tdd-seam.md", "skills/review-dialogue/child-review-dispatch.md",
                     "skills/review-dialogue/standards.md"):
             path = root / rel
             assert str(path) in ctx

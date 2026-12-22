@@ -20,7 +20,7 @@ from .render import render
 
 RULES_HEADING = "hook が差し込む最低限"
 PROG = {"hook": "pr-review-dispatch", "render": "tdd-seam-policy"}  # stderr の接頭辞は呼び出し側の hook 名に合わせる
-MANUAL = "create-ccw-session スキルの child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。"
+MANUAL = "dev-workflow の skills/review-dialogue/child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。"
 
 
 def _read_file(path: str) -> str | None:

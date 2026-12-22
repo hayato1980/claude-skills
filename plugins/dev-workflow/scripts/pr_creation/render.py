@@ -16,7 +16,7 @@ def render(issue: int, plugin_root: str, rules: str | None, *, pr_created: bool 
     else:
         lead, verb = f"あなたは claude/issue-{issue} の draft PR を作成した実装セッションである。subscribe してターンを終える前に、", "今すぐ"
     msg = lead
-    msg += f"オーナーの指示を待たず、create-ccw-session スキル（dev-workflow）の {plugin_root}/skills/create-ccw-session/child-review-dispatch.md の「PR 作成後の自動レビュー dispatch」を"
+    msg += f"オーナーの指示を待たず、{plugin_root}/skills/review-dialogue/child-review-dispatch.md の「PR 作成後の自動レビュー dispatch」を"
     msg += f"{verb}実行せよ（対象 issue: #{issue}、ブランチ claude/issue-{issue}）。"
     if not pr_created:
         msg += f"作業が途中の draft として作るなら、題の先頭に `{WIP_MARK}` を付ける（付けると、作ったあとの差し込み文は「完了したと判断したら」実行する形になる）。"

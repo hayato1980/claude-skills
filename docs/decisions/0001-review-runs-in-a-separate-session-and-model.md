@@ -23,7 +23,7 @@ CI の自動 code review を置かない構成では、レビューは対話セ�
    書かれていない）。
 8. **head が `claude/issue-<番号>` の PR を作ったセッション（dispatch された子）は、PR を作ったらレビュー dispatch を
    実装セッション自身が行う。** 禁止しているのは自己レビュー（`/review-dialogue` を自分の会話内で実行すること。上流 `code-review` を包む器でも、
-   読むのは同じセッション・同じモデルになる）であって、レビューを行う別セッションを起動することは別の操作。手順は `create-ccw-session` の `child-review-dispatch.md`。hook（`pr-review-dispatch`）が PR 作成直後にこれを
+   読むのは同じセッション・同じモデルになる）であって、レビューを行う別セッションを起動することは別の操作。手順は `review-dialogue` の `child-review-dispatch.md`。hook（`pr-review-dispatch`）が PR 作成直後にこれを
    思い出させる。当初は `tdd` だけを対象にしていたが、hook は PR 作成時にしか動かないので「PR を作るとは限らない」は
    絞る理由にならず、`diagnosing-bugs` 等の PR がレビューされないまま止まった。判定は prompt ではなく PR の head ブランチ
    （`claude/issue-<番号>`）で行う: `create_session` は `/` で始まる prompt を拒むので dispatch した子の prompt は文章形になり、
