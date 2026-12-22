@@ -237,3 +237,31 @@ def test_passes_on_plugin_links_that_stay_inside_the_plugin_root(tmp_path: Path)
     write(tmp_path, "plugins/p/README.md", "# p\n")
     proc = run(tmp_path)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_fails_on_a_link_through_a_repository_blob_url_to_a_missing_file(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/skills/s/runbook.md", f"[実測]({URL}/docs/research/無い記録.md)\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "plugins/p/skills/s/runbook.md" in proc.stderr and "無い記録.md" in proc.stderr
+
+
+def test_fails_on_a_link_through_a_repository_blob_url_to_a_missing_heading(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/a.md", f"[x]({URL}/docs/b.md#無い見出し)\n")
+    write(tmp_path, "docs/b.md", "## 有る見出し\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 1
+    assert "plugins/p/a.md" in proc.stderr and "無い見出し" in proc.stderr
+
+
+def test_passes_on_a_plugin_link_through_a_repository_blob_url_outside_the_plugin_root(tmp_path: Path) -> None:
+    write(tmp_path, "plugins/p/a.md", f"[x]({URL}/docs/b.md#有る見出し) [y]({URL}/docs/b.md)\n")
+    write(tmp_path, "docs/b.md", "## 有る見出し\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_link_through_another_repositorys_blob_url_is_not_read(tmp_path: Path) -> None:
+    write(tmp_path, "docs/a.md", "[x](https://github.com/mattpocock/skills/blob/main/docs/missing.md#x)\n")
+    proc = run(tmp_path)
+    assert proc.returncode == 0, proc.stderr

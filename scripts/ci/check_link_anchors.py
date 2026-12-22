@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""文書の相対リンクが、存在するファイルの存在する見出しを指しているかを確かめる。
+"""文書の相対リンクと、このリポ `hayato1980/claude-skills` の GitHub の blob URL が、存在するファイルの存在する見出しを指しているかを確かめる。
 
 このリポ自身の CI 用（利用側リポへは配らない）。
 対象は --root 配下の README.md・docs/・plugins/ の .md。フェンス付きコードブロックの中は読まない。
+このリポの blob URL は、リンクでも散文の参照でも、リポ内のパスに読み替えて確かめる。ほかの外部 URL は見ない。
 
 切れ方の種類:
   - リンク先のファイルが無い
   - `plugins/<プラグイン>/` 配下の文書のリンク先が、そのプラグインの根の外にある（利用側ではキャッシュに入った根の中だけが読まれる。外の文書は GitHub の絶対 URL で指す）
   - リンク先（または同じファイル内）に、アンカーに合う見出しが無い
   - 散文の参照 `<ファイル>.md の「見出し」`・`[文字列](<ファイル>.md)「見出し」`（「の」は省いてよい）が、実在しないファイルや、その見出しを含まない文書を指す
-    （リンク先がこのリポ `hayato1980/claude-skills` の GitHub の blob URL なら、リポ内のパスに読み替える。ほかの外部 URL は見ない）
     （`docs/research/` は当時の文言の引用を含むので見ない。ファイル名は文書からの相対 → リポ直下からの相対 → リポ内で末尾が一意に合うファイルの順に探す。見出しは部分一致で、前後の記号・番号を許す）
 
 終了コード: 0 = すべて解決する / 1 = 切れたリンクあり / 3 = 入力が読めない（--root が無い・UTF-8 でない .md）。
@@ -72,11 +72,16 @@ def broken_links(root: Path) -> list[str]:
     for doc in documents(root):
         plugin = plugin_root(root, doc)
         for target, anchor in LINK.findall(outside_fences(doc.read_text(encoding="utf-8"))):
-            if SCHEME.match(target):
-                continue
-            dest = (doc.parent / target).resolve() if target else doc.resolve()
+            is_url = SCHEME.match(target) is not None
+            if is_url:
+                inside = repo_path(target)
+                if inside is None:
+                    continue
+                dest = (root / inside).resolve()
+            else:
+                dest = (doc.parent / target).resolve() if target else doc.resolve()
             label = f"{doc.relative_to(root)} -> {target}"
-            if plugin is not None and not dest.is_relative_to(plugin.resolve()):
+            if not is_url and plugin is not None and not dest.is_relative_to(plugin.resolve()):
                 problems.append(f"{label}（プラグインの根の外）")
             elif not dest.exists() or (
                 anchor and dest.suffix == ".md" and unquote(anchor) not in heading_slugs(dest)
