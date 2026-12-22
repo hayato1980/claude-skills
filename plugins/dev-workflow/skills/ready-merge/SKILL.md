@@ -8,7 +8,7 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 
 対象: $ARGUMENTS
 
-`scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` はこのスキルの base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号・`--no-merge`・`--skip-local-gate "<理由>"` を、指定されたものだけ順不同で渡す。PR 番号は必須。指定されていなければスクリプトを実行せず、番号を付けて打ち直すようユーザーに伝える。
+`scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` はこのスキルの base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号（必須）と、指定されていれば `--no-merge`・`--skip-local-gate "<理由>"` を順不同で渡す。PR 番号が指定されていなければスクリプトを実行せず、番号を付けて打ち直すようユーザーに伝える。
 
 **起動の形（単独・バックグラウンド・先頭に `bash` を付けない）は、[runbook](../review-dialogue/runbook.md) 7-2b「起動の形」が正本。** 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはその形だけ。
 
@@ -35,4 +35,4 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 ## 誰が叩くか
 
 - `review-dialogue` のレビュー側。分岐は runbook 7-2a（`needs-owner-merge` は `--no-merge`）・7-2b・7-2c に従う。
-- オーナーが手元で `/ready-merge` と打つ。このスキルは `disable-model-invocation: true` なので、モデルは `Skill(ready-merge)` を呼ばずスクリプトを直接叩く。
+- オーナーが手元で `/ready-merge <PR番号>` と打つ。このスキルは `disable-model-invocation: true` なので、モデルは `Skill(ready-merge)` を呼ばずスクリプトを直接叩く。
