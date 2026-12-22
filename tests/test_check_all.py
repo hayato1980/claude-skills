@@ -55,6 +55,13 @@ def test_a_private_name_hit_fails_the_run(tmp_path: Path) -> None:
     assert run_check_all(env).returncode != 0
 
 
+def test_the_runbook_check_is_given_the_plugin_root_and_no_list_of_callers(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all(env)
+    lines = [line for line in log.read_text(encoding="utf-8").splitlines() if "check_runbook.py" in line]
+    assert lines == ["python scripts/ci/check_runbook.py --plugin-root plugins/dev-workflow [GITHUB_TOKEN=]"]
+
+
 def test_history_check_is_skipped_on_request_and_otherwise_diffs_against_the_given_base(tmp_path: Path) -> None:
     env, log = fake_tools(tmp_path)
     run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})

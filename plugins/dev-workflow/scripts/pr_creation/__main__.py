@@ -18,6 +18,7 @@ from session_closeout.bundles import issue_of
 from .detect import detect
 from .render import render
 
+RULES_RUNBOOK = Path("skills", "review-dialogue", "runbook.md")  # プラグインの根からの相対
 RULES_HEADING = "hook が差し込む最低限"
 PROG = {"hook": "pr-review-dispatch", "render": "tdd-seam-policy"}  # stderr の接頭辞は呼び出し側の hook 名に合わせる
 MANUAL = "dev-workflow の skills/review-dialogue/child-review-dispatch.md「PR 作成後の自動レビュー dispatch」を手で実行してください。"
@@ -31,7 +32,7 @@ def _read_file(path: str) -> str | None:
 
 
 def _rules(plugin_root: Path, prog: str = PROG["hook"]) -> str | None:
-    runbook = plugin_root / "skills" / "review-dialogue" / "runbook.md"
+    runbook = plugin_root / RULES_RUNBOOK
     try:
         section = read_section(runbook, RULES_HEADING).strip()
     except OSError:
