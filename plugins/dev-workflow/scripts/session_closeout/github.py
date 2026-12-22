@@ -128,6 +128,10 @@ class RestGitHub:
         return _guarded(f"PR #{number} を取れない",
                         lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"], title=p["title"]))
 
+    def pull_labels(self, number: int) -> frozenset[str]:
+        return _guarded(f"PR #{number} のラベルを取れない",
+                        lambda: frozenset(label["name"] for label in self._get(f"/pulls/{number}")["labels"]))
+
     def pull_body(self, number: int) -> str:
         return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")
 
