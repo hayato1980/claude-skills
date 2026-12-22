@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from transcript_fixture import tool_call, tool_result, write_transcript
+from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 from stub_github import StubGitHub, gate_github
 
@@ -80,6 +80,36 @@ def test_only_the_recorded_ids_are_checked_with_get_session(
     assert rc == 2
     assert out[:2] == ['call get_session {"session_id":"session_A"}', 'call get_session {"session_id":"session_B"}']
     assert not any("list_sessions" in line for line in out)
+
+
+def _record_mode_gate_with_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                   *answered: str) -> tuple[int, list[str], str]:
+    """記録の 2 件（session_A・session_B）を持つ issue の `gate` を、`answered` の `get_session` だけが記録にある状態で実行する。"""
+    events: list[dict[str, Any]] = [{"type": "user", "uuid": "start", "message": {"content": "begin"}}]
+    for i, sid in enumerate(answered):
+        detail = envelope({"id": sid, "session_status": "SESSION_STATUS_ARCHIVED", "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}})
+        events += [tool_call("get_session", f"g{i}", {"session_id": sid}), tool_result(f"g{i}", detail)]
+    write_transcript(tmp_path, monkeypatch, events)
+    github = _recorded(DispatchRecord("session_A", "tdd", "t"), DispatchRecord("session_B", "tdd", "t"))
+    rc = main(["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--cursor", "start"], github=github)
+    cap = capsys.readouterr()
+    return rc, cap.out.splitlines(), cap.err
+
+
+@pytest.mark.parametrize(("answered", "asked"), [("session_A", "session_B"), ("session_B", "session_A")])
+def test_when_only_one_of_the_sessions_asked_together_has_a_result_the_other_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answered: str, asked: str
+) -> None:
+    rc, out, _ = _record_mode_gate_with_answers(tmp_path, monkeypatch, capsys, answered)
+    assert (rc, out) == (2, [f'call get_session {{"session_id":"{asked}"}}', "rerun --cursor start"])
+
+
+def test_a_call_for_a_session_that_was_not_asked_is_still_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc, out, err = _record_mode_gate_with_answers(tmp_path, monkeypatch, capsys, "session_B", "session_C")
+    assert (rc, out) == (1, [])
+    assert "引数が書き換えられた" in err and '{"session_id": "session_C"}' in err
 
 
 def test_without_records_the_session_list_is_read_as_before(

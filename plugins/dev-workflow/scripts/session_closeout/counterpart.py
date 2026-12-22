@@ -21,7 +21,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, group,
                       issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag, session_from)
 from .listing import Policy, read_bundles
 from .launch import Env, declare_common, launch
-from .loop import Ask, Need, Results, Solve, TranscriptResults, Verdict, gather, open_results
+from .loop import Ask, Need, Results, Solve, TranscriptResults, Verdict, gather, open_results, require
 
 
 # 相手の判定は行の値で決めず（候補ごとに `get_session` で確かめる）、`status_bucket` は読まない。
@@ -62,13 +62,9 @@ class Options:
 
 def _detail(results: Results, session_id: str, *, required: bool) -> Session | None:
     need = Need("get_session", {"session_id": session_id})
-    body = results.get(need)
-    if body is None:
-        if required:
-            raise Ask([need])
+    if not required and results.get(need) is None:
         return None
-    assert isinstance(body, results_mod.SessionDetail)
-    return session_from(body)
+    return session_from(require(results, need, results_mod.SessionDetail))
 
 
 def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, prs: set[int] | None, is_counterpart: Callable[[Session], bool]) -> bool:
@@ -101,7 +97,7 @@ def _children_need() -> Need:
 
 
 def _parent_of(detail: results_mod.SessionDetail) -> str | None:
-    """自分の `get_session {}` の結果から、親の session id（無ければ None）。`_self` と `independent_needs` が共有する。"""
+    """自分の `get_session {}` の結果から、親の session id（無ければ None）。`_self` と `_independent_needs` が共有する。"""
     parent = detail.body.get("parent_session_id")
     return normalize_session_id(parent) if parent else None
 
@@ -110,9 +106,8 @@ def _needs_self(o: Options) -> bool:
     return o.auto and ((o.want == "reviewer" and o.since is None) or (o.want == "fixer" and o.parent is None))
 
 
-def independent_needs(results: Results, o: Options) -> list[Need]:
-    """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・dispatch した子の一覧、自分の結果が見えていれば親の `get_session`）。
-    `roundtrip close` など、ほかの問い合わせの呼び足しともまとめて頼めるよう、規則はここ（判断 0008）に置く。"""
+def _independent_needs(results: Results, o: Options) -> list[Need]:
+    """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・dispatch した子の一覧、自分の結果が見えていれば親の `get_session`）。"""
     needs = [Need("get_session", {})] if _needs_self(o) else []
     if o.auto and o.want == "reviewer" and not o.child:
         needs.append(_children_need())
@@ -127,11 +122,7 @@ def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
     """自分の `get_session {}` から、`--since`（レビュー側）と `--parent`（修正側）の既定を引く。引数で渡されたものが先。"""
     if not _needs_self(o):
         return o.since, o.parent
-    need = Need("get_session", {})
-    body = results.get(need)
-    if body is None:
-        raise Ask([need])
-    assert isinstance(body, results_mod.SessionDetail)
+    body = require(results, Need("get_session", {}), results_mod.SessionDetail)
     since, parent = o.since, o.parent
     if o.want == "reviewer" and isinstance(body.body.get("created_at"), str):
         since = parse_timestamp(body.body["created_at"])
@@ -143,7 +134,7 @@ def _self(results: Results, o: Options) -> tuple[datetime | None, str | None]:
 def solve(results: Results, o: Options) -> Verdict:
     issues = {o.target.issue} if o.target.issue is not None else None
     prs = {o.target.pr} if o.target.pr is not None else None
-    gather(results, independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
+    gather(results, _independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent:
@@ -155,11 +146,8 @@ def solve(results: Results, o: Options) -> Verdict:
             return Verdict("found", (o.child,))
         if not o.child:
             children_need = _children_need()
-            children = results.get(children_need)
-            if children is None and o.auto:
-                raise Ask([children_need])
-            if children is not None:
-                assert isinstance(children, results_mod.SessionsPage)
+            if o.auto or results.get(children_need) is not None:
+                children = require(results, children_need, results_mod.SessionsPage)
                 listed = [s.id for s in page_from(children).sessions]
                 # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
                 wanted = [Need("get_session", {"session_id": i}) for i in listed]

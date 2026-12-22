@@ -15,7 +15,7 @@
 3. **安全側は終了コード 1（人へ渡す）。** 呼び足しの結果が `is_error`、同じ呼び足しを 3 回頼んでも合う結果が無い、起点が記録に無い、引数が書き換えられた（実際の input を表示）。古い結果を黙って使わない（自分で回復できるときの例外は → 7）。
 4. **`--parent` / `--child` / `--children` / reviewer 時の `--since` はスクリプトが自分で引く。** 自分の `get_session {}` から `parent_session_id` と `created_at` を読み、子は判断 0016 のとおり `list_sessions(children=true)` から引く。引数は上書き用に残す。
 5. **内部構成:** `loop.py` に `Need(tool, args)`、`Results` の Protocol（adapter は `TranscriptResults` と `FileResults`）、`drive(solve, results) -> int`。`counterpart` は `solve(results, opts)` の純粋関数にする。
-6. **互いに独立な呼び足しは 1 回の出力にまとめる（#204）。** `roundtrip close` と `counterpart` は、自分の `get_session {}`・dispatch した子の一覧（`children`）・（自分の結果が見えていれば）親の `get_session` を、足りない分だけ 1 度の `call` 行の列にして頼む。何が独立かの規則は `counterpart.independent_needs` の 1 か所（判断 0008）。結果に依存する呼び足し（ページの続き・候補の詳細）は、従来どおり結果が見えてから頼む。
+6. **互いに独立な呼び足しは 1 回の出力にまとめる（#204）。** `roundtrip close` と `counterpart` は、自分の `get_session {}`・dispatch した子の一覧（`children`）・（自分の結果が見えていれば）親の `get_session` を、足りない分だけ 1 度の `call` 行の列にして頼む。何が独立かの規則は `counterpart._independent_needs` の 1 か所（判断 0008）。結果に依存する呼び足し（ページの続き・候補の詳細）は、従来どおり結果が見えてから頼む。
 7. **出力が、状態ごとの次の動きを言う。** `loop.py` に乗るサブコマンド（`drive` で回すもの。`counterpart`・`roundtrip`・`gate`・`self-archive`・既定の締め（`session_closeout.sh` を先頭の語を付けずに呼んだもの））は、標準出力の行頭の語（`call` / `rerun` / `do` / `found` / `none` / `ambiguous` など）と終了コードとは別に、標準エラーへ `次:` で始まる行を出す。行頭の語・終了コードは変えない（既存の呼び手と hook が読んでいる）。どの状態の行を出すかと中身は次のとおり。
    - 呼び足し（終了コード 2）: `loop.py` に乗る全サブコマンドで出す。`call` 行を全部呼び、`rerun` 行の引数を付けて再実行する（`append-file` の形なら、結果のファイルを足して再実行する）。
    - 判定（終了コード 0）: `counterpart` と `roundtrip` だけが出す。出た行頭の語ごとの意味と動き。`counterpart` は呼び出し側に依らない意味（`found` は相手、`none` は正常、`ambiguous` は 1 本を選ばず人へ渡す）だけを言い、ポークに固有の指示は `roundtrip` の側だけが持つ。

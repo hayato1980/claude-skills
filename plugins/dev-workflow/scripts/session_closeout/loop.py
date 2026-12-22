@@ -14,7 +14,7 @@ import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from . import results as results_mod
 from . import transcript
@@ -123,10 +123,10 @@ def hand_off(error: Exception, note: str, with_verdict_steps: bool) -> int:
 
 class Results(Protocol):
     def get(self, need: Need) -> Body | None:
-        """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗・引数の書き換えは Handoff。"""
+        """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗は Handoff。"""
 
     def rerun(self, needs: list[Need]) -> str:
-        """`call` 行の次に出す最後の行。呼び足しを重ねすぎなら Handoff。"""
+        """`call` 行の次に出す最後の行。引数の書き換え・呼び足しを重ねすぎなら Handoff。"""
 
 
 class Outcome(Protocol):
@@ -151,6 +151,18 @@ def say_next_steps(enabled: bool, *lines: str) -> None:
     if enabled:
         for line in lines:
             print(line, file=sys.stderr)
+
+
+_BodyT = TypeVar("_BodyT")
+
+
+def require(results: Results, need: Need, kind: type[_BodyT]) -> _BodyT:
+    """`need` の結果（型は `kind`）を返す。まだ無ければ `Ask`。"""
+    body = results.get(need)
+    if body is None:
+        raise Ask([need])
+    assert isinstance(body, kind)
+    return body
 
 
 def gather(results: Results, needs: list[Need]) -> None:
@@ -197,13 +209,8 @@ class TranscriptResults:
 
     def get(self, need: Need) -> Body | None:
         self._asked.append(need)
-        found = self._since.calls(need.tool)
-        matching = [c for c in found if c.input == need.args]
+        matching = [c for c in self._since.calls(need.tool) if c.input == need.args]
         if not matching:
-            asked = [n.args for n in self._asked if n.tool == need.tool]
-            for call in found:
-                if call.input not in asked:
-                    raise Handoff(f"頼んだ引数と違う {need.tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
             return None
         call = matching[-1]
         if call.is_error:
@@ -213,11 +220,21 @@ class TranscriptResults:
     def rerun(self, needs: list[Need]) -> str:
         """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
+        self._reject_rewritten(needs)
         lines = [n.line() for n in needs]
         same = [c for c in self._since.bash_calls() if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and _has_lines(c.text, lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
         return f"rerun --cursor {self.cursor}"
+
+    def _reject_rewritten(self, needs: list[Need]) -> None:
+        """足りないツールに、頼んでいない引数の呼び出しがあれば、引数が書き換えられたとみなす。
+        頼んだものが全部分かるここで比べる（`get` の時点では、後から頼むものの呼び出しと区別できない）。"""
+        for tool in dict.fromkeys(n.tool for n in needs):
+            asked = [n.args for n in self._asked if n.tool == tool]
+            for call in self._since.calls(tool):
+                if call.input not in asked:
+                    raise Handoff(f"頼んだ引数と違う {tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
 
 
 def _has_lines(text: str, lines: list[str]) -> bool:
