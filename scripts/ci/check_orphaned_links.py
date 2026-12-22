@@ -16,9 +16,7 @@ import posixpath
 import sys
 from pathlib import Path
 
-from urllib.parse import unquote
-
-from doc_links import LINK, SCHEME, documents, is_document, link_path, outside_fences
+from doc_links import LINK, documents, is_document, link_path, outside_fences
 from git_diff import Change, changes
 
 HINT = "リンクを残す先（別の節・文書）へ移すか、文書ごと消すかを決める"
@@ -31,7 +29,7 @@ def targets_of(doc: str, text: str) -> list[str]:
         if not target:
             continue
         # 手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多い。相対パスは % エンコードを解く。
-        path = link_path(Path(), Path(doc), target if SCHEME.match(target) else unquote(target))
+        path = link_path(Path(), Path(doc), target, decode_relative=True)
         if path is None:
             continue
         dest = posixpath.normpath(path.as_posix())

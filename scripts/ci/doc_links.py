@@ -50,15 +50,18 @@ def repo_path(target: str) -> str | None:
     return unquote(m.group(1)) if m else None
 
 
-def link_path(root: Path, doc: Path, target: str) -> Path | None:
+def link_path(root: Path, doc: Path, target: str, *, decode_relative: bool = False) -> Path | None:
     """文書 `doc` のリンクの `target` が指すパス。このリポの外の URL は None。
 
-    空の `target`（ファイル内のアンカー）は文書自身。実在は確かめず、`..` も畳まない。相対パスの % エンコードは解かない。
+    空の `target`（ファイル内のアンカー）は文書自身。実在は確かめず、`..` も畳まない。
+    blob URL のパスの % エンコードは解く。相対パスは `decode_relative` のときだけ解く（外部 URL かは解く前の `target` で決める）。
     """
     if SCHEME.match(target):
         inside = repo_path(target)
         return None if inside is None else root / inside
-    return doc.parent / target if target else doc
+    if not target:
+        return doc
+    return doc.parent / (unquote(target) if decode_relative else target)
 
 
 def resolve_named(root: Path, doc: Path, name: str) -> Path | None:

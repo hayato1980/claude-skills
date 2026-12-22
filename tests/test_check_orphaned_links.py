@@ -142,3 +142,13 @@ def test_a_removed_percent_encoded_relative_link_is_reported_by_its_decoded_path
     proc = changed(linked_repo, "docs/e.md", "なし\n")
     assert proc.returncode == 1
     assert "docs/f g.md" in proc.stderr
+
+
+def test_a_removed_relative_link_with_an_encoded_colon_is_not_taken_for_an_external_url(linked_repo: Path) -> None:
+    write(linked_repo, "docs/e.md", "[x](f%3Ag.md)\n")
+    write(linked_repo, "docs/f:g.md", "# f\n")
+    commit(linked_repo, "encoded colon")
+    git(linked_repo, "branch", "-f", "base")
+    proc = changed(linked_repo, "docs/e.md", "なし\n")
+    assert proc.returncode == 1
+    assert "docs/f:g.md" in proc.stderr
