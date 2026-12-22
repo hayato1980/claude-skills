@@ -3,7 +3,7 @@
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
 `hold owner-merge`（`wait --owner-merge-pending`。オーナーのマージ待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
-`end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのポークは張り直さない。
+`end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
@@ -29,7 +29,7 @@ from .environment import current_session_id
 from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
-from .round_facts import NoCheckin, RoundFacts, trigger_id
+from .round_facts import NoCheckin, RoundFacts
 from .loop import ROUNDTRIP_STEPS, Handoff, Need, Results, Solve, TranscriptResults, require, steps_for
 from .triggers import LADDER, advance, checkin_name, poke_name
 
@@ -69,7 +69,7 @@ def _checkin(pr: int, role: str, step: int, now: datetime) -> list[str]:
 
 def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str) -> dict[str, Any]:
     return {"name": poke_name(pr, PARTNER_ROLE[role]), "persistent_session_id": partner_id, "run_once_at": _utc(now + POKE_DELAY),
-            "initiation": "own_followup", "prompt": prompt.format(pr=pr)}
+            "initiation": "own_followup", "prompt": prompt}
 
 
 def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
@@ -88,9 +88,9 @@ def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now
     if role == "fixer" and facts.first_close:
         # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
         return Plan(("none", *_checkin(pr, role, 1, now)))
-    if facts.pending_poke:  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
+    if facts.poke_pending():  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    poke = _poke_line(results, o, pr, role, now, ROUND_PROMPT)
+    poke = _poke_line(results, o, pr, role, now, ROUND_PROMPT.format(pr=pr))
     return Plan((*_delete_own_checkin(facts), poke, *_checkin(pr, role, 1, now)))
 
 
@@ -100,21 +100,8 @@ def _delete_own_checkin(facts: RoundFacts) -> tuple[str, ...]:
 
 
 def _outside_rule(facts: RoundFacts, now: datetime) -> list[str]:
-    """名前が往復の規則の外で、記録の中で消されていない、まだ起動していない `send_later` の警告。`end` は名前の規則でしか自分の予約を探さないので拾えず、アーカイブ後に届く。
-    起動時刻（結果の `fire_at`）が今より前なら起動済みで届かないので出さない。読めないときは出す。"""
-    out: list[str] = []
-    for c in facts.outside_rule:
-        name = str(c.input.get("name", ""))
-        try:
-            text = transcript.result_text(c.text)
-        except ValueError:  # 往復と無関係かもしれない予約の結果が読めなくても、`end` 全体は止めない
-            text = ""
-        tid = results_mod.read_trigger_id(text)
-        fire_at = results_mod.read_fire_at(text)
-        if tid in facts.deleted or (fire_at is not None and fire_at <= now):
-            continue
-        out.append(f"warn {tid or '(id を読めない)'} 名前（{name or '無し'}）が往復の規則の外で `end` は拾えない。往復の予約なら `delete_trigger` で手で消す（往復と無関係なら無視してよい）")
-    return out
+    return [f"warn {r.trigger_id or '(id を読めない)'} 名前（{r.name or '無し'}）が往復の規則の外で `end` は拾えない。往復の予約なら `delete_trigger` で手で消す（往復と無関係なら無視してよい）"
+            for r in facts.pending_outside_rule(now)]
 
 
 def end(facts: RoundFacts, now: datetime) -> Plan:
@@ -126,9 +113,10 @@ def end(facts: RoundFacts, now: datetime) -> Plan:
 def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -> Plan:
     """マージ後の閉じ方（レビュー側）: 修正側を retro-closeout でポークし、自分のチェックインを消す。"""
     pr = facts.pr
-    if facts.pending_poke:  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
+    prompt = MERGED_PROMPT.format(pr=pr)
+    if facts.poke_pending(prompt):  # 前の `end --merged` はポークまで張って止まった。再実行で二重に張らない
         return end(facts, now)
-    return Plan((_poke_line(results, o, pr, "reviewer", now, MERGED_PROMPT), *end(facts, now).lines))
+    return Plan((_poke_line(results, o, pr, "reviewer", now, prompt), *end(facts, now).lines))
 
 
 def _hold_owner_merge(facts: RoundFacts) -> Plan:
@@ -139,21 +127,17 @@ def _hold_owner_merge(facts: RoundFacts) -> Plan:
 def wait(results: Results, facts: RoundFacts, role: str, now: datetime, count_open_threads: Callable[[], int]) -> Plan:
     pr = facts.pr
     step = facts.last_step()
-    pokes = list(facts.pokes)
-    if not pokes:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
+    last = facts.last_poke
+    if last is None:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
         return _advance(pr, role, step, now, [], _exhausted(count_open_threads, None, False, pr, role))
-    last = pokes[-1]
-    poke_id = trigger_id(last)
-    if not poke_id:
-        raise Handoff("最後のポークの結果から予約の id を読めない")
-    body = require(results, Need("get_trigger", {"trigger_id": poke_id}), results_mod.TriggerDetail)
+    body = require(results, Need("get_trigger", {"trigger_id": last.trigger_id()}), results_mod.TriggerDetail)
     if body.ended_reason == "auto_disabled_session_gone":
         return Plan(("give-up partner-gone",))
     failed = body.last_run.get("status") == "FAILED"
-    if failed and len(pokes) >= 2:
+    if failed and facts.poke_count >= 2:
         return Plan(("give-up delivery-failed",))
-    retry = [_do("create_trigger", {**last.input, "run_once_at": _utc(now + POKE_DELAY)})] if failed else []
-    partner = str(last.input.get("persistent_session_id", "")) or None
+    retry = [_do("create_trigger", last.retry_args(_utc(now + POKE_DELAY)))] if failed else []
+    partner = last.partner
     confirmed = bool(partner) and facts.sent_confirmation(partner or "")
     return _advance(pr, role, step, now, retry, _exhausted(count_open_threads, partner, confirmed, pr, role))
 

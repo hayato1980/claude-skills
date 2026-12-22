@@ -717,6 +717,14 @@ def test_end_warns_without_failing_when_an_outside_reminders_saved_result_was_tr
     assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")
 
 
+def test_end_warns_without_failing_when_an_outside_reminders_saved_result_is_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    gone = _x("m1", "send_later", {"delay_minutes": 20, "message": "m", "name": "保険"}, f"Full output saved to: {tmp_path / 'gone.txt'}")
+    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_a"), *gone])
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "fixer")
+    assert rc == 0 and out[0] == 'do delete_trigger {"trigger_id":"trig_a"}' and len(out) == 2 and out[1].startswith("warn (id を読めない) ")
+
+
 def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                           capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
@@ -851,6 +859,19 @@ def test_end_merged_rerun_after_the_poke_succeeded_does_not_poke_again(tmp_path:
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
     assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_a"}'])
+
+
+def test_end_merged_notifies_the_merge_even_when_only_the_rounds_poke_is_left(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    # `close` はポークまで成功してチェックインに失敗し、再実行せずに `end --merged` へ進んだ記録。
+    round_poke = {**POKE_ARGS, "name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix",
+                  "prompt": "PR #95 のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
+    events = [*_sent("s0", 3, "trig_old"), *_x("del", "delete_trigger", {"trigger_id": "trig_old"}, "ok"),
+              *_x("k1", "create_trigger", round_poke, envelope({"trigger": {"id": "trig_poke1"}})), *_failed_send_later("s1", 1), *_fixer_found()]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _roundtrip(capsys, "end", "--role", "reviewer", "--issue", "49", "--merged")
+    assert rc == 0 and _do(out[0])[0] == "create_trigger" and _do(out[0])[1]["prompt"] == MERGED_PROMPT
+    assert len(out) == 2 and out[1].startswith("nothing ")
 
 
 @pytest.mark.parametrize("action,role", [("wait", "reviewer"), ("close", "reviewer"), ("end", "fixer")])
