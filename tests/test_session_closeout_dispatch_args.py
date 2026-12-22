@@ -355,3 +355,58 @@ def test_the_output_leaves_a_record_and_the_review_is_recognised_as_the_reviewer
     target = ["--issue", "683"] if number[0] == "--issue" else ["--pr", "91", "--head", call["outcome_branch"]]
     rc = main(["counterpart", "--repo", REPO, "--self-id", "cse_me", "--want", "reviewer", *target, str(page), f"--session={detail}"])
     assert (rc, capsys.readouterr().out.strip()) == (0, "found session_R")
+
+
+@pytest.mark.parametrize(("table", "row"), [
+    ("model", "- `run-experiment: sonnet`"),
+    ("model", "`run-experiment sonnet`"),
+    ("effort", "- `tdd: xhigh`"),
+    ("effort", "`tdd xhigh`"),
+    ("effort", "- なし"),
+])
+def test_a_row_that_would_be_silently_lost_is_noted(project: Path, capsys: pytest.CaptureFixture[str], table: str, row: str) -> None:
+    _repo_flow(project, "run-experiment")
+    if table == "model":
+        _doc(project, model_rows=row)
+        model, _, notes = _assigned(capsys, "run-experiment")
+        assert model == "claude-opus-5-6"
+    else:
+        _doc(project, effort_rows=row)
+        _, effort, notes = _assigned(capsys, "tdd")
+        assert effort == "high"
+    assert any("書き損じ" in n and row in n for n in notes)
+
+
+def test_prose_with_code_spans_is_not_a_row(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _doc(project, model_rows="なし（このリポに `.claude/skills/` のリポ固有スキルは無い）。")
+    assert _assigned(capsys, "tdd")[2] == []
+
+
+@pytest.mark.parametrize("flow", ["no-such-flow", "mattpocock-skills:tdd"])
+def test_without_a_number_a_flow_word_with_no_skill_is_refused(capsys: pytest.CaptureFixture[str], flow: str) -> None:
+    rc, out, err = _run(capsys, "--flow", flow, github=StubGitHub())
+    assert (rc, out) == (1, [])
+    assert flow in err
+
+
+@pytest.mark.parametrize("line", [
+    "**https://github.com/acme/widgets**",
+    "https://github.com/acme/widgetsを渡す",
+    '"https://github.com/acme/widgets"',
+    "`git@github.com:acme/widgets.git`",
+    "`ssh://git@github.com/acme/widgets`",
+    "`http://github.com/acme/widgets`",
+    "`https://github.com/acme`",
+    "`https://github.com/acme/widgets/tree/main`",
+])
+def test_a_source_url_that_is_not_a_github_repository_url_is_refused(project: Path, capsys: pytest.CaptureFixture[str], line: str) -> None:
+    _doc(project, source_url=line)
+    rc, out, err = _run(capsys, "--issue", "683", "--flow", "tdd")
+    assert (rc, out) == (1, [])
+    assert "source_url" in err
+
+
+@pytest.mark.parametrize("url", ["https://github.com/acme/widgets.git", "https://github.com/acme/widgets/", "https://github.com/Acme-1/wid_gets.js"])
+def test_a_github_repository_url_is_passed_as_written(project: Path, capsys: pytest.CaptureFixture[str], url: str) -> None:
+    _doc(project, source_url=f"`{url}`")
+    assert _call(capsys, "--issue", "683", "--flow", "tdd")["source_url"] == url

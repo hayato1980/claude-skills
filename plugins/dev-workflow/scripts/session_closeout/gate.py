@@ -32,13 +32,20 @@ REVIEW_FLOW = "review-dialogue"
 POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=False)
 
 
-def find_skills(flow: str) -> list[Path]:
+@dataclass(frozen=True)
+class Skill:
+    path: Path
+    plugin: str | None  # 持ち主のプラグイン名。リポ固有スキルは None
+
+
+def find_skills(flow: str) -> list[Skill]:
     """フロー語の SKILL.md を、対象リポの `.claude/skills/` と導入済みプラグインのキャッシュから探す。"""
     repo_root = Path(os.environ.get("SESSION_CLOSEOUT_REPO_ROOT") or ".")
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    found = [p for p in [repo_root / ".claude" / "skills" / flow / "SKILL.md"] if p.is_file()]
-    # プラグイン側はパスにバージョンとカテゴリが入るので、skills/ の下を深さ指定なしで探す。
-    found += [p for p in (config / "plugins" / "cache").rglob("SKILL.md") if p.parent.name == flow and "skills" in p.parts]
+    found = [Skill(p, None) for p in [repo_root / ".claude" / "skills" / flow / "SKILL.md"] if p.is_file()]
+    # プラグイン側はパスにバージョンとカテゴリが入るので、skills/ の下を深さ指定なしで探す。キャッシュは <マーケット>/<プラグイン>/<版>/…。
+    cache = config / "plugins" / "cache"
+    found += [Skill(p, p.relative_to(cache).parts[1]) for p in cache.rglob("SKILL.md") if p.parent.name == flow and "skills" in p.parts]
     return found
 
 
@@ -115,7 +122,7 @@ def _stops(o: Options, duplicates: list[str]) -> list[str]:
     skills = find_skills(o.flow)
     if not skills:
         stops.append(f"stop flow-not-found フロー語 `{o.flow}` の SKILL.md が見つからない（近い語に読み替えず、オーナーに聞き返す）")
-    elif any(invocation_disabled(p) for p in skills):
+    elif any(invocation_disabled(s.path) for s in skills):
         stops.append(f"stop flow-not-invocable フロー語 `{o.flow}` は disable-model-invocation: true で、子が Skill ツールから呼べない"
                      "（近い語に読み替えず、オーナーに聞き返す）")
     stops += duplicates

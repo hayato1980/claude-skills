@@ -20,14 +20,17 @@ import sys
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
-from agent_doc import ReadError, bullet_value, section_lines
+from agent_doc import ReadError, read_rows, section_lines
 
 from .bundles import issue_branch, issue_tag, pr_tag
 from .environment import default_repo
 from .gate import REVIEW_FLOW, find_skills
 from .loop import EXIT_HANDOFF, HANDOFF_ERRORS, hand_off
 from .port import GitHub
+
+T = TypeVar("T")
 
 # モデル ID の指定はここだけ。
 MODEL_IDS = {"sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}
@@ -37,7 +40,9 @@ DISPATCH_DOC = "docs/agents/ccw-dispatch.md"
 MODEL_HEADING = "モデル表に足す行"
 EFFORT_HEADING = "effort 表に足す行"
 _URL = re.compile(r"(?:https?://|ssh://|git@)[^\s`<>()（）「」、。]+")
-_ANY_BULLET = re.compile(r"\s*[-*+]\s")
+# 相手を引く側（`bundles.Session.in_repo`）が同じリポと認める形。
+_REPO_URL = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/?")
+_FLOW_WORD = re.compile(r"[A-Za-z0-9_-]+")
 # 共通のフロー語の割り当て（モデル, effort）。モデルは「誤りが即座に可視化されるか」で選ぶ（判断 0005）。
 COMMON_FLOWS = {
     "tdd": ("sonnet", "high"),
@@ -56,56 +61,59 @@ def _repo_root() -> Path:
     return Path(os.environ.get("SESSION_CLOSEOUT_REPO_ROOT") or ".")
 
 
-def _lines(heading: str) -> list[str] | None:
+def _read(reader: Callable[[Path, str], T], heading: str) -> T:
+    """`ccw-dispatch.md` の見出しを `agent_doc` で読む。読めなければ、呼び手が聞き返せる形の ValueError。"""
     try:
-        return section_lines(_repo_root() / DISPATCH_DOC, heading)
+        return reader(_repo_root() / DISPATCH_DOC, heading)
     except ReadError as e:
         raise ValueError(f"{e}（推測せず、ユーザーに聞く）") from e
 
 
 def _source_url() -> str:
-    found = {url.rstrip(".,") for line in _lines("source_url") or [] for url in _URL.findall(line)}
-    if len(found) != 1:
-        raise ValueError(f"{DISPATCH_DOC} の『## source_url』の URL が 1 つに決まらない（{sorted(found) or 'URL が無い'}）。推測せず、ユーザーに聞く")
+    found = {url.rstrip(".,") for line in _read(section_lines, "source_url") or [] for url in _URL.findall(line)}
+    if len(found) != 1 or not _REPO_URL.fullmatch(next(iter(found))):
+        raise ValueError(f"{DISPATCH_DOC} の『## source_url』の URL が https://github.com/<owner>/<repo> の 1 つに決まらない"
+                         f"（{sorted(found) or 'URL が無い'}）。推測せず、ユーザーに聞く")
     return found.pop()
 
 
-def _repo_rows(heading: str, values: Collection[str], flows: Collection[str] = ()) -> tuple[dict[str, str], list[str], bool]:
-    """リポ固有の行 ``- `<フロー語> <値>` `` を読む。(フロー語→値, 使わなかった行の note, 箇条書きの行があったか)。
+def _slip(heading: str, line: str) -> str:
+    return f"書き損じ: {DISPATCH_DOC} の『## {heading}』の行は使わない: {line.strip()}"
+
+
+def _repo_rows(heading: str, rows: list[tuple[str, str | None]], values: Collection[str],
+               flows: Collection[str] = ()) -> tuple[dict[str, str], list[str]]:
+    """リポ固有の行 ``- `<フロー語> <値>` `` を読む。(フロー語→値, 使わなかった行の note)。
 
     値が `values` に無い行、形の違う行、`flows`（このリポの行では変えられないフロー語）の行は使わない。
     """
-    rows: dict[str, str] = {}
+    assigned: dict[str, str] = {}
     notes: list[str] = []
-    bullets = [line for line in _lines(heading) or [] if _ANY_BULLET.match(line)]
-    for line in bullets:
-        words = (bullet_value(line) or "").split()
-        if line in ("- なし", "- `なし`"):
-            continue
-        if len(words) == 2 and words[1] in values and words[0] not in flows:
-            rows[words[0]] = words[1]
+    for line, value in rows:
+        words = (value or "").split()
+        if len(words) == 2 and _FLOW_WORD.fullmatch(words[0]) and words[1] in values and words[0] not in flows:
+            assigned[words[0]] = words[1]
         else:
-            notes.append(f"書き損じ: {DISPATCH_DOC} の『## {heading}』の行は使わない（承認表の下に添える）: {line.strip()}")
-    return rows, notes, bool(bullets)
+            notes.append(_slip(heading, line))
+    return assigned, notes
 
 
 def _skill_name(flow: str) -> str:
-    """`Skill` ツールに渡す名前。プラグインのスキルは `<プラグイン名>:<フロー語>`。"""
-    cache = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "plugins" / "cache"
+    """`Skill` ツールに渡す名前。プラグインのスキルは `<プラグイン名>:<フロー語>`、リポ固有スキルは接頭辞なし。"""
     found = find_skills(flow)
     if not found:
-        raise ValueError(f"フロー語 `{flow}` の SKILL.md が見つからない")
-    if any(not p.is_relative_to(cache) for p in found):  # リポ固有スキルは接頭辞なし
+        raise ValueError(f"フロー語 `{flow}` の SKILL.md が見つからない（プラグイン名の接頭辞を付けずに渡す）")
+    plugins = {skill.plugin for skill in found}
+    if None in plugins:
         return flow
-    plugins = sorted({p.relative_to(cache).parts[1] for p in found})
     if len(plugins) > 1:
-        raise ValueError(f"フロー語 `{flow}` が複数のプラグインにある: {', '.join(plugins)}")
-    return f"{plugins[0]}:{flow}"
+        raise ValueError(f"フロー語 `{flow}` が複数のプラグインにある: {', '.join(sorted(plugins))}")
+    return f"{plugins.pop()}:{flow}"
 
 
 @dataclass(frozen=True)
 class Target:
-    """dispatch する相手の番号と、そこから決まる引数の部品。"""
+    """dispatch の対象（issue か PR）の番号と、そこから決まる引数の部品。"""
 
     label: str  # title の先頭と、prompt の主語
     number: int
@@ -124,15 +132,19 @@ def _target(number: int, pr: bool, github: GitHub) -> Target:
 def _assignment(flow: str) -> tuple[str, str | None, list[str]]:
     """(モデル ID, effort, 承認表の下に添える行)。effort が None なら `create_session` に渡さない。"""
     model, effort = COMMON_FLOWS.get(flow, (DEFAULT_MODEL, None))
-    model_rows, notes, _ = _repo_rows(MODEL_HEADING, MODEL_IDS, flows=COMMON_FLOWS)
+    # モデル表は「なし」と書いた行を持てる（見出しを消せないので）。
+    model_table = [(line, value) for line, value in _read(read_rows, MODEL_HEADING) or []
+                   if value != "なし" and line != "- なし"]
+    model_rows, notes = _repo_rows(MODEL_HEADING, model_table, MODEL_IDS, flows=COMMON_FLOWS)
     model = model_rows.get(flow, model)
-    effort_rows, effort_notes, has_bullets = _repo_rows(EFFORT_HEADING, EFFORTS)
+    effort_table = _read(read_rows, EFFORT_HEADING)
+    effort_rows, effort_notes = _repo_rows(EFFORT_HEADING, effort_table or [], EFFORTS)
     notes += effort_notes
-    if _lines(EFFORT_HEADING) is not None and not has_bullets:
-        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い（承認表の下に添える）")
+    if effort_table == []:
+        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
     effort = effort_rows.get(flow, effort)
     if effort is None:
-        notes.append(f"effort: `{flow}` はどの表にも無いので渡さない（承認表の effort は `—`。表の下に「表に無いので既定」と添える）")
+        notes.append(f"effort: `{flow}` は表に無いので既定（`effort` を渡さない。承認表の effort は `—`）")
     return MODEL_IDS[model], effort, notes
 
 
@@ -173,6 +185,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     try:
         model, effort, notes = _assignment(args.flow)
         if args.issue is None and args.pr is None:  # 起票前の承認表の行。model と effort だけを引く
+            _skill_name(args.flow)  # この形は `gate` も通る前なので、無いフロー語（接頭辞つきなど）はここで止める
             line = _line("values", {"flow": args.flow, "model": model, **({"effort": effort} if effort else {})})
         else:
             github = make_github(args.repo or default_repo())

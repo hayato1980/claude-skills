@@ -126,7 +126,7 @@ class RestGitHub:
     def pull(self, number: int) -> PullRequest:
         """PR を 1 本で引いたときだけ head と title を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""
         return _guarded(f"PR #{number} を取れない",
-                        lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"], title=p.get("title") or ""))
+                        lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"], title=p["title"]))
 
     def pull_body(self, number: int) -> str:
         return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")

@@ -4,7 +4,8 @@
 呼び手は次だけを使う（規則の中身は呼び手に見せない）。
   read     文書と見出しから、値の列を読む（`agent_doc.sh`・hook が使う）
   missing  spec と根から、足りない見出しを数える（`check-agent-headings` の checker が使う）
-  section_lines / bullet_value  節の行と、箇条書き 1 行の値（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
+  read_rows      値の行と、値を読めなかった行を返す（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
+  section_lines  節の行をそのまま返す（値の形が決まっていない節を読む呼び手が使う。同上）
 
 規則（両方に同じに効く）:
   - 見出しは「## 」で始まる行の完全一致（行末の空白・CR は不一致）。節は次の「## 」行で終わる（「### 」では終わらない）。
@@ -14,6 +15,8 @@
   - 必須の見出し（headings）が無い・空なら読めない。任意の見出し（optional_headings）は、無ければ何も出さず成功し、有るのに空ならエラー。
     ファイル単位の任意（optional）はファイル自体が無くてよい。
   - 値の形は spec が見出しごとに宣言する。既定は箇条書き ``- `x` ``（x を値にする）。value_keys に載せた見出しは `キー: 値` の行（値を値にする）。
+  - read_rows と section_lines は、節が空でも成功する（「有るのに空ならエラー」は read だけ。空の扱いは呼び手が決める）。
+  - read_rows が値の行のつもりとみなすのは、箇条書き（番号つきを含む）の行と、行頭がバッククォートの行。そのうち ``- `x` `` の形だけが値を持つ。
 
 終了コード: 0 = 読めた・不足なし / 1 = 読めない・不足あり（fail-closed）/ 3 = 用法の誤り・spec が壊れている・spec に無い見出し。
 
@@ -38,6 +41,7 @@ from runbook_section import lines
 DEFAULT_SPEC = Path(__file__).resolve().parent.parent / "agent-headings.json"
 
 _BULLET = re.compile(r"- `([^`]+)`")
+_ROW_LIKE = re.compile(r"\s*(?:[-*+]\s|[0-9]+[.)]\s|`)")
 
 
 class SpecError(Exception):
@@ -193,10 +197,12 @@ def section_lines(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[st
     return None if body is None else [line.rstrip() for section in body for line in section]
 
 
-def bullet_value(line: str) -> str | None:
-    """箇条書き 1 行 ``- `x` `` の値。その形でなければ None。"""
-    m = _BULLET.match(line)
-    return m.group(1) if m else None
+def read_rows(doc: Path, heading: str, spec: Path = DEFAULT_SPEC) -> list[tuple[str, str | None]] | None:
+    """節の値の行のつもりの行を、文書の順に (行, 値) で返す。値を読めない行の値は None。任意の見出しが無ければ None。"""
+    found = section_lines(doc, heading, spec)
+    if found is None:
+        return None
+    return [(line, m.group(1) if (m := _BULLET.match(line)) else None) for line in found if _ROW_LIKE.match(line)]
 
 
 def _shape(key: str | None) -> str:

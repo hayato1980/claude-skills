@@ -12,7 +12,7 @@ from session_closeout.dispatch_record import DispatchRecord
 
 REPO = "acme/widgets"
 RECORD = "<!-- dispatch-record " + json.dumps({"session": "session_A", "flow": "tdd", "at": "2026-12-18T03:00:00Z"}) + " -->"
-PR_ROW = {"number": 3, "state": "closed", "merged_at": "2026-12-05T00:00:00Z", "draft": False, "head": {"ref": "claude/issue-72"}}
+PR_ROW = {"number": 3, "title": "PR の行", "state": "closed", "merged_at": "2026-12-05T00:00:00Z", "draft": False, "head": {"ref": "claude/issue-72"}}
 ISSUE = ("GET", f"/repos/{REPO}/issues/72")
 PULLS = ("GET", f"/repos/{REPO}/pulls")
 COMMENTS = ("GET", f"/repos/{REPO}/issues/72/comments")
@@ -164,3 +164,10 @@ def test_a_pull_request_number_is_not_an_issue() -> None:
 def test_pull_request_is_read_with_its_title() -> None:
     with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "title": "PR の題"})}) as (api, _):
         assert github.RestGitHub(REPO, "tok", api=api).pull(3).title == "PR の題"
+
+
+def test_a_pull_request_without_a_title_is_an_error() -> None:
+    row = {k: v for k, v in PR_ROW.items() if k != "title"}
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, _):
+        with pytest.raises(ValueError, match="#3"):
+            github.RestGitHub(REPO, "tok", api=api).pull(3)

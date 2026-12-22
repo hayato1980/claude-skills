@@ -13,7 +13,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 | 渡すもの | 内容 |
 |---|---|
 | `--issue <番号>` / `--pr <番号>` | どちらか 1 つ。`--pr` は issue を持たない PR のレビュー（[`pr-without-issue.md`](./pr-without-issue.md)）。どちらも渡さないと、起票前の承認表の行に写す `values {…}`（`model`・`effort`）だけが出る |
-| `--flow` | フロー語（プラグイン名の接頭辞なし） |
+| `--flow` | フロー語（プラグイン名の接頭辞なし。SKILL.md が見つからなければ終了コード 1） |
 | `--tag` | `tags` の第 3 要素。`ccw-dispatch.md` の `## タグの決め方` で取り、取れなければ付けない |
 | `--repo owner/repo` | 課題管理先が `git remote origin` と違うときだけ |
 
@@ -33,12 +33,12 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 
 共通のフロー語の値も `dispatch_args.py` にある。リポの `## effort 表に足す行` の行が、共通の値より優先する。
 
-- どちらの表にも無いフロー語は `effort` が出ない。承認表の `effort` 列を `—` にし、表の下に「表に無いので既定」と 1 行添えて、議論せずに進める。
+- どちらの表にも無いフロー語は `effort` が出ない。承認表の `effort` 列を `—` にし、`note` 行を添えて、議論せずに進める。
 - `create_session` が `effort` を理由に拒否したとき（事前承認済みの場では拒否される）は、`effort` を外して 1 回だけ呼び直す。
 
 ### リポ固有の行
 
-利用側リポの `docs/agents/ccw-dispatch.md` に、1 行 1 フロー語の箇条書きで書く。`dispatch-args` はバッククォートの中だけを読むので、行の 2 語とも中に書く。
+利用側リポの `docs/agents/ccw-dispatch.md` に、1 行 1 フロー語の箇条書きで書く。`dispatch-args` はバッククォートの中だけを読むので、行の 2 語とも中に書く。節の中の箇条書きの行と、行頭がバッククォートの行は、行のつもりとして読まれる。
 
 - **`## モデル表に足す行`:** `` - `<フロー語> <sonnet か opus>` ``。書けるのはリポ固有のフロー語だけ（共通のフロー語のモデルは、リポの行では変えない）。書く行が無ければ「なし」と書く（この見出しは消せない）。
 - **`## effort 表に足す行`（任意）:** `` - `<フロー語> <値>` ``。値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。書くのは、リポ固有のフロー語と、共通の値を変えたいフロー語だけ。共通の値のままの語は写さない。書く行が無ければ見出しごと消す（箇条書きが空の見出しは書き損じになる）。

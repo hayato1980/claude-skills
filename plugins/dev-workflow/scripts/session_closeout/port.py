@@ -29,7 +29,7 @@ class GitHub(Protocol):
         ...
 
     def pull(self, number: int) -> PullRequest:
-        """PR 1 本の state と head ブランチ。"""
+        """PR 1 本の state・head ブランチ・タイトル。"""
         ...
 
     def pull_body(self, number: int) -> str:
