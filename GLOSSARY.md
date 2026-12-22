@@ -89,7 +89,7 @@ PR に付けるラベル。基準表（`docs/agents/review-dialogue.md`）の行
 _Avoid_: 要レビュー、保留
 
 **束**:
-同じ `issue-<番号>`（または `pr-<番号>`）タグを持つセッションを、一覧（`list_sessions`）と詳細（`get_session`）から集めたまとまり。アーカイブ済み・自分・別リポのものは除く。`pr-<番号>` のものは **PR 束** と呼ぶ。取り方の入口は `listing.read_bundles` の 1 つで、どの呼び手がどの場面で使うかと、呼び手ごとの違い（`Policy`）は `listing.py` が正本。
+同じ `issue-<番号>`（または `pr-<番号>`）タグを持つセッションを、一覧（`list_sessions`）と詳細（`get_session`）から集めたまとまり。アーカイブ済み・自分・別リポのものは除く。`pr-<番号>` のものは **PR 束** と呼ぶ。取り方の入口は `listing.read_bundles` の 1 つで、呼び手ごとの違いは引数で渡す。どの呼び手が使うかと、取り方の規則は `listing.py` が正本。
 _Avoid_: グループ、セット
 
 **中継**:
