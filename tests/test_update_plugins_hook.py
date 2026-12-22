@@ -456,3 +456,171 @@ def test_without_python3_only_this_plugin_is_updated(tmp_path: Path) -> None:
     proc, calls = run(tmp_path, config=CONFIG, path=f"{tmp_path / 'bin'}:{bindir}")
     assert proc.returncode == 0
     assert calls == ["plugin marketplace update hayato", "plugin update dev-workflow@hayato"]
+
+
+# --- #242: `dev-workflow:*` のスキルの発動でも、版の食い違いを調べて知らせる --------------------------------
+#
+# 入口は PostToolUse の Skill に登録済みの hook（本体 tdd-seam-policy.sh）。stdin は Claude Code が渡す JSON。
+
+SKILL_HOOK = HOOKS / "impl" / "tdd-seam-policy.sh"
+
+
+def version_root(tmp_path: Path, name: str) -> Path:
+    root = tmp_path / "cfg" / "plugins" / "cache" / "hayato" / "dev-workflow" / name
+    (root / "skills").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def install(tmp_path: Path, name: str) -> Path:
+    """installed_plugins.json の installPath を版 `name` にする（`plugin update` が済んだ状態）。"""
+    root = version_root(tmp_path, name)
+    (tmp_path / "cfg" / "plugins" / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(root)}]}}),
+    )
+    return root
+
+
+def fire_skill(
+    tmp_path: Path, *, loaded: str = OLD_ROOT_NAME, skill: str = "dev-workflow:ready-merge", session: str = "s1",
+    extra_env: dict[str, str] | None = None,
+) -> str | None:
+    """版 `loaded` を読み込んだプロセスで Skill を発動し、差し込まれた文を返す（出なければ None）。"""
+    proc, _ = run(
+        tmp_path, foreground=False, stub=UPDATING_STUB, script=SKILL_HOOK,
+        hook_input=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Skill", "session_id": session,
+                               "tool_input": {"skill": skill}}),
+        extra_env={
+            "CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"),
+            "CLAUDE_PLUGIN_ROOT": str(version_root(tmp_path, loaded)),
+            "TMPDIR": str(tmp_path),
+            **(extra_env or {}),
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    if not proc.stdout.strip():
+        return None
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "PostToolUse"
+    return out["additionalContext"]
+
+
+def test_skill_invocation_tells_a_stale_process_where_the_installed_version_is(tmp_path: Path) -> None:
+    new_root = install(tmp_path, NEW_ROOT_NAME)
+    context = fire_skill(tmp_path)
+    assert context is not None
+    assert str(version_root(tmp_path, OLD_ROOT_NAME)) in context
+    assert f"{new_root}/skills/" in context
+
+
+def test_the_same_version_is_told_once_per_session(tmp_path: Path) -> None:
+    install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    assert fire_skill(tmp_path) is None
+    assert fire_skill(tmp_path, session="s2") is not None
+
+
+def test_up_to_date_loaded_version_adds_no_context_on_skill_invocation(tmp_path: Path) -> None:
+    install(tmp_path, OLD_ROOT_NAME)
+    assert fire_skill(tmp_path) is None
+
+
+def test_a_newer_version_after_a_notice_replaces_the_one_told_before(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    newer = install(tmp_path, "newer-version")
+    context = fire_skill(tmp_path)
+    assert context is not None
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+    assert f"{newer}/skills/" in context
+    assert fire_skill(tmp_path) is None
+
+
+def test_after_a_notice_a_process_that_caught_up_is_still_told_the_current_version(tmp_path: Path) -> None:
+    # 再開で読み込んだ版が installPath に追いついても、前の通知は文脈に残って古い版を指し続ける。
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    newer = install(tmp_path, "newer-version")
+    context = fire_skill(tmp_path, loaded="newer-version")
+    assert context is not None
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+# --- #242: 起動時と compact の知らせと、Skill 発動時の知らせの関係 ------------------------------------------
+
+
+def session_start(tmp_path: Path, source: str, *, session: str = "s1") -> str | None:
+    """版 OLD_ROOT_NAME を読み込んだプロセスの SessionStart。更新の stub は何も入れ替えない。"""
+    proc, _ = run(
+        tmp_path, foreground=False, stub=UPDATING_STUB,
+        hook_input=json.dumps({"hook_event_name": "SessionStart", "source": source, "session_id": session}),
+        extra_env={
+            "CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"),
+            "CLAUDE_PLUGIN_ROOT": str(version_root(tmp_path, OLD_ROOT_NAME)),
+            "TMPDIR": str(tmp_path),
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    return additional_context(proc)
+
+
+def test_the_version_told_at_startup_is_not_told_again_on_skill_invocation(tmp_path: Path) -> None:
+    install(tmp_path, NEW_ROOT_NAME)
+    assert session_start(tmp_path, "startup") is not None
+    assert fire_skill(tmp_path) is None
+
+
+def test_a_version_told_only_by_compact_does_not_count_as_told(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert session_start(tmp_path, "startup") is not None
+    newer = install(tmp_path, "newer-version")
+    assert session_start(tmp_path, "compact") is not None
+    assert session_start(tmp_path, "compact") is not None
+    context = fire_skill(tmp_path)
+    assert context is not None
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+# --- #242: Skill の発動で更新を背景で走らせ、結果は次の発動で比べる ------------------------------------------
+
+
+def wait_until_installed(tmp_path: Path, root: Path) -> None:
+    installed = tmp_path / "cfg" / "plugins" / "installed_plugins.json"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and str(root) not in installed.read_text():
+        time.sleep(0.05)
+    assert str(root) in installed.read_text()
+
+
+def test_a_version_fetched_by_the_background_update_is_told_on_the_next_invocation(tmp_path: Path) -> None:
+    install(tmp_path, OLD_ROOT_NAME)
+    new_root = tmp_path / "cfg" / "plugins" / "cache" / "hayato" / "dev-workflow" / NEW_ROOT_NAME
+    update = {"STUB_NEW_ROOT": str(new_root)}
+    assert fire_skill(tmp_path, extra_env=update) is None
+    wait_until_installed(tmp_path, new_root)
+    context = fire_skill(tmp_path, extra_env=update)
+    assert context is not None
+    assert f"{new_root}/skills/" in context
+
+
+def test_skill_invocation_does_not_wait_for_the_update(tmp_path: Path) -> None:
+    install(tmp_path, OLD_ROOT_NAME)
+    started = time.monotonic()
+    fire_skill(tmp_path, extra_env={"STUB_SLEEP": "3"})
+    assert time.monotonic() - started < 2.5
+
+
+def test_skip_env_neither_updates_nor_notifies_on_skill_invocation(tmp_path: Path) -> None:
+    install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path, extra_env={"DEV_WORKFLOW_SKIP_PLUGIN_UPDATE": "1"}) is None
+    time.sleep(0.5)  # 背景で起動していれば、この間に stub が呼び出しを記録する
+    assert not (tmp_path / "calls.log").exists()
+
+
+def test_other_skills_neither_update_nor_notify(tmp_path: Path) -> None:
+    install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path, skill="mattpocock-skills:code-review") is None
+    time.sleep(0.5)
+    assert not (tmp_path / "calls.log").exists()

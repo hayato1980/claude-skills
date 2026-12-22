@@ -9,6 +9,9 @@
 #      PR 作成後のレビュー dispatch と、最初の push の前に対象リポの push 前コマンドを流すことを思い出させる。hooks.json への新しい登録（Bash の pr-review-dispatch）は
 #      スナップショットが作り直されるまで効かないので、すでに効いているこの登録の本体から先に届ける。
 #
+# `dev-workflow:*` のスキルの発動は、上の 2 つではなく version-notice.sh に渡す（版の食い違いの通知と背景の更新。
+# ブランチは問わない。判断 0020）。hooks.json の Skill の登録がこの 1 本なので、ここが入口になる。
+#
 # 背景（判断 0009）: dispatch された修正側の会話にはオーナーがいない。合意を求めて止まる・根拠が会話にしか
 # 残らない・レビュー基準に反するシームを選ぶ、が起きていた。手順は skills/review-dialogue/child-tdd-seam.md に
 # あるが、修正側はスキルとしては発動しないので、文書に書くだけでは届かない。tdd を発動した時点で additionalContext を差し込む。
@@ -37,6 +40,8 @@ fi
 input="$(cat)"
 skill="$(printf '%s' "$input" | jq -r '.tool_input.skill? // empty' 2>/dev/null)"
 skill="${skill#/}"
+# dev-workflow のスキルの発動は、版の食い違いの通知に渡す（比べる処理は version-notice.sh）。
+case "$skill" in dev-workflow:*) exec bash "$(dirname "$0")/version-notice.sh" skill <<<"$input" ;; esac
 # dispatch された子が走らせ、PR を作るフローだけが対象。dev-workflow:* の器・code-review・一覧に挙がっていないスキルは対象外。
 FLOWS_THAT_OPEN_A_PR=" mattpocock-skills:tdd mattpocock-skills:diagnosing-bugs mattpocock-skills:research mattpocock-skills:prototype mattpocock-skills:wizard mattpocock-skills:domain-modeling mattpocock-skills:writing-for-agents "
 
