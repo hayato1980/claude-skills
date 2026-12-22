@@ -37,13 +37,17 @@ def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         skill.write_text("---\nname: x\n---\n\n本文\n", encoding="utf-8")
 
 
-def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str | None = None) -> Path:
-    p = tmp_path / f"{sid}.json"
+def _session_body(sid: str, *, archived: bool = False, revision: str | None = None) -> dict[str, Any]:
     repo: dict[str, Any] = {"url": REPO_URL}
     if revision is not None:
         repo["revision"] = revision
-    p.write_text(json.dumps({"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
-                             "session_context": {"sources": [{"git_repository": repo}]}}), encoding="utf-8")
+    return {"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
+            "session_context": {"sources": [{"git_repository": repo}]}}
+
+
+def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str | None = None) -> Path:
+    p = tmp_path / f"{sid}.json"
+    p.write_text(json.dumps(_session_body(sid, archived=archived, revision=revision)), encoding="utf-8")
     return p
 
 
@@ -51,8 +55,12 @@ def _recorded(*records: DispatchRecord) -> StubGitHub:
     return gate_github(records=records)
 
 
+def _gate_args(flow: str) -> list[str]:
+    return ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
+
+
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Path) -> tuple[int, list[str]]:
-    args = ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
+    args = _gate_args(flow)
     for d in details:
         args += ["--session", str(d)]
     rc = main(args, github=github)
@@ -87,11 +95,11 @@ def _record_mode_gate_with_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     """記録の 2 件（session_A・session_B）を持つ issue の `gate` を、`answered` の `get_session` だけが記録にある状態で実行する。"""
     events: list[dict[str, Any]] = [{"type": "user", "uuid": "start", "message": {"content": "begin"}}]
     for i, sid in enumerate(answered):
-        detail = envelope({"id": sid, "session_status": "SESSION_STATUS_ARCHIVED", "session_context": {"sources": [{"git_repository": {"url": REPO_URL}}]}})
+        detail = envelope(_session_body(sid, archived=True))
         events += [tool_call("get_session", f"g{i}", {"session_id": sid}), tool_result(f"g{i}", detail)]
     write_transcript(tmp_path, monkeypatch, events)
     github = _recorded(DispatchRecord("session_A", "tdd", "t"), DispatchRecord("session_B", "tdd", "t"))
-    rc = main(["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--cursor", "start"], github=github)
+    rc = main([*_gate_args("tdd"), "--cursor", "start"], github=github)
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -147,8 +155,7 @@ def test_which_recorded_session_blocks_which_dispatch(tmp_path: Path, capsys: py
 
 def test_allow_duplicate_still_lets_a_recorded_duplicate_through(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("session_A", "tdd", "t"))
-    rc = main(["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", "tdd", "--since", "2026-12-01T00:00:00Z", "--allow-duplicate",
-               "--session", str(_detail(tmp_path, "session_unrelated"))], github=github)  # 記録の id を確かめる呼び足しも頼まない
+    rc = main([*_gate_args("tdd"), "--allow-duplicate", "--session", str(_detail(tmp_path, "session_unrelated"))], github=github)  # 記録の id を確かめる呼び足しも頼まない
     assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
 

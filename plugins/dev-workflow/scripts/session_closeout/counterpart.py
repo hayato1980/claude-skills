@@ -62,9 +62,13 @@ class Options:
 
 def _detail(results: Results, session_id: str, *, required: bool) -> Session | None:
     need = Need("get_session", {"session_id": session_id})
-    if not required and results.get(need) is None:
+    body = results.get(need)
+    if body is None:
+        if required:
+            raise Ask([need])
         return None
-    return session_from(require(results, need, results_mod.SessionDetail))
+    assert isinstance(body, results_mod.SessionDetail)
+    return session_from(body)
 
 
 def _confirmed(candidate: Session | None, o: Options, issues: set[int] | None, prs: set[int] | None, is_counterpart: Callable[[Session], bool]) -> bool:
@@ -146,8 +150,11 @@ def solve(results: Results, o: Options) -> Verdict:
             return Verdict("found", (o.child,))
         if not o.child:
             children_need = _children_need()
-            if o.auto or results.get(children_need) is not None:
-                children = require(results, children_need, results_mod.SessionsPage)
+            children = results.get(children_need)
+            if children is None and o.auto:
+                raise Ask([children_need])
+            if children is not None:
+                assert isinstance(children, results_mod.SessionsPage)
                 listed = [s.id for s in page_from(children).sessions]
                 # 1 件でも詳細が無く確かめられない候補があれば決めない（取りこぼした候補が 2 件目かもしれない）。
                 wanted = [Need("get_session", {"session_id": i}) for i in listed]
