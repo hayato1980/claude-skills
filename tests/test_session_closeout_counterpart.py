@@ -75,7 +75,7 @@ def test_no_session_tagged_for_the_issue_means_none(tmp_path: Path, capsys: pyte
     assert (rc, out.strip()) == (0, "none")
 
 
-def test_candidate_without_session_context_asks_for_get_session_even_when_it_is_the_only_one(
+def test_candidate_asks_for_get_session_even_when_it_is_the_only_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # 候補が 1 つでも revision を確かめる。違う相手を起こしても手順上は成功に見えるため（#30）。

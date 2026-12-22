@@ -1,29 +1,18 @@
 """`counterpart` と `gate` と既定の締め（`closeout._solve`）が共有する、セッションの束の取り方。
 
-入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは `Policy` で宣言して渡す）と、id を指して `get_session` で引く `read_session_details`（`gate` の記録の経路）。
+入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは引数で渡す）と、id を指して `get_session` で引く `read_session_details`（`gate` の記録の経路）。
 後者が `read_bundles` に畳まれないのは、`group` が行に課す絞り込み（issue / PR のタグ・リポ・アーカイブ・自分の除外）を記録の経路は通さないため
 （記録が指す id だけを確かめる。判断 0019）。足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方・束の確かめ方の規則はここの 1 か所に置く。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, TRUNCATED, Grouping, Page, Session, SourceRef, fill_session_context,
-                      forget_context, group, page_from, session_from, stop_reason, validate_buckets)
+                      group, page_from, session_from, stop_reason, validate_buckets)
 from .loop import Ask, Need, Results, require
-
-
-@dataclass(frozen=True)
-class Policy:
-    """束の取り方の 4 つの違い。呼び手が宣言して渡す。各旗の意味だけをここに書き、誰がどう使うかは呼び手の `POLICY` に書く。"""
-
-    trust_row_context: bool  # False: 行の `session_context` を信じず、候補ごとに `get_session` で確かめる
-    check_buckets: bool  # True: 生きた行の `status_bucket` が既知の値かを確かめる
-    report_truncation: bool  # True: 打ち切ったことを `Grouping.truncated_after` に載せる
-    limit: int = LIST_SESSIONS_LIMIT  # `list_sessions` の `limit`
 
 
 def _read_pages(results: Results, since: datetime | None, limit: int) -> tuple[list[Page], bool]:
@@ -42,15 +31,15 @@ def _read_pages(results: Results, since: datetime | None, limit: int) -> tuple[l
         args["after_id"] = pages[-1].last_id
 
 
-def read_bundles(results: Results, since: datetime | None, *, policy: Policy, self_id: str | None, issues: set[int] | None, repo: str,
-                 prs: set[int] | None = None) -> Grouping:
-    """ページを読み、`session_context` を補い、確かめた束（`Grouping`）を返す。打ち切ったかどうかは `Grouping.truncated_after`。足りなければ `Ask`。"""
-    pages, truncated = _read_pages(results, since, policy.limit)
-    if policy.check_buckets:
+def read_bundles(results: Results, since: datetime | None, *, check_buckets: bool, self_id: str | None, issues: set[int] | None, repo: str,
+                 prs: set[int] | None = None, limit: int = LIST_SESSIONS_LIMIT) -> Grouping:
+    """ページを読み、候補を `get_session` で確かめた束（`Grouping`）を返す。打ち切ったかどうかは `Grouping.truncated_after`。足りなければ `Ask`。
+
+    `check_buckets`: 生きた行の `status_bucket` が既知の値かを確かめる。`limit`: `list_sessions` の `limit`。"""
+    pages, truncated = _read_pages(results, since, limit)
+    if check_buckets:
         validate_buckets(pages)
-    truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if policy.report_truncation and truncated else None
-    if not policy.trust_row_context:
-        pages = forget_context(pages)
+    truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
     grouping = group(pages, self_id, issues, repo, truncated_after=truncated_after, prs=prs)
     if grouping.needs_context:
         pages = fill_session_context(pages, _read_source_refs(results, grouping.needs_context))

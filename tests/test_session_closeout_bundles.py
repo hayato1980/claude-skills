@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from session_closeout.bundles import (ARCHIVED, Page, group, is_truncated, issue_branch, issue_of, issue_tag, page_from, pr_tag,
-                                      repo_from_remote_url, validate_buckets)
-from session_closeout.results import read_sessions
+from session_closeout.bundles import (ARCHIVED, Page, SourceRef, fill_session_context, group, is_truncated, issue_branch, issue_of,
+                                      issue_tag, page_from, pr_tag, repo_from_remote_url, session_from, validate_buckets)
+from session_closeout.results import read_session, read_sessions
 
 REPO = "acme/widgets"
 
@@ -20,25 +20,26 @@ def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
     return page_from(read_sessions(text, children=allow_missing_data))
 
 
-def _row(
-    sid: str,
-    *,
-    tags: list[str],
-    status: str = "SESSION_STATUS_IDLE",
-    revision: str | None = None,
-    url: str = "https://github.com/acme/widgets",
-) -> dict[str, Any]:
-    repo: dict[str, Any] = {"url": url}
-    if revision is not None:
-        repo["revision"] = revision
+def _row(sid: str, *, tags: list[str], status: str = "SESSION_STATUS_IDLE") -> dict[str, Any]:
+    """list_sessions の行（session_context を持たない。#31）。"""
     return {
         "id": sid,
         "session_status": status,
         "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
         "tags": tags,
         "title": sid,
-        "session_context": {"sources": [{"git_repository": repo}]},
     }
+
+
+def _source(url: str | None = "https://github.com/acme/widgets", revision: str | None = None) -> SourceRef:
+    """get_session の結果から読む（repo, revision）。"""
+    return SourceRef(url, revision)
+
+
+def _completed(rows: list[dict[str, Any]], sources: dict[str, SourceRef] | None = None) -> Page:
+    """行を読み、get_session の結果を足したページ。`sources` に無い id は、対象リポで revision 無し。"""
+    refs = {row["id"]: (sources or {}).get(row["id"], _source()) for row in rows}
+    return fill_session_context([parse_page(_page_json(rows))], refs)[0]
 
 
 def _page_json(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
@@ -73,72 +74,72 @@ class TestParsePage:
         with pytest.raises(ValueError, match="data キーが無い"):
             parse_page('{"ccr": {"note": "no child sessions"}}')
 
-    def test_revision_missing_is_none(self) -> None:
-        assert parse_page(_page_json([_row("s1", tags=[])])).sessions[0].revision is None
+    def test_revision_missing_in_get_session_is_none(self) -> None:
+        source = {"git_repository": {"url": "https://github.com/acme/widgets"}}
+        detail = read_session(json.dumps({"ccr": {"id": "s1", "session_context": {"sources": [source]}}}))
+        assert session_from(detail).revision is None
 
 
 class TestGroup:
     def test_drops_archived_and_counts_them(self) -> None:
-        page = parse_page(_page_json([_row("a", tags=["issue-1"], status=ARCHIVED), _row("b", tags=["issue-1"])]))
+        page = _completed([_row("a", tags=["issue-1"], status=ARCHIVED), _row("b", tags=["issue-1"])])
         g = group([page], self_id=None, issues=None, repo=REPO)
         assert [s.id for s in g.bundles[1]] == ["b"]
         assert g.archived == 1
 
     def test_excludes_self_with_reason(self) -> None:
-        g = group([parse_page(_page_json([_row("me", tags=["issue-1"])]))], self_id="me", issues=None, repo=REPO)
+        g = group([_completed([_row("me", tags=["issue-1"])])], self_id="me", issues=None, repo=REPO)
         assert g.bundles == {}
         assert [(s.id, r) for s, r in g.excluded] == [("me", "自分自身")]
 
     def test_session_without_issue_tag_is_excluded(self) -> None:
-        g = group([parse_page(_page_json([_row("x", tags=["tdd", "issue-x"])]))], self_id=None, issues=None, repo=REPO)
+        g = group([_completed([_row("x", tags=["tdd", "issue-x"])])], self_id=None, issues=None, repo=REPO)
         assert g.bundles == {}
         assert "issue-<番号> / pr-<番号> タグが無い" in g.excluded[0][1]
 
     def test_other_repo_session_is_excluded_even_with_issue_tag(self) -> None:
-        other = _row("x", tags=["issue-815"], url="https://github.com/acme/other")
-        g = group([parse_page(_page_json([other, _row("b", tags=["issue-815"])]))], self_id=None, issues=None, repo=REPO)
+        rows = [_row("x", tags=["issue-815"]), _row("b", tags=["issue-815"])]
+        g = group([_completed(rows, {"x": _source("https://github.com/acme/other")})], self_id=None, issues=None, repo=REPO)
         assert [s.id for s in g.bundles[815]] == ["b"]
         assert [(s.id, reason) for s, reason in g.excluded] == [
             ("x", "別リポ（https://github.com/acme/other）のセッション")
         ]
 
     def test_repo_url_with_git_suffix_or_slash_is_still_this_repo(self) -> None:
-        rows = [
-            _row("a", tags=["issue-1"], url="https://github.com/acme/widgets.git"),
-            _row("b", tags=["issue-1"], url="https://github.com/acme/widgets/"),
-        ]
-        g = group([parse_page(_page_json(rows))], self_id=None, issues=None, repo=REPO)
+        rows = [_row("a", tags=["issue-1"]), _row("b", tags=["issue-1"])]
+        sources = {"a": _source("https://github.com/acme/widgets.git"), "b": _source("https://github.com/acme/widgets/")}
+        g = group([_completed(rows, sources)], self_id=None, issues=None, repo=REPO)
         assert [s.id for s in g.bundles[1]] == ["a", "b"]
 
     def test_session_without_source_is_excluded_with_its_own_reason(self) -> None:
-        row = {**_row("x", tags=["issue-1"]), "session_context": {"sources": []}}
-        g = group([parse_page(_page_json([row]))], self_id=None, issues=None, repo=REPO)
+        row = _row("x", tags=["issue-1"])
+        g = group([_completed([row], {"x": _source(None)})], self_id=None, issues=None, repo=REPO)
         assert g.bundles == {}
         assert [(s.id, r) for s, r in g.excluded] == [("x", "source のリポジトリが無い")]
 
     def test_untagged_session_without_source_keeps_the_tag_reason(self) -> None:
-        row = {**_row("x", tags=[]), "session_context": {"sources": []}}
-        g = group([parse_page(_page_json([row]))], self_id=None, issues=None, repo=REPO)
+        row = _row("x", tags=[])
+        g = group([_completed([row], {"x": _source(None)})], self_id=None, issues=None, repo=REPO)
         assert [r for _, r in g.excluded] == ["issue-<番号> / pr-<番号> タグが無い（手で開いたセッション）"]
 
     def test_implementation_and_review_share_one_bundle(self) -> None:
-        rows = [_row("impl", tags=["issue-7"]), _row("rev", tags=["issue-7"], revision="claude/issue-7")]
-        g = group([parse_page(_page_json(rows))], self_id=None, issues=None, repo=REPO)
+        rows = [_row("impl", tags=["issue-7"]), _row("rev", tags=["issue-7"])]
+        g = group([_completed(rows, {"rev": _source(revision="claude/issue-7")})], self_id=None, issues=None, repo=REPO)
         assert [(s.id, s.role(7)) for s in g.bundles[7]] == [("impl", "修正側"), ("rev", "レビュー側")]
 
     def test_role_uses_revision_not_flow_tag(self) -> None:
         # 領域タグが偶然 review-dialogue でも、revision が無ければ修正側（runbook「相手を引く」の #947 実測）。
-        g = group([parse_page(_page_json([_row("impl", tags=["review-dialogue", "issue-9"])]))], None, None, REPO)
+        g = group([_completed([_row("impl", tags=["review-dialogue", "issue-9"])])], None, None, REPO)
         assert g.bundles[9][0].role(9) == "修正側"
 
     def test_issue_filter(self) -> None:
         rows = [_row("a", tags=["issue-1"]), _row("b", tags=["issue-2"])]
-        g = group([parse_page(_page_json(rows))], self_id=None, issues={2}, repo=REPO)
+        g = group([_completed(rows)], self_id=None, issues={2}, repo=REPO)
         assert list(g.bundles) == [2]
         assert g.excluded[0][1] == "引数で指定した issue / PR ではない"
 
     def test_same_session_on_two_pages_counted_once(self) -> None:
-        p = parse_page(_page_json([_row("a", tags=["issue-1"])]))
+        p = _completed([_row("a", tags=["issue-1"])])
         assert len(group([p, p], self_id=None, issues=None, repo=REPO).bundles[1]) == 1
 
 
@@ -168,14 +169,14 @@ class TestStatusBucket:
 
 class TestRepoScope:
     def test_other_repo_with_same_issue_tag_is_not_bundled(self) -> None:
-        other = _row("a", tags=["issue-3"], url="https://github.com/acme/other")
-        g = group([parse_page(_page_json([other]))], None, None, "acme/widgets")
+        other = _row("a", tags=["issue-3"])
+        g = group([_completed([other], {"a": _source("https://github.com/acme/other")})], None, None, "acme/widgets")
         assert g.bundles == {}
         assert g.excluded[0][1] == "別リポ（https://github.com/acme/other）のセッション"
 
     def test_repo_match_ignores_case_and_git_suffix(self) -> None:
-        row = _row("a", tags=["issue-3"], url="https://github.com/Acme/Widgets.git")
-        g = group([parse_page(_page_json([row]))], None, None, "acme/widgets")
+        row = _row("a", tags=["issue-3"])
+        g = group([_completed([row], {"a": _source("https://github.com/Acme/Widgets.git")})], None, None, "acme/widgets")
         assert list(g.bundles) == [3]
 
 
@@ -190,26 +191,15 @@ class TestRepoFromRemoteUrl:
             repo_from_remote_url(url)
 
 
-def _list_row(sid: str, *, tags: list[str], status: str = "SESSION_STATUS_IDLE") -> dict[str, Any]:
-    """実測の list_sessions の行（session_context が無い。#31）。"""
-    return {
-        "created_at": "2026-11-20T00:00:00Z", "environment_kind": "anthropic_cloud", "id": sid,
-        "origin": "claude_code_mcp_seed", "parent_session_id": "session_parent",
-        "post_turn_summary": {"recent_action": "x", "needs_action": False}, "session_status": status,
-        "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED", "tags": tags, "task_summary": "x", "title": sid,
-        "unread": False, "updated_at": "2026-11-21T00:00:00Z",
-    }
-
-
-class TestRowWithoutSessionContext:
+class TestRowBeforeGetSession:
     def test_live_tagged_row_is_not_excluded_but_asks_for_completion(self) -> None:
-        g = group([parse_page(_page_json([_list_row("s1", tags=["tdd", "issue-31"])]))], None, None, REPO)
+        g = group([parse_page(_page_json([_row("s1", tags=["tdd", "issue-31"])]))], None, None, REPO)
         assert g.excluded == []
         assert g.bundles == {}
         assert [s.id for s in g.needs_context] == ["s1"]
 
     def test_archived_or_untagged_rows_do_not_ask_for_completion(self) -> None:
-        rows = [_list_row("old", tags=["issue-1"], status=ARCHIVED), _list_row("hand", tags=[])]
+        rows = [_row("old", tags=["issue-1"], status=ARCHIVED), _row("hand", tags=[])]
         g = group([parse_page(_page_json(rows))], None, None, REPO)
         assert g.needs_context == []
 
@@ -261,9 +251,9 @@ class TestStopAfterArchivedSessions:
         assert is_truncated(pages) is False
 
 
-class TestIssueFilterWithoutSessionContext:
+class TestIssueFilterBeforeGetSession:
     def test_row_for_another_issue_is_reported_as_excluded_not_dropped(self) -> None:
-        rows = [_list_row("a", tags=["issue-1"]), _list_row("b", tags=["issue-2"])]
+        rows = [_row("a", tags=["issue-1"]), _row("b", tags=["issue-2"])]
         g = group([parse_page(_page_json(rows))], None, {2}, REPO)
         assert [s.id for s in g.needs_context] == ["b"]
         assert [(s.id, r) for s, r in g.excluded] == [("a", "引数で指定した issue / PR ではない")]
@@ -273,8 +263,8 @@ class TestPrTaggedSessions:
     """issue を持たない PR のレビュー dispatch は `pr-<番号>` タグで束ねる（#25）。"""
 
     def test_pr_tag_makes_a_pr_bundle(self) -> None:
-        rows = [_row("rev", tags=["review-dialogue", "pr-36"], revision="claude/sweet-hopper-xfhls6")]
-        g = group([parse_page(_page_json(rows))], self_id=None, issues=None, repo=REPO)
+        rows = [_row("rev", tags=["review-dialogue", "pr-36"])]
+        g = group([_completed(rows, {"rev": _source(revision="claude/sweet-hopper-xfhls6")})], self_id=None, issues=None, repo=REPO)
         assert [s.id for s in g.pr_bundles[36]] == ["rev"]
         assert g.bundles == {}
         assert g.excluded == []

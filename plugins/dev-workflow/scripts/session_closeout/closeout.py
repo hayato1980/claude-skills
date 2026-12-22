@@ -18,13 +18,9 @@ from pathlib import Path
 from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
-from .listing import Policy, read_bundles
+from .listing import read_bundles
 from .loop import Report, Results, Solve, open_results
 from .port import GitHub
-
-
-# 締めは行の `session_context` を信じ、`status_bucket` を検証し、打ち切りを表に出す。全ページを読むので `limit` を大きく取る（呼び足しを増やさないため）。
-POLICY = Policy(trust_row_context=True, check_buckets=True, report_truncation=True, limit=CLOSEOUT_LIST_SESSIONS_LIMIT)
 
 
 def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: dict[int, Verdict],
@@ -108,7 +104,9 @@ def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str |
 
     GitHub は、MCP の結果（ページと `get_session`）が揃った後にだけ読む（`loop.py` の「純粋関数」の例外）。"""
     only_issues, only_prs = (set(args.issue) if args.issue else None), (set(args.pr) if args.pr else None)
-    grouping = read_bundles(results, None, policy=POLICY, self_id=self_id, issues=only_issues, repo=repo, prs=only_prs)
+    # 判定が `status_bucket` を読むので検証する。全ページを読むので `limit` を大きく取る（呼び足しを増やさないため）。
+    grouping = read_bundles(results, None, check_buckets=True, limit=CLOSEOUT_LIST_SESSIONS_LIMIT, self_id=self_id, issues=only_issues,
+                            repo=repo, prs=only_prs)
     states: dict[int, IssueState] = {}
     verdicts: dict[int, Verdict] = {}
     prs: dict[int, PullRequest] = {}

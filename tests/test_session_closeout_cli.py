@@ -20,12 +20,24 @@ from session_closeout.judge import IssueState, PullRequest
 REPO = "acme/widgets"
 
 
-def _row(sid: str, tags: list[str], revision: str | None = None) -> dict[str, Any]:
+def _row(sid: str, tags: list[str]) -> dict[str, Any]:
+    return {"id": sid, "session_status": "SESSION_STATUS_IDLE", "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
+            "tags": tags, "title": sid}
+
+
+def _detail(tmp_path: Path, sid: str, revision: str | None) -> Path:
+    """get_session の結果ファイル。"""
     repo: dict[str, Any] = {"url": "https://github.com/acme/widgets"}
     if revision:
         repo["revision"] = revision
-    return {"id": sid, "session_status": "SESSION_STATUS_IDLE", "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED",
-            "tags": tags, "title": sid, "session_context": {"sources": [{"git_repository": repo}]}}
+    p = tmp_path / f"detail_{sid}.json"
+    p.write_text(json.dumps({"ccr": {"id": sid, "session_context": {"sources": [{"git_repository": repo}]}}}), encoding="utf-8")
+    return p
+
+
+def _detail_args(tmp_path: Path, revisions: dict[str, str | None]) -> list[str]:
+    """id ごとの get_session の結果ファイルを作り、`--session` の引数にする。"""
+    return [arg for sid, revision in revisions.items() for arg in ("--session", str(_detail(tmp_path, sid, revision)))]
 
 
 def _write(tmp_path: Path, name: str, rows: list[dict[str, Any]], *, has_more: bool, last_id: str) -> Path:
@@ -66,8 +78,7 @@ def test_unreadable_file_names_the_file(tmp_path: Path, capsys: pytest.CaptureFi
 
 
 def test_unreadable_session_detail_file_names_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    bare = {k: v for k, v in _row("s1", ["issue-5"]).items() if k != "session_context"}
-    page = _write(tmp_path, "p", [bare], has_more=False, last_id="s1")
+    page = _write(tmp_path, "p", [_row("s1", ["issue-5"])], has_more=False, last_id="s1")
     detail = tmp_path / "bad_detail.txt"
     detail.write_text("garbage", encoding="utf-8")
     assert main(["--repo", REPO, str(page), "--session", str(detail)], github=StubGitHub(issue=_merged)) == 1
@@ -87,18 +98,18 @@ def test_a_github_read_that_raises_value_error_is_an_input_failure_with_its_mess
         raise ValueError("boom")
 
     page = _write(tmp_path, "p", [_row("s1", ["issue-5"])], has_more=False, last_id="s1")
-    assert main(["--repo", REPO, str(page)], github=StubGitHub(issue=broken)) == 1
+    assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"s1": None})], github=StubGitHub(issue=broken)) == 1
     assert "boom" in capsys.readouterr().err
 
 
 class TestOutput:
-    def _page(self, tmp_path: Path) -> Path:
-        rows = [_row("impl", ["tdd", "issue-7"]), _row("rev", ["review-dialogue", "issue-7"], "claude/issue-7"),
-                _row("me", ["issue-7"]), _row("hand", [])]
-        return _write(tmp_path, "p", rows, has_more=False, last_id="hand")
+    def _args(self, tmp_path: Path) -> list[str]:
+        rows = [_row("impl", ["tdd", "issue-7"]), _row("rev", ["review-dialogue", "issue-7"]), _row("me", ["issue-7"]), _row("hand", [])]
+        page = _write(tmp_path, "p", rows, has_more=False, last_id="hand")
+        return [str(page), *_detail_args(tmp_path, {"impl": None, "rev": "claude/issue-7"})]
 
     def test_table(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        assert main(["--repo", REPO, str(self._page(tmp_path)), "--self-id", "me"], github=StubGitHub(issue=_merged)) == 0
+        assert main(["--repo", REPO, *self._args(tmp_path), "--self-id", "me"], github=StubGitHub(issue=_merged)) == 0
         lines = capsys.readouterr().out.splitlines()
         assert lines[2] == ("| #7 | 終了 | PR #107 merged | closed | #107(merged) | "
                             "impl（修正側 / completed）<br>rev（レビュー側 / completed） |")
@@ -106,12 +117,19 @@ class TestOutput:
         assert "対象外: hand — issue-<番号> / pr-<番号> タグが無い（手で開いたセッション）" in lines
 
     def test_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        assert main(["--repo", REPO, str(self._page(tmp_path)), "--self-id", "me", "--format", "json"], github=StubGitHub(issue=_merged)) == 0
+        assert main(["--repo", REPO, *self._args(tmp_path), "--self-id", "me", "--format", "json"], github=StubGitHub(issue=_merged)) == 0
         out = json.loads(capsys.readouterr().out)
         bundle = out["bundles"][0]
         assert (bundle["issue"], bundle["verdict"]["kind"]) == (7, "終了")
         assert [(s["id"], s["role"]) for s in bundle["sessions"]] == [("impl", "修正側"), ("rev", "レビュー側")]
         assert out["excluded"][0] == {"id": "me", "reason": "自分自身"}
+
+
+def test_unknown_status_bucket_is_an_input_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    row = {**_row("s1", ["issue-5"]), "status_bucket": "SESSION_STATUS_BUCKET_SOMETHING_NEW"}
+    page = _write(tmp_path, "p", [row], has_more=False, last_id="s1")
+    assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"s1": None})], github=StubGitHub(issue=_merged)) == 1
+    assert "SOMETHING_NEW" in capsys.readouterr().err
 
 
 def test_repo_defaults_to_git_remote_origin(
@@ -123,7 +141,7 @@ def test_repo_defaults_to_git_remote_origin(
     subprocess.run(["git", "-C", str(tmp_path / "r"), "remote", "add", "origin", "git@github.com:acme/widgets.git"], check=True)
     monkeypatch.chdir(tmp_path / "r")
     page = _write(tmp_path, "p", [_row("impl", ["issue-7"])], has_more=False, last_id="impl")
-    assert main([str(page)], github=StubGitHub(issue=_merged)) == 0
+    assert main([str(page), *_detail_args(tmp_path, {"impl": None})], github=StubGitHub(issue=_merged)) == 0
     assert "| #7 |" in capsys.readouterr().out
 
 
@@ -151,12 +169,12 @@ def test_repo_root_env_selects_the_repo_regardless_of_cwd(
     monkeypatch.chdir(elsewhere)
     monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(tmp_path / "r"))
     page = _write(tmp_path, "p", [_row("impl", ["issue-7"])], has_more=False, last_id="impl")
-    assert main([str(page)], github=StubGitHub(issue=_merged)) == 0
+    assert main([str(page), *_detail_args(tmp_path, {"impl": None})], github=StubGitHub(issue=_merged)) == 0
     assert "| #7 |" in capsys.readouterr().out
 
 
 class TestCompletionFromGetSession:
-    """list_sessions の行に session_context が無いとき、get_session の結果で補う（#31）。"""
+    """list_sessions の行は session_context を持たないので、get_session の結果で補う（#31）。"""
 
     def _rows(self) -> list[dict[str, Any]]:
         # issue #31 に書かれた、list_sessions の行の実測のキー集合（session_context 無し）。
@@ -169,15 +187,6 @@ class TestCompletionFromGetSession:
             for sid, tags in (("impl", ["tdd", "issue-7"]), ("rev", ["review-dialogue", "issue-7"]))
         ]
 
-    def _detail(self, tmp_path: Path, sid: str, revision: str | None) -> Path:
-        repo: dict[str, Any] = {"url": "https://github.com/acme/widgets"}
-        if revision:
-            repo["revision"] = revision
-        p = tmp_path / f"detail_{sid}.json"
-        p.write_text(json.dumps({"ccr": {"id": sid, "session_context": {"sources": [{"git_repository": repo}]}}}),
-                     encoding="utf-8")
-        return p
-
     def test_asks_for_get_session_on_the_ids_that_need_it(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
         assert main(["--repo", REPO, str(page)], github=StubGitHub(issue=_merged)) == 2
@@ -186,7 +195,7 @@ class TestCompletionFromGetSession:
 
     def test_bundles_with_role_from_the_completed_revision(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
-        d1, d2 = self._detail(tmp_path, "impl", None), self._detail(tmp_path, "rev", "claude/issue-7")
+        d1, d2 = _detail(tmp_path, "impl", None), _detail(tmp_path, "rev", "claude/issue-7")
         assert main(["--repo", REPO, "--session", str(d1), "--session", str(d2), str(page)], github=StubGitHub(issue=_merged)) == 0
         out = capsys.readouterr().out
         assert "impl（修正側" in out and "rev（レビュー側" in out
@@ -194,7 +203,7 @@ class TestCompletionFromGetSession:
 
     def test_partial_completion_still_asks_for_the_rest(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", self._rows(), has_more=False, last_id="rev")
-        d1 = self._detail(tmp_path, "impl", None)
+        d1 = _detail(tmp_path, "impl", None)
         assert main(["--repo", REPO, "--session", str(d1), str(page)], github=StubGitHub(issue=_merged)) == 2
         assert capsys.readouterr().out.splitlines() == ['call get_session {"session_id":"rev"}', "append-file"]
 
@@ -230,9 +239,10 @@ class TestPrBundle:
 
     HEAD = "claude/sweet-hopper-xfhls6"
 
-    def _page(self, tmp_path: Path) -> Path:
-        rows = [_row("impl", ["pr-36"], "main"), _row("rev", ["review-dialogue", "pr-36"], self.HEAD)]
-        return _write(tmp_path, "p", rows, has_more=False, last_id="rev")
+    def _args(self, tmp_path: Path) -> list[str]:
+        rows = [_row("impl", ["pr-36"]), _row("rev", ["review-dialogue", "pr-36"])]
+        page = _write(tmp_path, "p", rows, has_more=False, last_id="rev")
+        return [str(page), *_detail_args(tmp_path, {"impl": "main", "rev": self.HEAD})]
 
     def _pr(self, *, merged: bool, state: str = "closed", draft: bool = False) -> Any:
         return lambda n: PullRequest(number=n, state=state, merged=merged, draft=draft, head=self.HEAD)
@@ -240,7 +250,7 @@ class TestPrBundle:
     def test_merged_pr_bundle_is_done_with_roles_from_head_branch(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        rc = main(["--repo", REPO, str(self._page(tmp_path)), "--format", "json"],
+        rc = main(["--repo", REPO, *self._args(tmp_path), "--format", "json"],
                   github=StubGitHub(issue=_merged, pull=self._pr(merged=True)))
         assert rc == 0
         out = json.loads(capsys.readouterr().out)
@@ -250,14 +260,14 @@ class TestPrBundle:
         assert [(s["id"], s["role"]) for s in bundle["sessions"]] == [("impl", "修正側"), ("rev", "レビュー側")]
 
     def test_open_pr_bundle_is_unfinished_in_table(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        rc = main(["--repo", REPO, str(self._page(tmp_path))], github=StubGitHub(issue=_merged, pull=self._pr(merged=False, state="open", draft=True)))
+        rc = main(["--repo", REPO, *self._args(tmp_path)], github=StubGitHub(issue=_merged, pull=self._pr(merged=False, state="open", draft=True)))
         assert rc == 0
         assert "| PR #36 | 未了 | PR #36 が draft |" in capsys.readouterr().out
 
     def test_pr_filter_narrows_to_that_pr(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         rows = [_row("a", ["pr-36"]), _row("b", ["pr-37"]), _row("c", ["issue-7"])]
         page = _write(tmp_path, "p", rows, has_more=False, last_id="c")
-        assert main(["--repo", REPO, str(page), "--pr", "37", "--format", "json"],
+        assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"b": None}), "--pr", "37", "--format", "json"],
                     github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
         out = json.loads(capsys.readouterr().out)
         assert [b["pr"] for b in out["pr_bundles"]] == [37]
@@ -265,13 +275,13 @@ class TestPrBundle:
 
     def test_reviewer_only_pr_bundle_is_judged_and_shown(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         # 修正側が pr タグを持たない（付け忘れ）形でも、レビュー側だけで束になり判定・表示できる。
-        page = _write(tmp_path, "p", [_row("rev", ["review-dialogue", "pr-36"], self.HEAD)], has_more=False, last_id="rev")
-        assert main(["--repo", REPO, str(page)], github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
+        page = _write(tmp_path, "p", [_row("rev", ["review-dialogue", "pr-36"])], has_more=False, last_id="rev")
+        assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"rev": self.HEAD})], github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
         assert "| PR #36 | 終了 | PR #36 merged | 無し | #36(merged) | rev（レビュー側 / completed） |" in capsys.readouterr().out
 
     def test_session_outside_pr_filter_says_issue_or_pr(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         page = _write(tmp_path, "p", [_row("a", ["pr-36"]), _row("b", ["pr-37"])], has_more=False, last_id="b")
-        assert main(["--repo", REPO, str(page), "--pr", "37"], github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
+        assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"b": None}), "--pr", "37"], github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
         assert "対象外: a — 引数で指定した issue / PR ではない" in capsys.readouterr().out
 
 
@@ -285,7 +295,7 @@ def test_closeout_follow_up_call_uses_the_closeout_limit(tmp_path: Path, capsys:
 def test_closeout_reads_the_issue_without_reading_its_dispatch_records(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # 記録を読むのは `gate` だけ。偽の port は、`dispatch_records` を渡さなければ、呼ばれた時点で失敗する。
     page = _write(tmp_path, "p", [_row("a", ["issue-7"])], has_more=False, last_id="a")
-    assert main(["--repo", REPO, str(page)], github=StubGitHub(issue=_merged)) == 0
+    assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"a": None})], github=StubGitHub(issue=_merged)) == 0
     assert "| #7 |" in capsys.readouterr().out
 
 
@@ -295,7 +305,7 @@ def test_without_an_injected_github_the_real_one_needs_a_token(
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     page = _write(tmp_path, "p", [_row("a", ["issue-7"])], has_more=False, last_id="a")
-    assert main(["--repo", REPO, str(page)]) == 1
+    assert main(["--repo", REPO, str(page), *_detail_args(tmp_path, {"a": None})]) == 1
     assert "GH_TOKEN" in capsys.readouterr().err
 
 

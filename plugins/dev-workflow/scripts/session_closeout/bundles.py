@@ -82,7 +82,7 @@ class Session:
     revision: str | None
     repo_url: str | None
     title: str
-    # list_sessions の行には session_context が無い（get_session / create_session にだけ載る。#31）。
+    # list_sessions の行には session_context が無い（get_session / create_session にだけ載る。#31）。行から作った値は False で、repo_url と revision は未確認。
     context_known: bool = True
     # list_sessions の行の created_at（ISO 8601）。無い行は None（打ち切りの根拠にしない）。
     created_at: datetime | None = None
@@ -139,25 +139,21 @@ def _lenient_timestamp(text: str | None) -> datetime | None:
 
 
 def _session(row: dict[str, Any]) -> Session:
-    status = row.get("session_status", "")
-    bucket = row.get("status_bucket")
-    context = row.get("session_context")
-    ref = _source_ref(context)
     return Session(
         id=row["id"],
-        status=status,
-        bucket=bucket or "",
+        status=row.get("session_status", ""),
+        bucket=row.get("status_bucket") or "",
         tags=tuple(row.get("tags") or ()),
-        revision=ref.revision,
-        repo_url=ref.url,
+        revision=None,
+        repo_url=None,
         title=row.get("title", ""),
-        context_known=context is not None,
+        context_known=False,
         created_at=_lenient_timestamp(row.get("created_at")),
     )
 
 
 def validate_buckets(pages: list[Page]) -> None:
-    """生きた行の status_bucket が既知の値かを確かめる。判定に使う経路（gate / 締め）だけが呼ぶ。counterpart は使わないので呼ばない。"""
+    """生きた行の status_bucket が既知の値かを確かめる。"""
     for page in pages:
         for s in page.sessions:
             if s.status != ARCHIVED and s.bucket not in KNOWN_BUCKETS:
@@ -231,18 +227,13 @@ def session_from(detail: results.SessionDetail) -> Session:
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
 
 
-def forget_context(pages: list[Page]) -> list[Page]:
-    """行に載っている `session_context` を信じず、`get_session` の結果で確かめるまで未確認に戻す。"""
-    return [replace(p, sessions=[replace(s, context_known=False) for s in p.sessions]) for p in pages]
-
-
 def fill_session_context(pages: list[Page], details: dict[str, SourceRef]) -> list[Page]:
-    """`session_context` を持たない行に、`get_session` で読んだリポジトリと revision を足す。"""
+    """source が未確認の行に、`get_session` で読んだリポジトリと revision を足す。"""
     out = []
     for page in pages:
         sessions = [
             replace(s, repo_url=details[s.id].url, revision=details[s.id].revision, context_known=True)
-            if not s.context_known and s.id in details else s
+            if s.id in details else s
             for s in page.sessions
         ]
         out.append(replace(page, sessions=sessions))
