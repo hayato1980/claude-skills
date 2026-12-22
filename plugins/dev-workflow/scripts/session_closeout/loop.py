@@ -252,7 +252,7 @@ class FileResults:
     def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None, triggers: list[Path] | None = None) -> None:
         self._sessions = sessions
         self._children = children
-        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときはここに 1 行足す。
+        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときは、ここに 1 行足し、ページの型を `results.PagedBody` に加える。
         self._paged = {"list_sessions": pages, "list_triggers": triggers or []}
         self._asked: dict[str, int] = {}
 
@@ -265,18 +265,29 @@ class FileResults:
             files = self._paged[need.tool]
             n = self._asked.get(need.tool, 0)
             self._asked[need.tool] = n + 1
-            return self._read(need, files[n]) if n < len(files) else None
+            if n >= len(files):
+                return None
+            page = self._read(need, files[n])
+            assert isinstance(page, results_mod.PagedBody)
+            # 打ち切りで読まないファイルが残るのは正しいので、余りを見るのは続きの無いページを読んだときだけ。
+            if not page.continues and n + 1 < len(files):
+                raise ValueError(f"{files[n]}: 続きの無いページの後ろにまだファイルがある。ページは取得順に渡す")
+            return page
         if need.tool == "get_session":
             wanted = need.args.get("session_id")
             for p in self._sessions:
-                text = p.read_text(encoding="utf-8")
-                if results_mod.read_session(text).id == wanted:
-                    return self._read(need, p)
+                session = self._read(need, p)
+                assert isinstance(session, results_mod.SessionDetail)
+                if session.id == wanted:
+                    return session
         return None
 
     @staticmethod
     def _read(need: Need, path: Path) -> Body:
-        return results_mod.read(need.tool, path.read_text(encoding="utf-8"), need.args)
+        try:
+            return results_mod.read(need.tool, path.read_text(encoding="utf-8"), need.args)
+        except ValueError as e:
+            raise ValueError(f"{path}: {e}") from e
 
     def rerun(self, needs: list[Need]) -> str:
         return "append-file"

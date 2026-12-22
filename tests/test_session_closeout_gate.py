@@ -257,6 +257,17 @@ def _page_more(tmp_path: Path, rows: list[dict[str, Any]]) -> Path:
     return p
 
 
+def test_pages_given_in_reverse_order_stop_instead_of_passing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """続きの無いページを先に読むと、残りの重複セッションを捨てて `pass` になる。"""
+    _repo_skill(tmp_path, "tdd")
+    first = _page_more(tmp_path, [_row("s_dup", ["tdd", "issue-72"])])
+    last = _page(tmp_path, [])
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(last), str(first)], github=gate_github(_open_issue))
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (1, "")
+    assert f"{last}: " in cap.err and "取得順に渡す" in cap.err
+
+
 def _gate_since(tmp_path: Path, capsys: pytest.CaptureFixture[str], created_ats: list[str]) -> tuple[int, str, str]:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(tmp_path, rows)
@@ -272,6 +283,15 @@ def test_since_judges_without_more_pages_once_the_page_reaches_back_before_the_i
     _repo_skill(tmp_path, "tdd")
     rc, out, _ = _gate_since(tmp_path, capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"])
     assert (rc, out.strip()) == (0, "pass")
+
+
+def test_files_left_unread_after_since_cuts_off_the_listing_do_not_stop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_skill(tmp_path, "tdd")
+    rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
+    more, final = _page_more(tmp_path, rows), _page(tmp_path, [])
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z", str(more), str(final)],
+              github=gate_github(_open_issue))
+    assert (rc, capsys.readouterr().out.strip()) == (0, "pass")
 
 
 def test_since_still_asks_for_pages_while_every_row_is_newer_than_the_issue(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from . import results
@@ -140,8 +139,6 @@ def _lenient_timestamp(text: str | None) -> datetime | None:
 
 
 def _session(row: dict[str, Any]) -> Session:
-    if "id" not in row:
-        raise ValueError(f"list_sessions の行に id が無い: {sorted(row)}（手で抜いた行から落ちていないか）")
     status = row.get("session_status", "")
     bucket = row.get("status_bucket")
     context = row.get("session_context")
@@ -167,31 +164,12 @@ def validate_buckets(pages: list[Page]) -> None:
                 raise ValueError(f"{s.id} の status_bucket が想定外: {s.bucket or None!r}（既知: {sorted(KNOWN_BUCKETS)}）")
 
 
-def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
-    """保存された結果ファイル（ラッパー行つき）か、素の JSON のどちらかを読む。
-
-    `data` の無い結果は既定では読めない（取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため）。
-    子の無いセッションからの `children=true` だけが `data` の無い短い結果を返す（#127）ので、その呼び出し元だけが `allow_missing_data` で空として読む。
-    """
-    return page_from(results.read_sessions(text, children=allow_missing_data))
-
-
 def page_from(page: results.SessionsPage) -> Page:
     return Page(
         sessions=[_session(r) for r in page.rows],
         has_more=page.has_more,
         last_id=page.last_id,
     )
-
-
-def load_pages(paths: list[Path]) -> list[Page]:
-    pages = []
-    for p in paths:
-        try:
-            pages.append(parse_page(p.read_text(encoding="utf-8")))
-        except ValueError as e:
-            raise ValueError(f"{p}: {e}") from e
-    return pages
 
 
 def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
@@ -238,19 +216,6 @@ def is_older_than(pages: list[Page], since: datetime | None) -> bool:
     if since is None or not pages or not pages[-1].has_more:
         return False
     return any(s.created_at is not None and s.created_at < since for s in pages[-1].sessions)
-
-
-def next_after_id(pages: list[Page]) -> str | None:
-    """取得順に渡されたページが揃っていれば None、続きがあれば次に渡す `after_id` を返す。
-
-    ページの JSON は自分がどの `after_id` で引かれたかを持たないので、途中のページの抜けは検出できない。
-    検出できるのは順序の崩れ（最終ページが末尾に無い）だけで、それは ValueError にする。
-    打ち切るかどうかは `stop_reason` が 1 か所で判定する（呼ぶのは `listing.read_bundles`（`counterpart` / `gate` / 既定の締め））。
-    """
-    for i, page in enumerate(pages[:-1]):
-        if not page.has_more:
-            raise ValueError(f"{i + 1} 枚目が最終ページ（has_more=false）なのに後ろにページがある。取得順に渡す")
-    return pages[-1].last_id if pages[-1].has_more else None
 
 
 def normalize_session_id(raw: str) -> str:
