@@ -174,7 +174,7 @@ def test_repo_root_env_selects_the_repo_regardless_of_cwd(
 
 
 class TestCompletionFromGetSession:
-    """list_sessions の行に session_context が無いとき、get_session の結果で補う（#31）。"""
+    """list_sessions の行は session_context を持たないので、get_session の結果で補う（#31）。"""
 
     def _rows(self) -> list[dict[str, Any]]:
         # issue #31 に書かれた、list_sessions の行の実測のキー集合（session_context 無し）。

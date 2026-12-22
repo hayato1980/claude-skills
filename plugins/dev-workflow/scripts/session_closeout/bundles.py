@@ -153,7 +153,7 @@ def _session(row: dict[str, Any]) -> Session:
 
 
 def validate_buckets(pages: list[Page]) -> None:
-    """生きた行の status_bucket が既知の値かを確かめる。判定に使う経路（gate / 締め）だけが呼ぶ。counterpart は使わないので呼ばない。"""
+    """生きた行の status_bucket が既知の値かを確かめる。"""
     for page in pages:
         for s in page.sessions:
             if s.status != ARCHIVED and s.bucket not in KNOWN_BUCKETS:
@@ -233,7 +233,7 @@ def fill_session_context(pages: list[Page], details: dict[str, SourceRef]) -> li
     for page in pages:
         sessions = [
             replace(s, repo_url=details[s.id].url, revision=details[s.id].revision, context_known=True)
-            if not s.context_known and s.id in details else s
+            if s.id in details else s
             for s in page.sessions
         ]
         out.append(replace(page, sessions=sessions))

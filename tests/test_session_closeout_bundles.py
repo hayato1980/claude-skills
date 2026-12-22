@@ -21,6 +21,7 @@ def parse_page(text: str, *, allow_missing_data: bool = False) -> Page:
 
 
 def _row(sid: str, *, tags: list[str], status: str = "SESSION_STATUS_IDLE") -> dict[str, Any]:
+    """list_sessions の行（session_context を持たない。#31）。"""
     return {
         "id": sid,
         "session_status": status,
@@ -190,26 +191,15 @@ class TestRepoFromRemoteUrl:
             repo_from_remote_url(url)
 
 
-def _list_row(sid: str, *, tags: list[str], status: str = "SESSION_STATUS_IDLE") -> dict[str, Any]:
-    """実測の list_sessions の行（session_context が無い。#31）。"""
-    return {
-        "created_at": "2026-11-20T00:00:00Z", "environment_kind": "anthropic_cloud", "id": sid,
-        "origin": "claude_code_mcp_seed", "parent_session_id": "session_parent",
-        "post_turn_summary": {"recent_action": "x", "needs_action": False}, "session_status": status,
-        "status_bucket": "SESSION_STATUS_BUCKET_COMPLETED", "tags": tags, "task_summary": "x", "title": sid,
-        "unread": False, "updated_at": "2026-11-21T00:00:00Z",
-    }
-
-
-class TestRowWithoutSessionContext:
+class TestRowBeforeGetSession:
     def test_live_tagged_row_is_not_excluded_but_asks_for_completion(self) -> None:
-        g = group([parse_page(_page_json([_list_row("s1", tags=["tdd", "issue-31"])]))], None, None, REPO)
+        g = group([parse_page(_page_json([_row("s1", tags=["tdd", "issue-31"])]))], None, None, REPO)
         assert g.excluded == []
         assert g.bundles == {}
         assert [s.id for s in g.needs_context] == ["s1"]
 
     def test_archived_or_untagged_rows_do_not_ask_for_completion(self) -> None:
-        rows = [_list_row("old", tags=["issue-1"], status=ARCHIVED), _list_row("hand", tags=[])]
+        rows = [_row("old", tags=["issue-1"], status=ARCHIVED), _row("hand", tags=[])]
         g = group([parse_page(_page_json(rows))], None, None, REPO)
         assert g.needs_context == []
 
@@ -261,9 +251,9 @@ class TestStopAfterArchivedSessions:
         assert is_truncated(pages) is False
 
 
-class TestIssueFilterWithoutSessionContext:
+class TestIssueFilterBeforeGetSession:
     def test_row_for_another_issue_is_reported_as_excluded_not_dropped(self) -> None:
-        rows = [_list_row("a", tags=["issue-1"]), _list_row("b", tags=["issue-2"])]
+        rows = [_row("a", tags=["issue-1"]), _row("b", tags=["issue-2"])]
         g = group([parse_page(_page_json(rows))], None, {2}, REPO)
         assert [s.id for s in g.needs_context] == ["b"]
         assert [(s.id, r) for s, r in g.excluded] == [("a", "引数で指定した issue / PR ではない")]
