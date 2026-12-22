@@ -23,7 +23,8 @@
 # - hook の時点で版を決めてしまったプロセス（#234 の CCW の親）は、更新してもスキルの base directory が
 #   古い版のまま。`claude -p` は hook を待ってから版を決めるので、待つだけで新しい版になる。
 #   そのため通知は「base directory が新しい版でなければ」という条件付きの文言にしてある。
-# - 待ちきれなければ、版の食い違いは知らせない（更新は背景で続き、次のプロセスから効く）。dispatch の規則は出す。待ちきれなかった回の
+# - 待ちきれなければ、起動時には版の食い違いを知らせない（更新は背景で続き、次のプロセスから効く。このセッションには
+#   次の `dev-workflow:*` の発動で知らせる）。dispatch の規則は出す。待ちきれなかった回の
 #   完了印（DEV_WORKFLOW_PLUGIN_UPDATE_DONE の空ファイル）は ${TMPDIR:-/tmp} に残る。
 # - どこで失敗しても exit 0。プラグインが古くてもセッションは動くべきため。
 #
@@ -178,7 +179,7 @@ if detach_update "${done_file}"; then
     rm -f "${done_file}"
     emit_context startup
   else
-    echo "plugin-update: 待ちきれなかったため、更新は背景で続ける（次の claude プロセスから効く）" >&2
+    echo "plugin-update: 待ちきれなかったため、更新は背景で続ける（次の claude プロセスから効く。このセッションには次の dev-workflow:* の発動で知らせる）" >&2
     emit_context
   fi
 else
