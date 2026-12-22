@@ -44,7 +44,8 @@ runs:
         fi
         python3 "$ACTION_PATH/check_draft_ci.py" --root "$ROOT" --ignore-list "$IGNORE"
 
-    # 写しが古くても、他の結果は出す。古い・実行権限無しの写しは ::error で落とす（判断 0011）。外すなら relay-ignore。
+    # 写しが古くても、他の結果は出す。動きに関わる行が違う・実行権限無しの写しは ::error で落とし、
+    # コメント・空行だけの違いは ::warning にする。外すなら relay-ignore。
     - name: Check that scripts/ci relays match the plugin templates
       if: ${{ !cancelled() }}
       shell: bash
@@ -52,7 +53,10 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         ROOT: ${{ inputs.root }}
         IGNORE: ${{ inputs.relay-ignore }}
+        # 案内の取得コマンドの版を引くのに使う。github.action_ref は composite では env で受ける。
+        ACTION_REF: ${{ github.action_ref }}
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         python3 "$ACTION_PATH/check_relays.py" \
           --plugin-root "$ACTION_PATH/../../../plugins/dev-workflow" \
-          --root "$ROOT" --ignore-list "$IGNORE"
+          --root "$ROOT" --ignore-list "$IGNORE" --ref "$ACTION_REF"

@@ -13,7 +13,7 @@ allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-rem
 
 ## いつ走るか
 
-**修正側は、PR がマージされたらオーナーの指示を待たずにこのスキルを実行する。** 起動の経路は、レビュー側がマージ後に張るポーク（→ runbook 7-2b）か、PR 購読の merged イベント（オーナーがマージしたとき）。届かずに残ったセッションは親の [`session-closeout`](../session-closeout/SKILL.md) が拾う。
+**修正側は、PR がマージされたらオーナーの指示を待たずにこのスキルを実行する。** 起動の経路は、レビュー側がマージ後に張るポーク（→ runbook「3. 自己チェックインを張り直す」）か、PR 購読の merged イベント（オーナーがマージしたとき）。届かずに残ったセッションは親の [`session-closeout`](../session-closeout/SKILL.md) が拾う。
 
 `gh api repos/{owner}/{repo}/pulls/<PR番号> --jq .merged` で `merged` が true でなければ、何もせず終わる。
 
@@ -37,7 +37,7 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
 出てきたパスを `Read` し、その手順どおりにこのセッションを振り返る。ヒットが無ければ retro を飛ばして手順 3 だけ行い、承認表にその旨を書く。
 
 - **レビュー側の会話も読む。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` で相手を引き、判定が出るまで標準エラーの `次:` 行に従う（`--since` は対象の `created_at` を渡してよい。head が `claude/issue-<番号>` でない PR は `--head <PR の head ブランチ>` を足し、issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`）。
-  - `found <session_id>` → `list_events(session_id, kinds=["user","assistant","result"], limit=100)` でその会話を読む（保存ファイルの読み方は [runbook](../review-dialogue/runbook.md#list_events-の保存ファイルの読み方)）。
+  - `found <session_id>` → `list_events(session_id, kinds=["user","assistant","result"], limit=100)` でその会話を読む（保存ファイルの読み方は [`landing.md`](../session-closeout/landing.md#list_events-の保存ファイルの読み方)）。
   - `none` → 自分の会話だけで振り返り、アーカイブ行は自分だけにする。
   - `ambiguous …`・中継が無い・失敗 → どれもレビュー側とせず（アーカイブ行に入れず）承認表で人に渡す。
 - retro の手順 4「ユーザーに提示する」は、手順 4 の承認表で置き換える
