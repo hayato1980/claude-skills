@@ -1,14 +1,14 @@
 """`body-check`: PR 本文の識別子と数値が `git diff <base>...HEAD` と合っているか、head の issue を閉じるキーワードがあるかを確かめる（コードブロックの中は見ない）。
 
 見るもの:
-- 識別子: バッククォートで囲んだ語（`count`・`Env.run`・`docs/a.md`・`f()`）が、差分に語として出てくるか。差分に無くても、HEAD のファイル名か中身に在る語は、触っていないものの名指しとみなして警告しない。ただし、この PR のコミットが足して最終の差分に残っていない語は警告する（改名前の旧名、戻した変更）。`A.b` の形は各要素を別々に探す（`class A` と `def b` に分かれる）。`--base` の値そのものは見ない。
+- 識別子: バッククォートで囲んだ語（`count`・`Env.run`・`docs/a.md`・`f()`）が、差分に語として出てくるか。差分に無くても、HEAD のファイル名か中身に在る語は、触っていないものの名指しとみなして警告しない。ただし、この PR のコミットが定義した名前（`def`・`class`・代入など）か触ったファイルで、最終の差分に残っていないものは警告する（改名前の旧名、戻した変更）。`A.b` の形は各要素を別々に探す（`class A` と `def b` に分かれる）。`--base` の値そのものは見ない。
 - ファイル数: 「N ファイル」が、変更ファイル数（改名は 1 件）と合うか。
 - 文字数: 同じ行の変更ファイル（パスかベース名）の「N 文字」が、HEAD でのそのファイルの文字数と合うか。「N 文字から」の N は変更前の値なので見ない。
 - テスト件数: 「テストを N 件追加」「N 件のテストを追加」が、差分で足した `def test_` の数と合うか。
 - 閉じるキーワード: PR の head が `claude/issue-<N>` のとき、本文に `Closes #N`（`close`・`fix`・`resolve` とその活用形。大文字小文字は問わない。`owner/repo#N` も可）があるか。コードスパンの中は数えない。
 数値は桁区切りのカンマを除いて読む。
 
-警告は 1 行ずつ標準出力に出る。本文が正しくても出ることがある（リポに無い語を書いた文、一部のファイルを指す「N ファイル」など）ので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、この PR で issue を閉じるなら本文に書き足す。作業が残っていて閉じないなら、その旨と理由が本文にあれば残してよい。
+警告は 1 行ずつ標準出力に出る。本文が正しくても出ることがある（リポに無い語や略したファイル名を書いた文、一部のファイルを指す「N ファイル」など）ので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、この PR で issue を閉じるなら本文に書き足す。作業が残っていて閉じないなら、その旨と理由が本文にあれば残してよい。
 拾えないもの: 文の意味と差分の不一致（HEAD に在る名前を「直した」と書いたが触っていない、を含む）、上の形から外れる数値（「テスト 1000 件通過」「約 190KB」「4 か所」など）。
 終了コード: 0 = 警告なし / 1 = 警告あり / 3 = 入力を読めない（差分・本文・ファイルの取得に失敗）。
 """
@@ -39,6 +39,11 @@ FILE_COUNT = re.compile(NUMBER + r" ファイル")
 CHAR_COUNT = re.compile(NUMBER + r" 文字(?!から)")
 ADDED_TESTS = re.compile(r"テスト(?:を)? ?" + NUMBER + r" 件(?:を)?追加|" + NUMBER + r" 件の?テスト(?:を)?追加")
 CLOSING_KEYWORD = r"(?<![A-Za-z0-9_])(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+"  # GitHub が PR のマージで issue を閉じる語
+DEFINITION = re.compile(  # 足した行のうち名前を定義する形: 1 = 定義の語に続く名前 / 2 = 代入の左辺とシェルの `名前() {`
+    r"^\+[ \t]*(?:(?:(?:export|default|async|pub|local|readonly)[ \t]+)*(?:def|class|function|func|fn|const|let|var)[ \t]+([A-Za-z_][\w\-]*)"
+    r"|(?:(?:export|local|readonly)[ \t]+)?([A-Za-z_]\w*)[ \t]*(?:\(\)[ \t]*\{|(?::[^=\n]+)?=(?!=)))",
+    re.MULTILINE,
+)
 ADDED_TEST_DEF = re.compile(r"^\+\s*(?:async )?def test_", re.MULTILINE)
 
 
@@ -52,24 +57,22 @@ def _in(text: str, name: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(name)}{after}", text) is not None
 
 
-def _found(name: str, has: Has) -> bool:
-    """`name` が `has` の見る先にあるか。"""
+def _words(name: str) -> list[str]:
+    """`name` を探すときの単位。パスでない `Env.run` は、`class Env` と `def run` に分かれて現れるので要素ごと。"""
     name = name.removesuffix("()")
-    if PATH_LIKE.search(name):
-        return has(name)
-    return all(has(part) for part in name.split(".") if part)  # `Env.run` は `class Env` と `def run` に分かれて現れる
+    return [name] if PATH_LIKE.search(name) else [part for part in name.split(".") if part]
 
 
-def missing_identifiers(body: str, diff: str, base: str, added_on_the_way: str, in_head: Has) -> list[str]:
-    """差分に無い名前のうち、PR の途中で足して消したものと、HEAD のどこにも無いもの。`added_on_the_way` は PR の各コミットが足した行。"""
+def missing_identifiers(body: str, diff: str, base: str, made_on_the_way: str, in_head: Has) -> list[str]:
+    """差分に無い名前のうち、PR の途中で作って残っていないものと、HEAD のどこにも無いもの。`made_on_the_way` は PR の各コミットが定義した名前と触ったファイル。"""
 
-    def stale(name: str) -> bool:
-        if _found(name, lambda word: _in(diff, word)):
-            return False
-        return _found(name, lambda word: _in(added_on_the_way, word)) or not _found(name, in_head)
+    def should_warn(name: str) -> bool:
+        words = _words(name)
+        missing = [word for word in words if not _in(diff, word)]
+        return bool(missing) and (any(_in(made_on_the_way, word) for word in missing) or not all(map(in_head, words)))
 
     spans = dict.fromkeys(s for s in CODE_SPAN.findall(body) if IDENTIFIER.fullmatch(s) and s != base)
-    return [f"本文の `{name}` が差分に無い" for name in spans if stale(name)]
+    return [f"本文の `{name}` が差分に無い" for name in spans if should_warn(name)]
 
 
 def numeric_mismatches(body: str, diff: str, changed: list[str], read_file: ReadFile) -> list[str]:
@@ -106,9 +109,9 @@ def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
     return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
 
 
-def check(body: str, diff: str, added_on_the_way: str, changed: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
+def check(body: str, diff: str, made_on_the_way: str, changed: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
     body = FENCE.sub("", body)  # コードブロックを除くのはここ 1 か所（閉じるキーワードの検査は、さらにコードスパンも除く）
-    return missing_identifiers(body, diff, base, added_on_the_way, in_head) + numeric_mismatches(body, diff, changed, read_file) + missing_closing_keyword(body, head, repo)
+    return missing_identifiers(body, diff, base, made_on_the_way, in_head) + numeric_mismatches(body, diff, changed, read_file) + missing_closing_keyword(body, head, repo)
 
 
 def _head_has() -> Has:
@@ -122,6 +125,16 @@ def _head_has() -> Has:
         return _in(lines, word)
 
     return has
+
+
+def _made_on_the_way(commits: str) -> str:
+    """`commits` の各コミットが定義した名前と触ったファイル。説明文やコメントで触れただけの語は、PR が作った名前に数えない。"""
+
+    def log(*args: str) -> str:
+        return git_in_repo("log", "--no-merges", "--format=", "--no-color", "--no-ext-diff", "--no-renames", *args, commits)
+
+    defined = (m.group(1) or m.group(2) for m in DEFINITION.finditer(log("-p")))
+    return "\n".join([log("--name-only"), *defined])
 
 
 def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
@@ -140,9 +153,17 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）
-        log = git_in_repo("log", "-p", "--no-merges", "--format=", "--no-color", "--no-ext-diff", "--no-renames", f"{args.base}..HEAD")
-        added_on_the_way = "\n".join(line for line in log.splitlines() if line.startswith("+"))
-        warnings = check(body, diff, added_on_the_way, changed, lambda path: git_in_repo("show", f"HEAD:{path}"), _head_has(), base=args.base, head=head, repo=repo)
+        warnings = check(
+            body=body,
+            diff=diff,
+            made_on_the_way=_made_on_the_way(f"{args.base}..HEAD"),
+            changed=changed,
+            read_file=lambda path: git_in_repo("show", f"HEAD:{path}"),
+            in_head=_head_has(),
+            base=args.base,
+            head=head,
+            repo=repo,
+        )
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return EXIT_INPUT

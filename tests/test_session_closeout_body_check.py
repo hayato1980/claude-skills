@@ -27,9 +27,12 @@ def work(tmp_path: Path) -> Path:
     return repo
 
 
-def _change(repo: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        write(repo, rel, text)
+def _change(repo: Path, files: dict[str, str | bytes]) -> None:
+    for rel, content in files.items():
+        if isinstance(content, bytes):
+            (repo / rel).write_bytes(content)
+        else:
+            write(repo, rel, content)
     commit(repo, "change")
 
 
@@ -72,7 +75,7 @@ def test_qualified_name_is_found_when_the_diff_holds_its_parts_separately(work: 
     assert (code, out) == (1, _missing("Env.gone_method"))
 
 
-def _seed_main(repo: Path, files: dict[str, str]) -> None:
+def _seed_main(repo: Path, files: dict[str, str | bytes]) -> None:
     """main（差分の基準）に files を足して、`feature` をそこへ進める。"""
     git(repo, "switch", "-q", "main")
     _change(repo, files)
@@ -108,6 +111,39 @@ def test_warns_about_a_name_the_pull_request_added_and_then_renamed_even_though_
     assert (code, out) == (1, _missing("count"))
 
 
+def test_warns_about_a_renamed_method_written_with_its_unchanged_class(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    head = "class Env:\n" + "".join(f"    a{i} = {i}\n" for i in range(10))  # 追加の位置から `class Env` の行を離す
+    _seed_main(work, {"environment.py": head, "util.py": "def count():\n    return 0\n"})
+    _change(work, {"environment.py": head + "\n    def count(self):\n        return 0\n"})
+    _change(work, {"environment.py": head + "\n    def count_open(self):\n        return 0\n"})
+
+    code, out = _check(work, "`Env.count` を足した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("Env.count"))
+
+
+def test_passes_when_an_untouched_name_was_only_mentioned_in_a_line_a_later_commit_removed(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"gate.py": "def gate():\n    return 0\n", "scripts/check_all.sh": "#!/bin/sh\n"})
+    _change(work, {"app.py": "# gate を参照。check_all.sh で確かめる\nx = 1\n"})
+    _change(work, {"app.py": "x = 1\n"})
+
+    assert _check(work, "`gate` は無変更。`check_all.sh` を流した。", monkeypatch, capsys) == (0, "")
+
+
+@pytest.mark.parametrize(
+    ("path", "definition"),
+    [("conf.py", "LIMIT = 3"), ("conf.py", "LIMIT: int = 3"), ("run.sh", "LIMIT=3"), ("run.sh", "LIMIT() {"), ("run.sh", "function LIMIT {"), ("app.py", "class LIMIT:"), ("app.js", "export const LIMIT = 3")],
+)
+def test_warns_about_a_definition_the_pull_request_added_and_then_removed(path: str, definition: str, work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"notes.md": "LIMIT の話\n"})
+    _change(work, {path: f"{definition}\n"})
+    _change(work, {path: "\n"})
+
+    code, out = _check(work, "`LIMIT` を足した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("LIMIT"))
+
+
 def test_warns_about_a_file_whose_change_was_reverted_within_the_pull_request(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _seed_main(work, {"docs/a.md": "before\n"})
     _change(work, {"docs/a.md": "after\n", "app.py": "x = 1\n"})
@@ -119,11 +155,7 @@ def test_warns_about_a_file_whose_change_was_reverted_within_the_pull_request(wo
 
 
 def test_an_untouched_file_that_is_not_utf8_does_not_stop_the_check(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    git(work, "switch", "-q", "main")
-    (work / "legacy.txt").write_bytes("legacy_name は古い\n".encode("cp932"))
-    commit(work, "add legacy")
-    git(work, "switch", "-q", "feature")
-    git(work, "merge", "-q", "--ff-only", "main")
+    _seed_main(work, {"legacy.txt": "legacy_name は古い\n".encode("cp932")})
     _change(work, {"app.py": "x = 1\n"})
 
     assert _check(work, "`legacy_name` は未変更。", monkeypatch, capsys) == (0, "")
