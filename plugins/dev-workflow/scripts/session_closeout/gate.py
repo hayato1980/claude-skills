@@ -1,9 +1,9 @@
 """`gate`: issue を子のセッションへ dispatch してよいかを判定する（create-ccw-session の dispatch する前の門）。
 
-セッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも `get_session` も同じ）。
+重複セッションは、issue に残された dispatch の記録の id だけを `get_session` で確かめる。記録の無い issue は重複なし（`list_sessions` の一覧は読まない）。
+`get_session` の結果はセッションの記録（jsonl）から読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py）。
 標準出力: 通るなら `pass`。止まるなら 1 行ずつ `stop <コード> <理由>`（複数の理由が重なれば全部出す）。呼び足しは `call <tool> <json>` と `rerun --cursor <uuid>`。
 終了コード: 0 = 通る / 4 = 止まる / 2 = 呼び足しが要る / 1 = 入力・通信の失敗・人へ渡す。
-`--since` を渡さなければ、対象の issue（PR 番号でも同じ）の `created_at` を GitHub の REST から取る。
 """
 
 from __future__ import annotations
@@ -12,12 +12,11 @@ import argparse
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
-from .bundles import ARCHIVED, Session, normalize_session_id, bucket_short, issue_branch, parse_timestamp
+from .bundles import ARCHIVED, Session, normalize_session_id, issue_branch
 from .dispatch_args import REVIEW_FLOW
-from .listing import read_bundles, read_session_details
+from .listing import read_session_details
 from .dispatch_record import DispatchRecord
 from .judge import IssueState
 from .port import GitHub
@@ -62,24 +61,15 @@ def invocation_disabled(skill: Path) -> bool:
 class Options:
     issue: int
     flow: str
-    repo: str
     self_id: str
-    since: datetime | None
     allow_duplicate: bool
     state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは使わない）
-    records: tuple[DispatchRecord, ...] = ()  # issue に残された dispatch の記録。あれば一覧の代わりに読む
+    records: tuple[DispatchRecord, ...]  # issue に残された dispatch の記録
 
 
 def solve(results: TranscriptResults, o: Options) -> Verdict | Stop:
-    if o.allow_duplicate:
-        # 重複は通すと決まっているので、セッションを確かめる呼び足しも頼まない。
-        return _verdict(_stops(o, []))
-    if o.records:
-        # dispatch の記録がある issue は、一覧を読まず、記録の id だけを `get_session` で確かめる（判断 0019）。
-        return _verdict(_stops(o, _recorded_duplicates(results, o)))
-    # 重複の行に `status_bucket` を出すので検証する。
-    grouping = read_bundles(results, o.since, check_buckets=True, self_id=o.self_id, issues={o.issue}, repo=o.repo)
-    return _verdict(_stops(o, _listed_duplicates(grouping.bundles.get(o.issue, []), o)))
+    # 重複を通すと決まっているときは、セッションを確かめる呼び足しも頼まない。
+    return _verdict(_stops(o, [] if o.allow_duplicate else _recorded_duplicates(results, o)))
 
 
 def _verdict(stops: list[str]) -> Verdict | Stop:
@@ -92,25 +82,21 @@ def _blocks(o: Options, same_flow: bool, other_pusher: bool) -> bool:
     return same_flow if o.flow == REVIEW_FLOW else same_flow or other_pusher
 
 
-def _duplicate_line(o: Options, sid: str, state: str) -> str:
+def _duplicate_line(o: Options, sid: str) -> str:
     what = "同じ issue・同じフローのセッション" if o.flow == REVIEW_FLOW else "同じ issue の修正側（push する側）または同じフローのセッション"
-    return (f"stop duplicate-session {what} {sid}（{state}）が残っている"
+    return (f"stop duplicate-session {what} {sid} が残っている"
             "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
 
 
 def _pushes(o: Options, s: Session) -> bool:
-    """push する側（修正側）か。一覧の経路も記録の経路も、役割は revision で決める（フロー語では決めない）。"""
+    """push する側（修正側）か。役割は revision で決める（フロー語では決めない）。"""
     return not s.reviews(issue_branch(o.issue))
-
-
-def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
-    return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions if _blocks(o, o.flow in s.tags, _pushes(o, s))]
 
 
 def _recorded_duplicates(results: TranscriptResults, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
     sessions = read_session_details(results, [r.session_id for r in recorded])
-    return [_duplicate_line(o, r.session_id, "記録あり") for r in recorded
+    return [_duplicate_line(o, r.session_id) for r in recorded
             if (s := sessions[r.session_id]).status != ARCHIVED and _blocks(o, r.flow == o.flow, _pushes(o, s))]
 
 
@@ -140,23 +126,16 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
                     help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま dispatch する」と明示したとき")
     ap.add_argument("--allow-duplicate", action="store_true",
                     help="同じ issue の重複セッション（修正側＝push する側、またはレビューの同じフロー）が走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
-    ap.add_argument("--since", help="dispatch する issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
-                    "読んだ最も古い行がこれより前に届いたら、続きのページを読まずに判定する（重複セッションは issue より前には作られない）")
     declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[TranscriptResults, Solve]:
-        since = parse_timestamp(args.since) if args.since else None
-        # dispatch の記録（コメント）は、`--since` があっても読む（記録を読むのは `gate` だけ）。
-        self_id, repo = env.required_self_id, env.repo
-        github = make_github(repo)
+        self_id, github = env.required_self_id, make_github(env.repo)
         state = github.issue(args.issue)
-        if since is None and state.created_at:
-            since = parse_timestamp(state.created_at)
         results = open_results(args.cursor)
         # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
         spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-        o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, github.dispatch_records(args.issue))
+        o = Options(args.issue, args.flow, self_id, args.allow_duplicate, spec_state, github.dispatch_records(args.issue))
         return results, lambda r: solve(r, o)
 
     return launch(args, setup)

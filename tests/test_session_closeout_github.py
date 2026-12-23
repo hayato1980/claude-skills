@@ -20,13 +20,13 @@ COMMENTS = ("GET", f"/repos/{REPO}/issues/72/comments")
 
 def test_issue_state_is_assembled_from_the_issue_and_its_prs_without_reading_comments() -> None:
     routes = {
-        ISSUE: (200, {"state": "open", "created_at": "2026-12-04T09:00:00Z"}),
+        ISSUE: (200, {"state": "open"}),
         PULLS: (200, [PR_ROW, {**PR_ROW, "number": 4, "state": "open", "merged_at": None, "draft": True}]),
     }  # COMMENTS の route は無い: 読めば 404 で失敗する
     with serve_routes(routes) as (api, seen):
         state = github.RestGitHub(REPO, "tok", api=api).issue(72)
 
-    assert (state.state, state.created_at) == ("open", "2026-12-04T09:00:00Z")
+    assert state.state == "open"
     assert [(p.number, p.state, p.merged, p.draft) for p in state.prs] == [(3, "closed", True, False), (4, "open", False, True)]
     assert {r.authorization for r in seen} == {"Bearer tok"}
     assert any(r.path.startswith(f"/repos/{REPO}/pulls?") and "head=acme%3Aclaude%2Fissue-72" in r.path for r in seen)

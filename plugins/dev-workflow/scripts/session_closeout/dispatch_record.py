@@ -1,4 +1,4 @@
-"""`dispatch-record`: dispatch（`create_session` の成功）を issue のコメントに残す。`gate` はこの記録を一覧の代わりに読む（判断 0019）。
+"""`dispatch-record`: dispatch（`create_session` の成功）を issue のコメントに残す。`gate` はこの記録で重複セッションを探す（判断 0019）。
 
 コメントは人が読む行と、機械が読む隠しタグ 1 つ（`<!-- dispatch-record {json} -->`）でできている。書く形と読む形はここの 1 か所に置く。
 """
