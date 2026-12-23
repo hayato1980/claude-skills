@@ -4,7 +4,7 @@
 >
 > 決めたこと 7 の対象を、呼び足し（終了コード 2）の行に限って、`loop.py` に乗る全サブコマンドに広げた。判定（終了コード 0）と人へ渡す（終了コード 1）の行は `counterpart` と `roundtrip` だけのまま。広げた後の版を正とする。
 >
-> 結果ファイルを引数で渡す予備の入口（`append-file`・`FileResults`）を廃止し、結果は記録からだけ読む形に改めた（決めたこと 2・5・7）。廃止した後の版を正とする。コード・テスト・手順書からは #612 で消す。
+> 結果ファイルを引数で渡す予備の入口（`append-file`・`FileResults`）を廃止し、結果は記録からだけ読む形に改めた（決めたこと 2・4・5・7）。`gate` も同じなので、[判断 0010](./0010-dispatch-gate-lives-in-one-script.md) の `gate` の流し方も合わせた。廃止した後の版を正とする。実装は #612。
 
 ## 背景
 
@@ -15,7 +15,7 @@
 1. **呼び足しはスクリプトが `call <tool> <json>` 行で頼む。** 結果が足りないとき `counterpart` は終了コード 2 で、呼んでほしい呼び出しを `call` 行にして出し、最後に `rerun --cursor <uuid>` を出す。呼び手は `call` 行を全部呼び、その引数を付けて同じコマンドを再実行するだけ（この動きも出力が `次:` 行で言う。→ 7）。旧 3（`get_session` の補完）は 2 に統合し、3 は出さない。
 2. **結果は記録（jsonl）からだけ読む。** 初回は記録の最後のイベントの uuid を起点にし、以後も同じ起点を出し直す。起点より後の呼び出しのうち、`tool_use.input` が頼んだ引数と**完全一致**するものの結果だけを数える。状態はディスクに置かず、毎回解き直す。結果ファイルを引数で渡す入口は持たない。
 3. **安全側は終了コード 1（人へ渡す）。** 呼び足しの結果が `is_error`、同じ呼び足しを 3 回頼んでも合う結果が無い、起点が記録に無い、引数が書き換えられた（実際の input を表示）。古い結果を黙って使わない（自分で回復できるときの例外は → 7）。
-4. **`--parent` / `--child` / `--children` / reviewer 時の `--since` はスクリプトが自分で引く。** 自分の `get_session {}` から `parent_session_id` と `created_at` を読み、子は判断 0016 のとおり `list_sessions(children=true)` から引く。引数は上書き用に残す。
+4. **親・子・子の一覧・reviewer 時の `--since` はスクリプトが自分で引く。** 自分の `get_session {}` から `parent_session_id` と `created_at` を読み、子は判断 0016 のとおり `list_sessions(children=true)` から引く。上書き用に残す引数は `--parent` / `--child` / `--since` だけで、子の一覧は記録からだけ読む。
 5. **内部構成:** `loop.py` に `Need(tool, args)`、記録から結果を読む `TranscriptResults`、`drive(solve, results) -> int`。結果の出どころは 1 つなので、差し替えのための Protocol は置かない。`counterpart` は `solve(results, opts)` の純粋関数にし、結果の出どころで振る舞いを変えない。
 6. **互いに独立な呼び足しは 1 回の出力にまとめる（#204）。** `roundtrip close` と `counterpart` は、自分の `get_session {}`・dispatch した子の一覧（`children`）・（自分の結果が見えていれば）親の `get_session` を、足りない分だけ 1 度の `call` 行の列にして頼む。何が独立かの規則は `counterpart._independent_needs` の 1 か所（判断 0008）。結果に依存する呼び足し（ページの続き・候補の詳細）は、従来どおり結果が見えてから頼む。
 7. **出力が、状態ごとの次の動きを言う。** `loop.py` に乗るサブコマンド（`drive` で回すもの。`counterpart`・`roundtrip`・`gate`・`self-archive`・既定の締め（`session_closeout.sh` を先頭の語を付けずに呼んだもの））は、標準出力の行頭の語（`call` / `rerun` / `do` / `found` / `none` / `ambiguous` など）と終了コードとは別に、標準エラーへ `次:` で始まる行を出す。行頭の語・終了コードは変えない（既存の呼び手と hook が読んでいる）。どの状態の行を出すかと中身は次のとおり。

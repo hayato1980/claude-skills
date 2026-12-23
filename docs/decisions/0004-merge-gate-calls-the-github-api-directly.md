@@ -2,7 +2,7 @@
 
 > 決めたこと 3 に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、4 に既に ready の PR の境目の決め方を足した（#436・#512）。決めたこと 5 の中継は [判断 0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) で `--plugin-root` を受ける形に広げた。6 の「書き込みはしない」には、[判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) の `dispatch-record`（issue コメント 1 件）という例外がある。
 >
-> 決めたこと 3 に `--newest-id`（今ある run の最大 id を返すモード）を足した。4 の境目の決め方は変えていない。足した後の版を正とする。実装は #613 で行う。
+> 決めたこと 3 に `--newest-id`（今ある run の最大 id を返すモード）を足した。4 の境目の決め方は変えていない。足した後の版を正とする。実装は #613。
 
 ## 背景
 
