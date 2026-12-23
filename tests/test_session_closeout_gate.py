@@ -5,7 +5,7 @@ GitHub の取得だけ偽物を注入する。フロー語の SKILL.md はファ
 
 from __future__ import annotations
 
-from call_answerer import Detail, Page, answer_calls
+from call_answerer import Detail, answer_calls
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 from collections.abc import Callable
@@ -16,7 +16,7 @@ import pytest
 from conftest import next_steps
 
 from session_closeout.__main__ import main
-from session_closeout.bundles import LIST_SESSIONS_LIMIT
+from session_closeout.dispatch_record import DispatchRecord
 from session_closeout.judge import IssueState, PullRequest
 from stub_github import gate_github
 
@@ -47,38 +47,28 @@ def _repo_skill(tmp_path: Path, flow: str, frontmatter: str = "name: x\ndescript
     _skill(tmp_path / "repo", f".claude/skills/{flow}", frontmatter)
 
 
-def _page(rows: list[dict[str, Any]]) -> Page:
-    return Page({"data": rows, "has_more": False, "last_id": "x"})
-
-
-def _row(sid: str, tags: list[str], *, archived: bool = False) -> dict[str, Any]:
-    return {"id": sid, "session_status": "SESSION_STATUS_ARCHIVED" if archived else "SESSION_STATUS_IDLE",
-            "status_bucket": "SESSION_STATUS_BUCKET_WORKING", "tags": tags, "title": sid}
-
-
 def _detail(sid: str, revision: str | None = None) -> dict[str, Any]:
     repo: dict[str, Any] = {"url": REPO_URL}
     if revision is not None:
         repo["revision"] = revision
-    return {"id": sid, "session_context": {"sources": [{"git_repository": repo}]}}
-
-
-def _details(rows: list[dict[str, Any]], revisions: dict[str, str]) -> list[Detail]:
-    """行ごとの get_session の結果。"""
-    return [Detail(_detail(row["id"], revisions.get(row["id"]))) for row in rows]
+    return {"id": sid, "session_status": "SESSION_STATUS_IDLE", "session_context": {"sources": [{"git_repository": repo}]}}
 
 
 def _open_issue(issue: int) -> IssueState:
     return IssueState(state="open", prs=[])
 
 
-def _gate(capsys: pytest.CaptureFixture[str], flow: str, rows: list[dict[str, Any]] | None = None,
-          *extra: str, issue: Callable[[int], IssueState] = _open_issue, revisions: dict[str, str] | None = None) -> tuple[int, str, str]:
-    page = _page(rows or [])
-    details = _details(rows or [], revisions or {})
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra], [page, *details], github=gate_github(issue))
+def _gate(capsys: pytest.CaptureFixture[str], flow: str, records: tuple[DispatchRecord, ...] = (),
+          *extra: str, issue: Callable[[int], IssueState] = _open_issue) -> tuple[int, str, str]:
+    details = [Detail(_detail(r.session_id)) for r in records]
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra], details, github=gate_github(issue, records))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
+
+
+def _running(flow: str) -> tuple[DispatchRecord, ...]:
+    """`flow` で dispatch した、動いている session_A の記録。"""
+    return (DispatchRecord("session_A", flow, "2026-12-14T00:00:00Z"),)
 
 
 def test_existing_flow_with_nothing_running_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -121,70 +111,6 @@ def test_the_words_in_the_body_do_not_count_as_the_setting(tmp_path: Path, capsy
     assert (rc, out.strip()) == (0, "pass")
 
 
-class TestDuplicateSession:
-    @pytest.fixture(autouse=True)
-    def _flow(self, tmp_path: Path) -> None:
-        _repo_skill(tmp_path, "tdd")
-        _repo_skill(tmp_path, "review-dialogue")
-
-    def test_same_issue_and_same_flow_still_running_stops_and_names_it(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-72", "decisions"])])
-        assert rc == EXIT_STOP
-        assert out.strip().startswith("stop duplicate-session ")
-        assert "session_A" in out
-
-    def test_reviewer_on_the_same_issue_does_not_block_an_implementation_flow(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rows = [_row("session_R", ["review-dialogue", "issue-72"])]
-        rc, out, _ = _gate(capsys, "tdd", rows, revisions={"session_R": "claude/issue-72"})
-        assert (rc, out.strip()) == (0, "pass")
-
-    def test_pushing_session_with_another_flow_on_the_same_issue_stops(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        _repo_skill(tmp_path, "writing-for-agents")
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_W", ["writing-for-agents", "issue-72"])])
-        assert rc == EXIT_STOP
-        assert out.strip().startswith("stop duplicate-session ")
-        assert "session_W" in out
-
-    def test_review_dialogue_is_not_stopped_by_an_implementation_session(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "review-dialogue", [_row("session_T", ["tdd", "issue-72"])])
-        assert (rc, out.strip()) == (0, "pass")
-
-    def test_review_dialogue_is_stopped_by_a_running_reviewer(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rows = [_row("session_R", ["review-dialogue", "issue-72"])]
-        rc, out, _ = _gate(capsys, "review-dialogue", rows, revisions={"session_R": "claude/issue-72"})
-        assert rc == EXIT_STOP
-        assert out.strip().startswith("stop duplicate-session ")
-
-    def test_same_flow_still_stops_even_when_its_revision_is_the_issue_branch(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rows = [_row("session_T", ["tdd", "issue-72"])]
-        rc, out, _ = _gate(capsys, "tdd", rows, revisions={"session_T": "claude/issue-72"})
-        assert rc == EXIT_STOP
-        assert "session_T" in out
-
-    def test_archived_pushing_session_with_another_flow_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rows = [_row("session_W", ["writing-for-agents", "issue-72"], archived=True)]
-        rc, out, _ = _gate(capsys, "tdd", rows)
-        assert (rc, out.strip()) == (0, "pass")
-
-    def test_archived_session_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-72"], archived=True)])
-        assert (rc, out.strip()) == (0, "pass")
-
-    def test_same_flow_on_another_issue_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-73"])])
-        assert (rc, out.strip()) == (0, "pass")
-
-    def test_unknown_status_bucket_is_an_input_failure_not_a_pass(self, capsys: pytest.CaptureFixture[str]) -> None:
-        row = {**_row("session_A", ["tdd", "issue-72"]), "status_bucket": "SESSION_STATUS_BUCKET_SOMETHING_NEW"}
-        rc, out, err = _gate(capsys, "tdd", [row])
-        assert (rc, out) == (1, "")
-        assert "SOMETHING_NEW" in err
-
-    def test_the_calling_session_itself_is_not_a_duplicate(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_me", ["tdd", "issue-72"])])
-        assert (rc, out.strip()) == (0, "pass")
-
-
 class TestSpecIssue:
     @pytest.fixture(autouse=True)
     def _flow(self, tmp_path: Path) -> None:
@@ -204,7 +130,7 @@ class TestSpecIssue:
         assert "/to-tickets" in out
 
     def test_owner_saying_go_ahead_lets_it_through(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", None, "--allow-spec", issue=self._merged_but_open)
+        rc, out, _ = _gate(capsys, "tdd", (), "--allow-spec", issue=self._merged_but_open)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_open_issue_whose_pr_is_not_merged_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
@@ -228,7 +154,7 @@ class TestSpecIssue:
         assert (rc, out.strip()) == (0, "pass")
 
     def test_every_reason_is_reported_when_several_stop_it(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], issue=self._merged_but_open)
+        rc, out, _ = _gate(capsys, "tdd", _running("tdd"), issue=self._merged_but_open)
         assert rc == EXIT_STOP
         assert [line.split()[1] for line in out.strip().splitlines()] == ["duplicate-session", "spec-issue"]
 
@@ -247,73 +173,38 @@ class TestAllowDuplicate:
         _repo_skill(tmp_path, "tdd")
 
     def test_owner_choosing_to_go_ahead_lets_a_duplicate_through(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])], "--allow-duplicate")
+        rc, out, _ = _gate(capsys, "tdd", _running("tdd"), "--allow-duplicate")
         assert (rc, out.strip()) == (0, "pass")
 
     def test_it_does_not_lift_the_other_stops(self, capsys: pytest.CaptureFixture[str]) -> None:
-        rc, out, _ = _gate(capsys, "no-such-flow", [_row("session_A", ["no-such-flow", "issue-72"])], "--allow-duplicate")
+        rc, out, _ = _gate(capsys, "no-such-flow", _running("no-such-flow"), "--allow-duplicate")
         assert rc == EXIT_STOP
         assert [line.split()[1] for line in out.strip().splitlines()] == ["flow-not-found"]
-
-
-def _page_more(rows: list[dict[str, Any]]) -> Page:
-    return Page({"data": rows, "has_more": True, "last_id": "s_last"})
-
-
-def _gate_since(capsys: pytest.CaptureFixture[str], created_ats: list[str]) -> tuple[int, str, str]:
-    rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
-    page = _page_more(rows)
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z"], [page],
-              github=gate_github(_open_issue))
-    cap = capsys.readouterr()
-    return rc, cap.out, cap.err
-
-
-def test_since_judges_without_more_pages_once_the_page_reaches_back_before_the_issue(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo_skill(tmp_path, "tdd")
-    rc, out, _ = _gate_since(capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"])
-    assert (rc, out.strip()) == (0, "pass")
-
-
-def test_since_still_asks_for_pages_while_every_row_is_newer_than_the_issue(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo_skill(tmp_path, "tdd")
-    rc, out, _ = _gate_since(capsys, ["2026-12-04T10:00:00Z"])
-    assert rc == 2
-    assert out.splitlines() == ['call list_sessions {"mine":true,"limit":%d,"after_id":"s_last"}' % LIST_SESSIONS_LIMIT, "rerun --cursor start"]
 
 
 # --- 呼び足し: 記録から読み、足りなければ `call` 行で頼む ---
 
 
-def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, issue: Callable[[int], IssueState] = _open_issue) -> tuple[int, list[str], str]:
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], github=gate_github(issue))
+def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, flow: str = "tdd") -> tuple[int, list[str], str]:
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], github=gate_github(records=_running(flow)))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
-
-
-def _listing(rows: list[dict[str, Any]], *, has_more: bool = False) -> str:
-    return envelope({"data": rows, "has_more": has_more, "last_id": rows[-1]["id"] if rows else None})
 
 
 def _exchange(call_id: str, tool: str, args: dict[str, Any], text: str) -> list[dict[str, Any]]:
     return [tool_call(tool, call_id, args), tool_result(call_id, text)]
 
 
-FIRST_PAGE = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
+ASK_RECORDED = 'call get_session {"session_id":"session_A"}'
 
 
-def test_first_run_asks_for_the_first_page_and_names_the_cursor(
+def test_first_run_asks_for_the_recorded_session_and_names_the_cursor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
     write_transcript(tmp_path, monkeypatch, [START, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     rc, out, _ = _record_gate(capsys)
-    assert rc == 2
-    assert out == ['call list_sessions {"mine":true,"limit":%d}' % LIST_SESSIONS_LIMIT, "rerun --cursor r-t0"]
+    assert (rc, out) == (2, [ASK_RECORDED, "rerun --cursor r-t0"])
 
 
 def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
@@ -329,74 +220,25 @@ def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
 def test_a_verdict_adds_no_next_step_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     assert next_steps(_gate(capsys, "tdd")[2]) == []
-    rc, _, err = _gate(capsys, "tdd", [_row("session_A", ["tdd", "issue-72"])])
+    rc, _, err = _gate(capsys, "tdd", _running("tdd"))
     assert rc == EXIT_STOP and next_steps(err) == []
 
 
-def test_asks_for_get_session_of_a_candidate_row_and_then_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("flow", "revision", "verdict", "code"), [
+    ("review-dialogue", "claude/issue-72", "pass", 0),
+    ("tdd", None, "stop duplicate-session ", EXIT_STOP),
+])
+def test_judges_from_the_get_session_result_found_in_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    flow: str, revision: str | None, verdict: str, code: int,
 ) -> None:
     _repo_skill(tmp_path, "tdd")
-    row = _row("session_A", ["review-dialogue", "issue-72"])
-    events = [START, *_exchange("p", "list_sessions", FIRST_PAGE, _listing([row]))]
+    events = [START]
     write_transcript(tmp_path, monkeypatch, events)
-    rc, out, _ = _record_gate(capsys, "--cursor", "start")
-    assert (rc, out) == (2, ['call get_session {"session_id":"session_A"}', "rerun --cursor start"])
+    rc, out, _ = _record_gate(capsys, "--cursor", "start", flow=flow)
+    assert (rc, out) == (2, [ASK_RECORDED, "rerun --cursor start"])
 
-    detail = envelope(_detail("session_A", "claude/issue-72"))
+    detail = envelope(_detail("session_A", revision))
     write_transcript(tmp_path, monkeypatch, [*events, *_exchange("d", "get_session", {"session_id": "session_A"}, detail)])
-    rc, out, _ = _record_gate(capsys, "--cursor", "start")
-    assert (rc, out) == (0, ["pass"])
-
-
-def test_stops_on_a_duplicate_found_in_the_recorded_page(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo_skill(tmp_path, "tdd")
-    events = [START, *_exchange("p", "list_sessions", FIRST_PAGE, _listing([_row("session_A", ["tdd", "issue-72"])])),
-              *_exchange("d", "get_session", {"session_id": "session_A"}, envelope(_detail("session_A")))]
-    write_transcript(tmp_path, monkeypatch, events)
-    rc, out, _ = _record_gate(capsys, "--cursor", "start")
-    assert rc == EXIT_STOP
-    assert out[0].startswith("stop duplicate-session ") and "session_A" in out[0]
-
-
-# --- --since: 無ければ issue（PR なら PR）の created_at を GitHub から取る ---
-
-
-def _issue_created_at(created_at: str) -> Any:
-    def issue_state(issue: int) -> IssueState:
-        return IssueState(state="open", prs=[], created_at=created_at)
-
-    return issue_state
-
-
-def _gate_since_auto(capsys: pytest.CaptureFixture[str], created_ats: list[str], *extra: str,
-                     issue_created_at: str = "2026-12-04T09:00:00Z") -> tuple[int, str, str]:
-    rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
-    page = _page_more(rows)
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], [page], github=gate_github(_issue_created_at(issue_created_at)))
-    cap = capsys.readouterr()
-    return rc, cap.out, cap.err
-
-
-def test_without_since_the_issue_created_at_from_github_ends_the_reading(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _repo_skill(tmp_path, "tdd")
-    rc, out, _ = _gate_since_auto(capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"])
-    assert (rc, out.strip()) == (0, "pass")
-
-
-def test_an_explicit_since_overrides_the_one_fromgate_github(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _repo_skill(tmp_path, "tdd")
-    # GitHub の created_at ならここで読み終わるが、--since がもっと古いので、続きのページを頼む。
-    rc, out, _ = _gate_since_auto(capsys, ["2026-12-04T10:00:00Z", "2026-12-03T10:00:00Z"],
-                                  "--since", "2026-12-01T00:00:00Z")
-    assert rc == 2
-    assert out.splitlines()[0].startswith("call list_sessions ")
-
-
-def test_without_since_and_without_a_created_at_every_page_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _repo_skill(tmp_path, "tdd")
-    rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], [_page_more(rows)], github=gate_github(_open_issue))
-    assert rc == 2 and "after_id" in capsys.readouterr().out
+    rc, out, _ = _record_gate(capsys, "--cursor", "start", flow=flow)
+    assert rc == code and out[0].startswith(verdict)

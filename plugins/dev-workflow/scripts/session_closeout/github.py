@@ -94,7 +94,7 @@ class RestGitHub:
             info = self._get(f"/issues/{number}")
             query = urllib.parse.urlencode({"head": f"{self._repo.split('/')[0]}:{issue_branch(number)}", "state": "all", "per_page": 100})
             prs = [_pull(p) for p in self._get(f"/pulls?{query}")]
-            return IssueState(state=info["state"], prs=prs, created_at=info.get("created_at"))
+            return IssueState(state=info["state"], prs=prs)
 
         return _guarded(f"#{number} の issue / PR を取れない", read)
 

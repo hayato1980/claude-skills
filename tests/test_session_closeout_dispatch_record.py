@@ -1,4 +1,4 @@
-"""dispatch の記録（#211）: `dispatch-record` が issue へ残し、`gate` が一覧の代わりに読む。
+"""dispatch の記録（#211）: `dispatch-record` が issue へ残し、`gate` が重複セッションを探すのに読む。
 
 実行して出力・終了コードで固定する。GitHub の読み書きは、偽の port（`StubGitHub`）を `main(github=)` に注入する。
 """
@@ -56,7 +56,7 @@ def _recorded(*records: DispatchRecord) -> StubGitHub:
 
 
 def _gate_args(flow: str) -> list[str]:
-    return ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
+    return ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow]
 
 
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Detail) -> tuple[int, list[str]]:
@@ -117,13 +117,9 @@ def test_a_call_for_a_session_that_was_not_asked_is_still_handed_to_a_human(
     assert "引数が書き換えられた" in err and '{"session_id": "session_C"}' in err
 
 
-def test_without_records_the_session_list_is_read_as_before(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}, tool_call("list_events", "t0"), tool_result("t0", "ok")])
-    rc, out = _gate(capsys, "tdd", _recorded())
-    assert rc == 2
-    assert out[0].startswith("call list_sessions ")
+def test_an_issue_without_records_passes_without_asking_for_the_session_list(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(_gate_args("tdd"), github=_recorded())  # `call` 行には答えない。1 回目の出力がそのまま判定になる
+    assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
 
 def test_recorded_session_of_this_very_session_is_not_a_duplicate(capsys: pytest.CaptureFixture[str]) -> None:

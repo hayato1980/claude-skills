@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 class GitHub(Protocol):
     def issue(self, number: int) -> IssueState:
-        """issue の state・作成時刻と、head が `claude/issue-<番号>` の PR 一覧。コメントは読まない。"""
+        """issue の state と、head が `claude/issue-<番号>` の PR 一覧。コメントは読まない。"""
         ...
 
     def issue_title(self, number: int) -> str:
