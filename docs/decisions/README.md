@@ -25,6 +25,7 @@
 | [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない（記録は `create_session` の PostToolUse hook が書く） |
 | [0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md) | 更新 hook は更新を待ち、読み込んだ版が古ければ新しい版の置き場所を文脈で渡す（`dev-workflow:*` のスキルの発動時にも比べて知らせる節を追加） |
 | [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）と hook の差し込み文に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く（止める手段は CI に改めた） |
-| [0022](./0022-parent-routes-work-requests-to-dispatch.md) | 作業の依頼を受けた親は、自分で始めず dispatch に回す（SessionStart の差し込みで指し示す） |
+| [0022](./0022-parent-routes-work-requests-to-dispatch.md) | 作業の依頼を受けた親は、自分で始めず dispatch に回す（SessionStart の差し込みで指し示す。観察を issue に残す部分は 0025 で変更） |
 | [0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) | 文書を直す依頼は `writing-for-agents`（ADR・GLOSSARY は `domain-modeling`）に回し、`tdd` はコードと実行できるテストがあるときだけ。`writing-for-agents` もレビュー dispatch の対象にする（「レビューの重さ」の項は `small-diff` の仕組みを消したため外した） |
 | [0024](./0024-context-size-budget-is-checked-against-the-base-branch.md) | 手順書と hook の差し込み文の合計サイズに予算を置き、超えたら CI が落とす。予算は `main` の値と比べ、上げられるのはオーナーのラベルだけ（許容幅の読み方とラベルの名前を決め、上げる量の指定をラベルから PR 本文の 1 行に改めた。セッションが付けたラベルは検査で見分けられない限界と、セッションは付けない決まりを追加） |
+| [0025](./0025-observations-are-files-in-the-repo-being-worked-on.md) | 観察の記録は、GitHub の issue・コメントではなく、作業していたリポの `docs/observations/` のファイルに置き、作業の PR に含める |
