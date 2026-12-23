@@ -12,7 +12,7 @@
 | [0006](./0006-config-tests-evaluate-with-the-tool.md) | 設定・IaC のテストは、ソースを正規表現で読まず、ツール自身に評価させた値で確かめる（0007 で全テストに拡大） |
 | [0007](./0007-tests-do-not-read-file-contents-with-regex.md) | テストコードは、ファイルの中身を grep・正規表現で読んで確かめない（止める手段は AST 検査に改めた） |
 | [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない（入力の取り方は 0016・0018 で変更。prose に残すものは、出力が次の動きを言う形に合わせ 0018 で判断だけに狭めた。レビュー側の親は issue・PR のタグが無くても修正側と認める例外を追加） |
-| [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む（PR を開くフローの一覧に `writing-for-agents` を 0023 で追加） |
+| [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む（PR を開くフローの一覧に `writing-for-agents` を 0023 で追加。マージ済みの PR のブランチでは差し込まない例外を追加） |
 | [0010](./0010-dispatch-gate-lives-in-one-script.md) | dispatch する前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く（重複の探し方は 0019 で変更） |
 | [0011](./0011-consumer-ci-does-not-run-on-draft-prs.md) | 利用側の CI は draft の PR では回さず、共有の検査（`check-agent-headings`）で揃える |
 | [0012](./0012-github-operations-use-gh-api-rest.md) | GitHub の操作は `gh api`（REST）を正とし、MCP は併記しない |
