@@ -12,6 +12,7 @@ from typing import Any
 
 from . import results as results_mod
 from . import transcript
+from .bundles import parse_timestamp
 from .loop import STEP_PREFIX, Handoff
 from .triggers import Name, parse_name
 
@@ -33,7 +34,7 @@ class NoCheckin:
 
 @dataclass(frozen=True)
 class Poke:
-    """最後の `close` 以後のポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
+    """成功したポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
 
     _call: transcript.Call
 
@@ -46,6 +47,15 @@ class Poke:
     @property
     def partner(self) -> str | None:
         return str(self._call.input.get("persistent_session_id", "")) or None
+
+    @property
+    def prompt(self) -> str:
+        return str(self._call.input.get("prompt", ""))
+
+    @property
+    def run_at(self) -> datetime:
+        """起動時刻。呼び出しの `run_once_at`。"""
+        return parse_timestamp(str(self._call.input["run_once_at"]))
 
     def retry_args(self, run_once_at: str) -> dict[str, Any]:
         """撃ち直す `create_trigger` の引数。起動時刻だけ差し替える。"""
@@ -81,12 +91,12 @@ class RoundFacts:
         checkins = tuple(c for c, _ in named)
         firsts = [c.line for c, n in named if n.step == 1]
         last_checkin = checkins[-1].line if checkins else -1
-        since = tuple(str(c.input.get("prompt", "")) for c in triggers if _is_poke(c, pr) and c.line > last_checkin)
+        every_poke = tuple(c for c in triggers if _is_poke(c, pr))
+        since = tuple(Poke(c).prompt for c in every_poke if c.line > last_checkin)
         deleted = frozenset(str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error)
         messages = tuple(c for c in record.calls("send_message") if not c.is_error)
         outside = tuple(c for c in sends if _name_of(c) is None)
         pokes = _round_pokes(sends, triggers, pr)
-        every_poke = tuple(c for c in triggers if _is_poke(c, pr))
         return cls(pr, Poke(pokes[-1]) if pokes else None, len(pokes), checkins, firsts[-1] if firsts else -1, since, deleted, messages,
                    outside, every_poke)
 
@@ -95,9 +105,8 @@ class RoundFacts:
         return any(prompt is None or p == prompt for p in self._prompts_since_checkin)
 
     def unfired_poke_ids(self, prompt: str, now: datetime) -> tuple[str, ...]:
-        """本文が `prompt` で、記録の中で消されていない、まだ起動していないポークの予約 id。起動時刻は呼び出しの `run_once_at`。"""
-        ids = (Poke(c).trigger_id() for c in self._pokes
-               if c.input.get("prompt") == prompt and datetime.fromisoformat(str(c.input["run_once_at"]).replace("Z", "+00:00")) > now)
+        """本文が `prompt` で、記録の中で消されていない、まだ起動していないポークの予約 id。"""
+        ids = (p.trigger_id() for p in map(Poke, self._pokes) if p.prompt == prompt and p.run_at > now)
         return tuple(tid for tid in ids if tid not in self._deleted)
 
     def pending_outside_rule(self, now: datetime) -> tuple[Reminder, ...]:
