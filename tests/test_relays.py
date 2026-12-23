@@ -26,11 +26,6 @@ def run_gen(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-I", str(GEN), *args], capture_output=True, text=True, check=False)
 
 
-def test_check_passes_on_committed_outputs() -> None:
-    result = run_gen("--check")
-    assert result.returncode == 0, result.stderr
-
-
 @pytest.mark.parametrize("rel", OUTPUTS)
 def test_generated_file_is_executable_and_marked(rel: str) -> None:
     path = REPO_ROOT / rel

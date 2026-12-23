@@ -38,19 +38,12 @@ UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
 UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
 
 
-# フェンスの規則の細部（開き・閉じの組）。`agent_doc.sh` と `check_agent_headings.py` の 2 つのテストが同じ表を使う。
-# 規則そのもの（`runbook_section.lines`）の正しさは test_runbook_section.py が持ち、ここは「利用側がその規則で読む」ことの確認用。
+# 利用側（`agent_doc.sh`・`agent_doc.py`・`check_agent_headings.py`）が `runbook_section.lines` の規則でフェンスを読むことを確かめる代表。
+# 開き・閉じの組の細部は test_runbook_section.py が持つ。
 # 閉じる組: 開きと閉じの後ろの行はフェンスの外に戻る。
-CLOSING_FENCES = (
-    pytest.param("```", "```", id="backtick"),
-    pytest.param("~~~", "~~~", id="tilde"),
-    pytest.param("````", "````", id="long-open-long-close"),
-    pytest.param("```", "`````", id="close-longer-than-open"),
-    pytest.param("   ```", "   ```", id="indent-3"),
-)
+CLOSING_FENCES = (pytest.param("~~~", "~~~", id="tilde"),)
 # 閉じない・開かない組: (開き, 閉じのつもりの行, その後ろの行がフェンスの中に隠れるか)。
 NON_CLOSING_FENCES = (
-    pytest.param("```", "~~~", True, id="other-char-does-not-close"),
     pytest.param("````", "```", True, id="shorter-does-not-close"),
     pytest.param("    ```", "    ```", False, id="indent-4-is-not-a-fence"),
 )
@@ -66,6 +59,11 @@ def check_all_env(bin_dir: Path) -> dict[str, str]:
     for name in CHECK_ALL_ENV_VARS:
         env.pop(name, None)
     return env
+
+
+def next_steps(err: str) -> list[str]:
+    """`session_closeout` が標準エラーに出す `次:` 行。"""
+    return [line for line in err.splitlines() if line.startswith("次:")]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

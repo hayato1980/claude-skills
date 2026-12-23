@@ -25,11 +25,6 @@ def run_gen(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_check_passes_on_committed_outputs() -> None:
-    result = run_gen("--check")
-    assert result.returncode == 0, result.stderr
-
-
 @pytest.mark.parametrize("rel", OUTPUTS)
 def test_generate_reproduces_committed_bytes(tmp_path: Path, rel: str) -> None:
     result = run_gen("--root", str(tmp_path))

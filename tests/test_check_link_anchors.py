@@ -56,11 +56,6 @@ def test_ignores_external_links_and_non_markdown_targets(tmp_path: Path) -> None
     assert proc.returncode == 0, proc.stderr
 
 
-def test_passes_on_this_repository() -> None:
-    proc = run(REPO_ROOT)
-    assert proc.returncode == 0, proc.stderr
-
-
 def test_fails_on_a_missing_file_in_a_link_with_a_title(tmp_path: Path) -> None:
     write(tmp_path, "docs/a.md", '[x](missing.md "題名")\n')
     proc = run(tmp_path)

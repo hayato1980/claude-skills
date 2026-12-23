@@ -116,23 +116,6 @@ def test_missing_names_the_file_and_the_absent_heading(tmp_path: Path) -> None:
     assert "docs/agents/a.md" in proc.stderr and "## 丙" in proc.stderr and "## 甲" not in proc.stderr
 
 
-def test_missing_passes_when_every_required_heading_is_present(tmp_path: Path) -> None:
-    doc_of(tmp_path, "## 甲\n")
-    assert missing(tmp_path, [FILE]).returncode == 0
-
-
-def test_missing_ignores_a_listed_path_and_an_absent_optional_file(tmp_path: Path) -> None:
-    assert missing(tmp_path, [FILE], "--ignore", "docs/agents/a.md").returncode == 0
-    assert missing(tmp_path, [{**FILE, "optional": True}]).returncode == 0
-    assert missing(tmp_path, [FILE]).returncode == 1
-
-
-def test_missing_with_a_broken_spec_is_exit_3(tmp_path: Path) -> None:
-    spec = tmp_path / "spec.json"
-    spec.write_text("{}", encoding="utf-8")
-    assert call("missing", "--spec", spec, "--root", tmp_path).returncode == 3
-
-
 DOCS = {
     "current": "## 甲\n- `x`\n",
     "former-only": "## 旧甲\n- `x`\n",

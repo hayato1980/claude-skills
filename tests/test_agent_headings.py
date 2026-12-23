@@ -171,7 +171,9 @@ def test_ignore_list_is_split_on_whitespace_and_never_globbed(tmp_path: Path) ->
     root = tmp_path / "root"
     root.mkdir()
     cwd = tmp_path / "cwd"
-    make_doc(cwd, "a.md", "")  # カレントに a.md があっても、glob で拾われてはいけない
+    # 2 件ともカレントに置く。glob を展開する実装なら `*.md` が 2 件になり、全部外れて通ってしまう。
+    make_doc(cwd, "a.md", "")
+    make_doc(cwd, "b.md", "")
     both = run_with_list(spec, root, "docs/agents/a.md  docs/agents/b.md", cwd)
     assert both.returncode == 0, both.stderr
     glob = run_with_list(spec, root, "docs/agents/*.md", cwd)

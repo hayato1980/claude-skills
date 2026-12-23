@@ -1,6 +1,7 @@
 """ready_wait_merge.sh の結果語彙: stdout の最後の `result:` 行・終了コード・PUT merge の回数を一緒に確かめる。
 
 GitHub には触れない: READY_MERGE_GH_API を tests/fake_github.py の偽サーバへ向ける。
+手元ゲートとマージ後の確認の語は test_ready_wait_merge_local_gate.py で確かめる。
 """
 
 from __future__ import annotations
@@ -13,26 +14,18 @@ from pathlib import Path
 import pytest
 
 from conftest import REMOTE_URL_FORMS, SCRIPTS, UNREADABLE_REMOTE_URLS
-from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, issue_event, old_run, run, run_script, serve
+from fake_github import DRAFT_RUNS, DROP, GATE_DOC, PROXY_BLOCK, FakeGitHub, issue_event, last_result, old_run, outcome, run, run_script, serve
 from gitrepo import git
-
-def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
-    lines = [line for line in proc.stdout.splitlines() if line.startswith("result:")]
-    return lines[-1] if lines else None
-
 
 class TestMerge:
     def test_green_ci_merges_and_reports_merged(self, repo: Path) -> None:
         github = FakeGitHub()
         with serve(github) as api:
             proc = run_script(repo, api, "7")
-        assert (last_result(proc), proc.returncode, github.merge_calls) == ("result: merged", 0, 1)
-        assert proc.stdout.splitlines()[-1] == "result: merged"
-
-
-def outcome(proc: subprocess.CompletedProcess[str], github: FakeGitHub) -> tuple[str | None, int, int]:
-    """全ケースで一緒に確かめる 3 つ: 最後の result: 行・終了コード・PUT merge の回数。"""
-    return last_result(proc), proc.returncode, github.merge_calls
+        assert outcome(proc, github) == ("result: merged", 0, 1)
+        step, result = next_step_and_result(proc)
+        assert is_next_step(step, "do") and result == "result: merged"
+        assert sum(is_next_step(line, k) for line in proc.stdout.splitlines() for k in ("do", "judge")) == 1
 
 
 class TestReadyForReview:
@@ -72,6 +65,9 @@ class TestWaitForCi:
         with serve(github) as api:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: ci-red", 1, 0)
+        step, result = next_step_and_result(proc)
+        assert is_next_step(step, "judge") and result == "result: ci-red"
+        assert "7-2c" in step and "`ci-red`" in step  # judge の行は runbook の表の、その語の行を指す
 
     def test_pending_forever_times_out_without_merging(self, repo: Path) -> None:
         github = FakeGitHub(check_runs=[[run(5, None)]])
@@ -372,22 +368,6 @@ class TestUsage:
 class TestPostMerge:
     POST_MERGE_DOC = GATE_DOC + "\n## マージ後に main で流すコマンド\n\n- `{command}`\n"
 
-    def merged_with(self, repo: Path, command: str, merge_sha: str) -> tuple[subprocess.CompletedProcess[str], FakeGitHub]:
-        (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(self.POST_MERGE_DOC.format(command=command), encoding="utf-8")
-        github = FakeGitHub(merge=(200, {"merged": True, "sha": merge_sha}))
-        with serve(github) as api:
-            return run_script(repo, api, "7", extra_env={**FAST, "READY_MERGE_GIT_REMOTE": str(repo)}), github
-
-    def test_red_command_on_main_is_merged_post_merge_red_with_exit_0(self, repo: Path) -> None:
-        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
-        sha = git(repo, "rev-parse", "HEAD")
-        proc, github = self.merged_with(repo, "false", sha)
-        assert outcome(proc, github) == ("result: merged-post-merge-red", 0, 1)
-
-    def test_a_check_that_could_not_run_is_merged_post_merge_unverified_with_exit_0(self, repo: Path) -> None:
-        proc, github = self.merged_with(repo, "true", "")  # 応答にマージのコミット SHA が無い
-        assert outcome(proc, github) == ("result: merged-post-merge-unverified", 0, 1)
-
     def test_405_then_merged_runs_the_check_on_the_merge_commit_of_the_refetched_pr(self, repo: Path) -> None:
         # PUT の 405 の応答に sha は無い。取り直した PR の merge_commit_sha を取って確認が流れたから red になる。
         git(repo, "commit", "-q", "--allow-empty", "-m", "base")
@@ -398,50 +378,6 @@ class TestPostMerge:
             proc = run_script(repo, api, "7", extra_env={**FAST, "READY_MERGE_GIT_REMOTE": str(repo)})
         assert outcome(proc, github) == ("result: merged-post-merge-red", 0, 1)
         assert f"  マージのコミット: {sha}（PR #7 のマージは完了済み）" in proc.stderr.splitlines()
-
-    def test_green_command_stays_merged(self, repo: Path) -> None:
-        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
-        sha = git(repo, "rev-parse", "HEAD")
-        proc, github = self.merged_with(repo, "true", sha)
-        assert outcome(proc, github) == ("result: merged", 0, 1)
-
-
-class TestLocalGate:
-    def draft_with_gate(self, repo: Path, command: str) -> FakeGitHub:
-        doc = GATE_DOC + f"\n## ready 前に実行するコマンド\n\n- `{command}`\n"
-        (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(doc, encoding="utf-8")
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", "doc")
-        return FakeGitHub(draft=True, check_runs=DRAFT_RUNS, head_sha=git(repo, "rev-parse", "HEAD"))
-
-    def test_failing_command_is_local_gate_failed_and_never_readies(self, repo: Path) -> None:
-        github = self.draft_with_gate(repo, "false")
-        with serve(github) as api:
-            proc = run_script(repo, api, "7", extra_env=FAST)
-        assert outcome(proc, github) == ("result: local-gate-failed", 1, 0)
-        assert github.calls("POST", "/graphql") == []
-
-    def test_head_that_differs_from_the_pr_is_local_head_mismatch(self, repo: Path) -> None:
-        github = self.draft_with_gate(repo, "true")
-        github.head_sha = "0" * 40
-        with serve(github) as api:
-            proc = run_script(repo, api, "7", extra_env=FAST)
-        assert outcome(proc, github) == ("result: local-head-mismatch", 1, 0)
-
-    def test_uncommitted_change_is_local_dirty(self, repo: Path) -> None:
-        github = self.draft_with_gate(repo, "true")
-        (repo / "scratch.txt").write_text("x")
-        with serve(github) as api:
-            proc = run_script(repo, api, "7", extra_env=FAST)
-        assert outcome(proc, github) == ("result: local-dirty", 1, 0)
-
-    def test_unpostable_skip_reason_is_skip_comment_failed(self, repo: Path) -> None:
-        github = self.draft_with_gate(repo, "true")
-        github.comment_status = 403
-        with serve(github) as api:
-            proc = run_script(repo, api, "--skip-local-gate", "別 PR で検査済み", "7", extra_env=FAST)
-        assert outcome(proc, github) == ("result: skip-comment-failed", 1, 0)
-
 
 class TestApiFailures:
     def test_check_runs_500_on_a_ready_pr_is_api_error(self, repo: Path) -> None:
@@ -472,20 +408,6 @@ class TestApiFailures:
         assert outcome(proc, github) == ("result: api-error", 1, 0)
 
 
-class TestHumanMessages:
-    def test_the_heading_comes_before_its_detail_on_stderr(self, repo: Path) -> None:
-        github = FakeGitHub(draft=True, check_runs=DRAFT_RUNS, comment_status=403)
-        doc = GATE_DOC + "\n## ready 前に実行するコマンド\n\n- `true`\n"
-        (repo / "docs" / "agents" / "pr-merge-gate.md").write_text(doc, encoding="utf-8")
-        git(repo, "commit", "-qam", "doc")
-        github.head_sha = git(repo, "rev-parse", "HEAD")
-        with serve(github) as api:
-            proc = run_script(repo, api, "--skip-local-gate", "理由", "7", extra_env=FAST)
-        lines = proc.stderr.splitlines()
-        assert "PR コメントに失敗しました" in lines[0]
-        assert "ready にしません" in lines[1]
-
-
 def next_step_and_result(proc: subprocess.CompletedProcess[str]) -> list[str]:
     """stdout の末尾 2 行: 次にやること行と `result:` 行。"""
     return proc.stdout.splitlines()[-2:]
@@ -496,30 +418,8 @@ def is_next_step(line: str, kind: str) -> bool:
 
 
 class TestNextStep:
-    """語ごとの文は ready_wait_merge.words（全語の列の検査は CI の check_ready_wait_merge_words.py）。
-    ここは、成功・待ちの途中の失敗・API を呼ぶ前の失敗の 3 つの経路で、`result:` の直前に出ることを確かめる。"""
-
-    def test_merged_prints_a_do_line_before_the_result_line(self, repo: Path) -> None:
-        github = FakeGitHub()
-        with serve(github) as api:
-            proc = run_script(repo, api, "7")
-        step, result = next_step_and_result(proc)
-        assert is_next_step(step, "do") and result == "result: merged"
-
-    def test_red_ci_prints_a_judge_line_before_the_result_line(self, repo: Path) -> None:
-        github = FakeGitHub(check_runs=[[run(5, "failure")]])
-        with serve(github) as api:
-            proc = run_script(repo, api, "7", extra_env=FAST)
-        step, result = next_step_and_result(proc)
-        assert is_next_step(step, "judge") and result == "result: ci-red"
-        assert (proc.returncode, github.merge_calls) == (1, 0)
-
-    def test_a_judge_line_points_at_the_runbook_table_row_of_its_word(self, repo: Path) -> None:
-        github = FakeGitHub(check_runs=[[run(5, "failure")]])
-        with serve(github) as api:
-            proc = run_script(repo, api, "7", extra_env=FAST)
-        step, _ = next_step_and_result(proc)
-        assert "7-2c" in step and "`ci-red`" in step
+    """語ごとの文は ready_wait_merge.words（全語の列の検査は CI の check_ready_wait_merge_words.py）。`result:` の直前に出ることを、
+    成功は TestMerge、待ちの途中の失敗は TestWaitForCi の red、API を呼ぶ前の失敗はここで確かめる。"""
 
     def test_a_failure_before_any_api_call_still_prints_its_line(self, repo: Path) -> None:
         github = FakeGitHub()
@@ -528,13 +428,6 @@ class TestNextStep:
         step, result = next_step_and_result(proc)
         assert is_next_step(step, "do") and result == "result: usage-error"
         assert proc.returncode == 1
-
-    def test_exactly_one_next_step_line_is_printed(self, repo: Path) -> None:
-        github = FakeGitHub()
-        with serve(github) as api:
-            proc = run_script(repo, api, "7")
-        assert sum(is_next_step(line, k) for line in proc.stdout.splitlines() for k in ("do", "judge")) == 1
-
 
 def script_with_words(tmp_path: Path, old: str, new: str) -> Path:
     """スクリプト置き場の複製を作り、`.words` の `old` の行を `new` に書き換えて、複製の本体を返す。"""

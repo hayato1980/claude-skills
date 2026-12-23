@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_github import DRAFT_RUNS, GATE_DOC, FakeGitHub, run, run_script, serve, serve_handler
+from fake_github import DRAFT_RUNS, GATE_DOC, FakeGitHub, outcome, run, run_script, serve, serve_handler
 from gitrepo import git
 
 PR = 7
@@ -51,9 +51,9 @@ class TestLocalGate:
 
         proc = run_script(repo, api, str(PR))
 
-        assert proc.returncode != 0
+        assert outcome(proc, fake) == ("result: local-gate-failed", 1, 0)
         assert fake.ready_calls == 0
-        assert fake.merge_calls == 0
+        assert fake.calls("POST", "/graphql") == []
 
     def test_repo_without_local_gate_config_is_ready_and_merged_as_before(
         self, repo: Path, fake_github: tuple[FakeGitHub, str]
@@ -113,7 +113,7 @@ class TestLocalGate:
 
         proc = run_script(repo, api, str(PR))
 
-        assert proc.returncode != 0
+        assert outcome(proc, fake) == ("result: local-head-mismatch", 1, 0)
         assert fake.ready_calls == 0
         assert not (repo / "ran.log").exists()  # 別のコードを検査して通ることのないよう、コマンドも走らせない
         assert local_sha in proc.stderr and "f" * 40 in proc.stderr
@@ -127,7 +127,7 @@ class TestLocalGate:
 
         proc = run_script(repo, api, str(PR))
 
-        assert proc.returncode != 0
+        assert outcome(proc, fake) == ("result: local-dirty", 1, 0)
         assert fake.ready_calls == 0
         assert not (repo / "ran.log").exists()
 
@@ -197,9 +197,12 @@ class TestSkipLocalGate:
 
         proc = run_script(repo, api, str(PR), "--skip-local-gate", "理由")
 
-        assert proc.returncode != 0
+        assert outcome(proc, fake) == ("result: skip-comment-failed", 1, 0)
         assert fake.ready_calls == 0
-        assert "403" in proc.stderr
+        # 見出しの行が先、詳細が後
+        lines = proc.stderr.splitlines()
+        assert "PR コメントに失敗しました" in lines[0] and "403" in lines[0]
+        assert "ready にしません" in lines[1]
 
     def test_already_ready_pr_ignores_the_skip_visibly_and_posts_no_comment(
         self, repo: Path, fake_github: tuple[FakeGitHub, str]
@@ -335,7 +338,7 @@ class TestPostMergeCommands:
 
         proc = run_script(repo, api, str(PR), extra_env=env)
 
-        assert proc.returncode == 0, proc.stderr
+        assert outcome(proc, fake) == ("result: merged", 0, 1), proc.stderr
         assert out.read_text().split() == [MERGED_MARKER, fake.merge_sha]
         assert last_output_line(proc.stdout) == f"PR #{PR} をマージしました。"
         assert "マージ後" not in proc.stdout + proc.stderr
@@ -351,8 +354,7 @@ class TestPostMergeCommands:
 
         proc = run_script(repo, api, str(PR), extra_env=env)
 
-        assert proc.returncode == 0, proc.stderr
-        assert fake.merge_calls == 1
+        assert outcome(proc, fake) == ("result: merged-post-merge-red", 0, 1), proc.stderr
         assert last_output_line(proc.stdout) == f"PR #{PR} をマージしました。"
         assert "マージ後の確認が失敗しました" in proc.stderr
         assert "終了コード 9" in proc.stderr
@@ -412,7 +414,7 @@ class TestPostMergeCommands:
 
         proc = run_script(repo, api, str(PR))
 
-        assert proc.returncode == 0, proc.stderr
+        assert outcome(proc, fake) == ("result: merged-post-merge-unverified", 0, 1), proc.stderr
         assert last_output_line(proc.stdout) == f"PR #{PR} をマージしました。"
         assert "マージ後の確認を実行できませんでした（マージのコミット SHA が分かりません" in proc.stderr
 

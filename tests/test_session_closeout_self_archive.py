@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import next_steps
 
 from session_closeout.__main__ import main
 
@@ -137,16 +138,12 @@ def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
     assert (rc, out) == (2, [CALL_PAGE_1, "rerun --cursor start"])
 
 
-def _next_steps(err: str) -> list[str]:
-    return [line for line in err.splitlines() if line.startswith("次:")]
-
-
 def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     write_transcript(tmp_path, monkeypatch, [START])
     rc, _, err = _self_archive(capsys)
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert rc == 2 and len(steps) == 1 and "引数のまま" in steps[0] and "rerun 行" in steps[0]
 
 
@@ -154,7 +151,7 @@ def test_a_verdict_adds_no_next_step_line(tmp_path: Path, monkeypatch: pytest.Mo
     result = envelope({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
     write_transcript(tmp_path, monkeypatch, [START, tool_call("list_triggers", "t1", PAGE_1_ARGS), tool_result("t1", result)])
     rc, _, err = _self_archive(capsys, "--cursor", "start")
-    assert rc == 0 and _next_steps(err) == []
+    assert rc == 0 and next_steps(err) == []
 
 
 def test_rerun_reads_the_result_from_the_record_and_decides(
