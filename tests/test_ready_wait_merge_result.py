@@ -108,6 +108,13 @@ class TestWaitForCi:
             proc = run_script(repo, api, "7", extra_env=FAST)
         assert outcome(proc, github) == ("result: judge-error", 1, 0)
 
+    def test_draft_pr_with_a_malformed_check_runs_response_is_judge_error_before_ready(self, repo: Path) -> None:
+        github = FakeGitHub(draft=True, check_runs_body={"message": "Bad credentials"})
+        with serve(github) as api:
+            proc = run_script(repo, api, "7", extra_env=FAST)
+        assert outcome(proc, github) == ("result: judge-error", 1, 0)
+        assert github.ready_calls == 0
+
     def test_green_with_no_merge_stops_without_merging(self, repo: Path) -> None:
         github = FakeGitHub()
         with serve(github) as api:

@@ -205,6 +205,31 @@ class TestBaseline:
         assert run("--baseline", str(write(tmp_path, []))).returncode == USAGE
 
 
+class TestNewestId:
+    """`--newest-id`: 今ある run の最大 id を標準出力に返す（run が無ければ 0）。"""
+
+    def test_the_largest_id_is_returned_whatever_the_job_or_order(self, tmp_path: Path) -> None:
+        runs = [check_run("gate", rid=7), check_run("other", rid=9), check_run("gate", rid=3)]
+        proc = run("--newest-id", str(write(tmp_path, runs)), jobs=None)
+        assert (proc.returncode, proc.stdout) == (OK, "9\n")
+
+    def test_no_run_is_0(self, tmp_path: Path) -> None:
+        proc = run("--newest-id", str(write(tmp_path, [])), jobs=None)
+        assert (proc.returncode, proc.stdout) == (OK, "0\n")
+
+    @pytest.mark.parametrize("body", ['{"message": "Bad credentials"}', '{"check_runs": {"a": 1}}', '{"check_runs": [1, 2]}', ""])
+    def test_an_unexpected_check_runs_shape_is_usage_error(self, tmp_path: Path, body: str) -> None:
+        path = tmp_path / "x.json"
+        path.write_text(body, encoding="utf-8")
+        proc = run("--newest-id", str(path), jobs=None)
+        assert (proc.returncode, proc.stdout) == (USAGE, "")
+
+    @pytest.mark.parametrize("count", [0, 2], ids=["no-file", "extra-argument"])
+    def test_anything_but_one_file_is_usage_error(self, tmp_path: Path, count: int) -> None:
+        paths = [str(write(tmp_path, []))] * count
+        assert run("--newest-id", *paths, jobs=None).returncode == USAGE
+
+
 class TestUsage:
     def test_missing_blocking_jobs_is_usage_error(self, tmp_path: Path) -> None:
         proc = run(str(write(tmp_path, [check_run("gate")])), jobs=None)

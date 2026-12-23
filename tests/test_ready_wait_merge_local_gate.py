@@ -154,6 +154,16 @@ class TestLocalGate:
         assert proc.returncode != 0
         assert fake.ready_calls == 0
 
+    def test_heading_without_bullets_is_config_error(self, repo: Path, fake_github: tuple[FakeGitHub, str]) -> None:
+        fake, api = fake_github
+        set_gate_doc(repo, GATE_DOC_WITH_COMMANDS.format(commands="書き損じ"))
+        sync_fake_head_to_local(repo, fake)
+
+        proc = run_script(repo, api, str(PR))
+
+        assert outcome(proc, fake) == ("result: config-error", 1, 0)
+        assert fake.ready_calls == 0
+
 
 class TestSkipLocalGate:
     COMMANDS = GATE_DOC_WITH_COMMANDS.format(commands="- `echo ran >> ran.log`")

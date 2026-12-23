@@ -265,7 +265,8 @@ run_local_gate() {
   local local_head_sha gate_command gate_exit
   # 設定の読み取りは agent_doc.sh（見出しが無ければ何も出さない = 従来どおり。
   # 見出しだけで箇条書きが空なら非ゼロ = ここで止まる）。
-  local_gate_commands="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "ready 前に実行するコマンド")"
+  local_gate_commands="$(bash "$AGENT_DOC_SCRIPT" "${REPO_ROOT}/docs/agents/pr-merge-gate.md" "ready 前に実行するコマンド")" ||
+    die config-error "ready 前に実行するコマンドの設定を読めません（docs/agents/pr-merge-gate.md）"
   if [ -n "$SKIP_LOCAL_GATE_REASON" ] && [ -z "$local_gate_commands" ]; then
     echo "手元ゲートの設定が無いリポなので、省略するものがありません。--skip-local-gate は無視して続けます（コメントも残しません）。"
   elif [ -n "$SKIP_LOCAL_GATE_REASON" ]; then
@@ -365,13 +366,29 @@ run_post_merge_checks() {
 }
 
 
+# check-runs を取り直し、judge_gate_checks.sh の境目のモードで BASELINE_ID を置く。
+# 取得の失敗は api-error、応答の形が違うなど judge が値を出せないときは judge-error で止める（0 に倒さない）。
+# _fetch_and_judge と同じく、コマンド置換の中で呼ばないこと。
+# $1: モード（`--baseline` / `--newest-id`）, $2 以降: そのモードが check-runs の後に読むファイル
+_baseline_from_runs() {
+  local mode="$1" judge_exit
+  shift
+  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
+  printf '%s' "$API_BODY" > "$runs_file"
+  set +e
+  BASELINE_ID=$(bash "$JUDGE_SCRIPT" "$mode" "$runs_file" "$@")
+  judge_exit=$?
+  set -e
+  [ "$judge_exit" -eq 0 ] || die judge-error "baseline の計算が想定外の終了コードです: ${judge_exit}"
+}
+
 # 直近の ready_for_review より前に始まった run の最大 id を BASELINE_ID に置く（そのイベントが無ければ 0）。
 # 取れないときは api-error で止める（0 に倒すと古い run を今回の結果として読む）。
 # _fetch_and_judge と同じく、コマンド置換の中で呼ばないこと。
 _baseline_from_last_ready() {
-  local page=1 events_file events_files=() judge_exit
+  local page=1 events_file events_files=()
   # 古い順に返るので、直近のイベントは最後のページにある。100 件に満たないページが終わり。
-  # 形が想定外の応答はここでは止めず、下の judge に弾かせる。
+  # 形が想定外の応答はここでは止めず、`_baseline_from_runs` が呼ぶ judge に弾かせる。
   while :; do
     events_file="${tmp_dir}/events-${page}.json"
     _call_or_die "PR のイベントの取得に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/events?per_page=100&page=${page}"
@@ -380,13 +397,7 @@ _baseline_from_last_ready() {
     [ "$(jq 'length' "$events_file" 2>/dev/null || true)" = "100" ] || break
     page=$((page + 1))
   done
-  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
-  printf '%s' "$API_BODY" > "$runs_file"
-  set +e
-  BASELINE_ID=$(bash "$JUDGE_SCRIPT" --baseline "$runs_file" "${events_files[@]}")
-  judge_exit=$?
-  set -e
-  [ "$judge_exit" -eq 0 ] || die judge-error "baseline の計算が想定外の終了コードです: ${judge_exit}"
+  _baseline_from_runs --baseline "${events_files[@]}"
 }
 
 echo "対象PR: #${PR_NUMBER}"
@@ -424,11 +435,8 @@ if [ "$pr_draft" = "true" ]; then
   # 待機に入ると、新しい run がまだ現れていない間は前サイクルの結果（stale の
   # success/failure）を今回の結果として読んでしまう。
   # judge_gate_checks.sh にこの id を渡し、これより新しい run だけを見させる。
-  # ここで失敗を 0 にフォールバックすると S-6 対策が無言で無効化され、stale な green を
-  # 今回の結果として読んでマージしうる。他の API 失敗と同じく
-  # _call_or_die で api-error に倒す（fail-open ではなく fail-closed）。
-  _call_or_die "baseline 取得に失敗しました" GET "$CHECK_RUNS_URL"
-  BASELINE_ID=$(printf '%s' "$API_BODY" | jq -r '[.check_runs[].id] | max // 0')
+  # 取れないときに 0 へ倒すと、stale な green を今回の結果として読んでマージしうるので止める。
+  _baseline_from_runs --newest-id
   readonly BASELINE_ID
 
   echo "PR #${PR_NUMBER} を ready for review にします。"
