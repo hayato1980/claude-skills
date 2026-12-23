@@ -33,7 +33,7 @@ from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts
-from .loop import ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
+from .loop import FIRST_CLOSE_STEP, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -49,12 +49,14 @@ class Plan:
     """実行する行の列（`do` / `next-checkin` / 判定）。"""
 
     lines: tuple[str, ...]
+    first_close: bool = False  # 相手を引かずに `none` を出した
 
     def line(self) -> str:
         return "\n".join(self.lines)
 
     def next_steps(self) -> tuple[str, ...]:
-        return steps_for(ROUNDTRIP_STEPS, (line.split(" ", 1)[0] for line in self.lines))
+        table = {**ROUNDTRIP_STEPS, "none": FIRST_CLOSE_STEP} if self.first_close else ROUNDTRIP_STEPS
+        return steps_for(table, (line.split(" ", 1)[0] for line in self.lines))
 
 
 def _do(tool: str, args: dict[str, Any]) -> str:
@@ -92,7 +94,7 @@ def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, role
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
     if role == "fixer" and facts.first_close:
         # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
-        return Plan(("none", *_checkin(pr, role, 1, now)))
+        return Plan(("none", *_checkin(pr, role, 1, now)), first_close=True)
     if facts.poke_pending():  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
     prompt = ROUND_PROMPT.format(pr=pr)
