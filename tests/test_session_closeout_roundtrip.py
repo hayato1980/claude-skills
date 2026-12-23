@@ -26,6 +26,8 @@ REPO_URL = "https://github.com/acme/widgets"
 BRANCH = "claude/issue-49"
 NOW = "2026-12-12T10:00:00Z"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
+ROUND_PROMPT = "PR #95 のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"
+MERGED_PROMPT = "PR #95 がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
 
 
 @pytest.fixture(autouse=True)
@@ -126,6 +128,60 @@ def test_close_deletes_my_old_checkin_first_even_when_it_was_at_a_later_step(tmp
     assert not any(line.startswith("call ") for line in out)  # list_triggers を頼まない（#196）
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert _do(out[1])[0] == "create_trigger" and _do(out[2])[1]["name"].endswith("チェックイン 1/4") and len(out) == 4
+
+
+# --- 起動前のラウンドのポークを消す（#549）---
+
+AFTER_NOW = "2026-12-12T10:01:00Z"
+
+
+def _failed(call_id: str, tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
+    return [tool_call(tool, call_id, args), tool_result(call_id, "failed", is_error=True)]
+
+
+def _round_poke_args(run_once_at: str = AFTER_NOW, *, pr: int = 95, prompt: str = ROUND_PROMPT) -> dict[str, Any]:
+    return {"name": f"[往復] PR #{pr} → 修正側", "persistent_session_id": "session_fix", "run_once_at": run_once_at,
+            "initiation": "own_followup", "prompt": prompt}
+
+
+def _round_poke(call_id: str, tid: str, run_once_at: str = AFTER_NOW, *, pr: int = 95, prompt: str = ROUND_PROMPT) -> list[dict[str, Any]]:
+    """前の `close` / `end --merged` が張ったポーク。`run_once_at` が `NOW` より後なら起動前。"""
+    return _x(call_id, "create_trigger", _round_poke_args(run_once_at, pr=pr, prompt=prompt), envelope({"trigger": {"id": tid}}))
+
+
+def test_close_deletes_the_round_poke_that_has_not_fired_before_poking_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_round_poke("k1", "trig_poke1"), *_sent("s1", 1, "trig_c1"), *_fixer_found()])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    assert [_do(line)[0] for line in out[:-1]] == ["delete_trigger", "delete_trigger", "create_trigger", "send_later"]
+    assert [_do(line)[1]["trigger_id"] for line in out[:2]] == ["trig_c1", "trig_poke1"]
+
+
+@pytest.mark.parametrize("earlier", [
+    pytest.param(_round_poke("k1", "trig_x", NOW), id="起動済み"),
+    pytest.param([*_round_poke("k1", "trig_x"), *_x("d1", "delete_trigger", {"trigger_id": "trig_x"}, envelope({}))], id="削除済み"),
+    pytest.param(_round_poke("k1", "trig_x", prompt=MERGED_PROMPT), id="マージ通知"),
+    pytest.param(_round_poke("k1", "trig_x", pr=9), id="別の PR"),
+    pytest.param(_failed("k1", "create_trigger", _round_poke_args()), id="失敗した呼び出し"),
+])
+def test_close_leaves_pokes_that_are_not_an_unfired_round_poke_of_this_pr(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], earlier: list[dict[str, Any]]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*earlier, *_sent("s1", 1, "trig_c1"), *_fixer_found()])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    assert [_do(line)[0] for line in out[:-1]] == ["delete_trigger", "create_trigger", "send_later"]
+    assert _do(out[0])[1] == {"trigger_id": "trig_c1"}
+
+
+@pytest.mark.parametrize("extra,found", [(["--no-poke"], True), ([], False)])
+def test_close_that_sends_no_new_poke_keeps_the_unfired_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str], extra: list[str], found: bool) -> None:
+    record = _fixer_found() if found else _no_counterpart([], {})
+    write_transcript(tmp_path, monkeypatch, [*_round_poke("k1", "trig_poke1"), *_sent("s1", 1, "trig_c1"), *record])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49", *extra)
+    assert rc == 0
+    assert [line for line in out if line.startswith("do delete_trigger")] == ['do delete_trigger {"trigger_id":"trig_c1"}']
 
 
 def test_close_without_a_counterpart_does_not_poke_but_still_checks_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -793,10 +849,6 @@ def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_p
 
 # --- 失敗した呼び出しは、今ラウンドの事実に数えない ---
 
-def _failed(call_id: str, tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
-    return [tool_call(tool, call_id, args), tool_result(call_id, "failed", is_error=True)]
-
-
 def _failed_send_later(call_id: str, step: int) -> list[dict[str, Any]]:
     return _failed(call_id, "send_later", {"delay_minutes": 5, "message": "m", "name": f"[往復] PR #95 チェックイン {step}/4"})
 
@@ -880,9 +932,6 @@ def test_the_do_lines_next_step_says_to_stop_at_the_first_failed_line(tmp_path: 
 
 # --- マージ後の閉じ方: `end --merged` は修正側を retro-closeout でポークし、自分のチェックインを消す ---
 
-MERGED_PROMPT = "PR #95 がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
-
-
 def test_end_merged_pokes_the_fixer_for_retro_closeout_then_deletes_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 2, "trig_a"), *_fixer_found()])
@@ -922,7 +971,7 @@ def test_end_merged_notifies_the_merge_even_when_only_the_rounds_poke_is_left(tm
                                                                              capsys: pytest.CaptureFixture[str]) -> None:
     # `close` はポークまで成功してチェックインに失敗し、再実行せずに `end --merged` へ進んだ記録。
     round_poke = {**POKE_ARGS, "name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix",
-                  "prompt": "PR #95 のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"}
+                  "prompt": ROUND_PROMPT}
     events = [*_sent("s0", 3, "trig_old"), *_x("del", "delete_trigger", {"trigger_id": "trig_old"}, "ok"),
               *_x("k1", "create_trigger", round_poke, envelope({"trigger": {"id": "trig_poke1"}})), *_failed_send_later("s1", 1), *_fixer_found()]
     write_transcript(tmp_path, monkeypatch, events)
