@@ -2,7 +2,8 @@
 
 親・レビューを出す子・締めが使う。dispatch してよいかは判定しない（それは `gate`）。
 コードが決めるのは `title`・`tags` の順・`prompt`・`model`・`effort`・`source_url`・`outcome_branch`・`source_revision`（判断 0014）。
-リポ固有の行は `docs/agents/ccw-dispatch.md` から読む。
+リポ固有の行は `docs/agents/ccw-dispatch.md` から読む。`model_table`・`effort_table` は `check-agent-headings` も使う（書き損じの判定は同じもの）。検査は利用側の python3（3.9 でも）で
+このモジュールを読み込むので、先頭で読み込むのは `agent_doc` だけにし、ほかは使う関数の中で読み込む。
 
 標準出力: 承認表の下に添える `note <文>`（あれば）の後に、`do create_session <json>`（引数のまま呼ぶ）。
 `--issue` も `--pr` も渡さなければ、`do` 行の代わりに `values <json>`（`flow`・`model`・`effort`。起票前の承認表の行を埋める）。
@@ -20,15 +21,12 @@ import sys
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from agent_doc import ReadError, read_rows, section_lines
 
-from .bundles import issue_branch, issue_tag, pr_tag
-from .environment import default_repo
-from .gate import REVIEW_FLOW, find_skills
-from .loop import EXIT_HANDOFF, HANDOFF_ERRORS, hand_off
-from .port import GitHub
+if TYPE_CHECKING:
+    from .port import GitHub
 
 T = TypeVar("T")
 
@@ -36,6 +34,7 @@ T = TypeVar("T")
 MODEL_IDS = {"sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}
 DEFAULT_MODEL = "opus"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+REVIEW_FLOW = "review-dialogue"
 DISPATCH_DOC = "docs/agents/ccw-dispatch.md"
 MODEL_HEADING = "モデル表に足す行"
 EFFORT_HEADING = "effort 表に足す行"
@@ -43,6 +42,8 @@ _URL = re.compile(r"(?:https?://|ssh://|git@)[^\s`<>()（）「」、。]+")
 # 相手を引く側（`bundles.Session.in_repo`）が同じリポと認める形。
 _REPO_URL = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/?")
 _FLOW_WORD = re.compile(r"[A-Za-z0-9_-]+")
+# 「行は無い」と書いた行（`なし`・`- なし`・``- `なし` ``・`なし。`・`なし（理由）`）。`なしの場合は…` のような文は含めない。
+_NONE_LINE = re.compile(r"(?:- )?(?:`なし`|なし)\s*(?=$|[。、.（(])")
 # 共通のフロー語の割り当て（モデル, effort）。モデルは「誤りが即座に可視化されるか」で選ぶ（判断 0005）。
 COMMON_FLOWS = {
     "tdd": ("sonnet", "high"),
@@ -61,10 +62,10 @@ def _repo_root() -> Path:
     return Path(os.environ.get("SESSION_CLOSEOUT_REPO_ROOT") or ".")
 
 
-def _read(reader: Callable[[Path, str], T], heading: str) -> T:
+def _read(reader: Callable[..., T], *args: str) -> T:
     """`ccw-dispatch.md` の見出しを `agent_doc` で読む。読めなければ、呼び手が聞き返せる形の ValueError。"""
     try:
-        return reader(_repo_root() / DISPATCH_DOC, heading)
+        return reader(_repo_root() / DISPATCH_DOC, *args)
     except ReadError as e:
         raise ValueError(f"{e}（推測せず、ユーザーに聞く）") from e
 
@@ -98,8 +99,36 @@ def _repo_rows(heading: str, rows: list[tuple[str, str | None]], values: Collect
     return assigned, notes
 
 
+def model_table(doc: Path) -> tuple[dict[str, str], list[str]]:
+    """モデル表の行。(フロー語→モデル, 書き損じの note)。読めなければ ReadError。
+
+    この見出しは消せないので、足す行が無いリポは「なし」と書く。使える行が無く、「なし」とも書いていない節と、
+    Markdown の表が残った節は書き損じ。
+    """
+    body = section_lines(doc, MODEL_HEADING) or []
+    # 「なし」と書いた箇条書きは行に数えない。
+    rows = [(line, value) for line, value in read_rows(doc, MODEL_HEADING) or [] if not _NONE_LINE.match(line)]
+    assigned, notes = _repo_rows(MODEL_HEADING, rows, MODEL_IDS, flows=COMMON_FLOWS)
+    left_as_table = any(line.lstrip().startswith("|") for line in body)
+    if not assigned and not notes and (left_as_table or not any(_NONE_LINE.match(line) for line in body)):
+        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {MODEL_HEADING}』の見出しに箇条書きの行が無い"
+                     "（足す行が無ければ「なし」と書く。Markdown の表は読まない）")
+    return assigned, notes
+
+
+def effort_table(doc: Path) -> tuple[dict[str, str], list[str]]:
+    """effort 表の行。(フロー語→effort, 書き損じの note)。読めなければ ReadError。見出しは任意で、有るのに行が無ければ書き損じ。"""
+    rows = read_rows(doc, EFFORT_HEADING)
+    assigned, notes = _repo_rows(EFFORT_HEADING, rows or [], EFFORTS)
+    if rows == []:
+        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
+    return assigned, notes
+
+
 def _skill_name(flow: str) -> str:
     """`Skill` ツールに渡す名前。プラグインのスキルは `<プラグイン名>:<フロー語>`、リポ固有スキルは接頭辞なし。"""
+    from .gate import find_skills
+
     found = find_skills(flow)
     if not found:
         raise ValueError(f"フロー語 `{flow}` の SKILL.md が見つからない（プラグイン名の接頭辞を付けずに渡す）")
@@ -123,6 +152,8 @@ class Target:
 
 
 def _target(number: int, pr: bool, github: GitHub) -> Target:
+    from .bundles import issue_branch, issue_tag, pr_tag
+
     if pr:
         pull = github.pull(number)
         return Target("PR ", number, pr_tag(number), pull.title, pull.head)
@@ -132,16 +163,10 @@ def _target(number: int, pr: bool, github: GitHub) -> Target:
 def _assignment(flow: str) -> tuple[str, str | None, list[str]]:
     """(モデル ID, effort, 承認表の下に添える行)。effort が None なら `create_session` に渡さない。"""
     model, effort = COMMON_FLOWS.get(flow, (DEFAULT_MODEL, None))
-    # モデル表は「なし」と書いた行を持てる（見出しを消せないので）。
-    model_table = [(line, value) for line, value in _read(read_rows, MODEL_HEADING) or []
-                   if value != "なし" and line != "- なし"]
-    model_rows, notes = _repo_rows(MODEL_HEADING, model_table, MODEL_IDS, flows=COMMON_FLOWS)
+    model_rows, notes = _read(model_table)
     model = model_rows.get(flow, model)
-    effort_table = _read(read_rows, EFFORT_HEADING)
-    effort_rows, effort_notes = _repo_rows(EFFORT_HEADING, effort_table or [], EFFORTS)
+    effort_rows, effort_notes = _read(effort_table)
     notes += effort_notes
-    if effort_table == []:
-        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
     effort = effort_rows.get(flow, effort)
     if effort is None:
         notes.append(f"effort: `{flow}` は表に無いので既定（`effort` を渡さない。承認表の effort は `—`）")
@@ -170,6 +195,9 @@ def _line(head: str, payload: dict[str, object]) -> str:
 
 
 def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
+    from .environment import default_repo
+    from .loop import EXIT_HANDOFF, HANDOFF_ERRORS, hand_off
+
     ap = argparse.ArgumentParser(prog="session_closeout.sh dispatch-args", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     number = ap.add_mutually_exclusive_group()
     number.add_argument("--issue", type=int, help="dispatch する issue 番号")

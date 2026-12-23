@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -268,3 +269,106 @@ def test_a_document_with_invalid_utf8_gets_the_same_answer_as_the_skill_side_rea
     assert "Traceback" not in proc.stderr
     assert skill_reads.returncode == 0 and skill_reads.stdout == b"g\n"
     assert proc.returncode == 0
+
+
+# --- ccw-dispatch.md の表の行 -----------------------------------------------------
+
+DISPATCH = [{"path": "docs/agents/ccw-dispatch.md", "headings": ["モデル表に足す行"]}]
+
+
+def run_dispatch_doc(tmp_path: Path, model: str, effort: str | None = None, *ignore: str) -> subprocess.CompletedProcess[str]:
+    body = f"## モデル表に足す行\n\n{model}\n"
+    if effort is not None:
+        body += f"\n## effort 表に足す行\n\n{effort}\n"
+    make_doc(tmp_path, "ccw-dispatch.md", body)
+    return run(make_spec(tmp_path, DISPATCH), tmp_path, *ignore)
+
+
+def test_a_model_table_left_as_a_markdown_table_fails_and_names_the_heading(tmp_path: Path) -> None:
+    proc = run_dispatch_doc(tmp_path, "| フロー語 | モデル |\n|---|---|\n| `run-experiment` | sonnet |")
+    assert proc.returncode == 1
+    assert "docs/agents/ccw-dispatch.md" in proc.stderr
+    assert "## モデル表に足す行" in proc.stderr
+
+
+@pytest.mark.parametrize(("model", "effort", "shown"), [
+    ("- `run-experiment haiku`", None, "- `run-experiment haiku`"),
+    ("`run-experiment` は opus のまま。", None, "`run-experiment` は opus のまま。"),
+    ("なし", "- `tdd huge`", "- `tdd huge`"),
+    ("なし", "- tdd: low", "- tdd: low"),
+    ("なし", "`tdd` は common の値。\n\n- `tdd low`", "`tdd` は common の値。"),
+], ids=["model-value", "model-paragraph", "effort-value", "effort-shape", "effort-paragraph"])
+def test_a_row_dispatch_would_not_use_fails_and_is_shown(tmp_path: Path, model: str, effort: str | None, shown: str) -> None:
+    proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 1
+    assert shown in proc.stderr
+
+
+@pytest.mark.parametrize("effort", ["", "なし", "| フロー語 | effort |\n|---|---|\n| `tdd` | low |"], ids=["empty", "none", "table"])
+def test_an_effort_heading_with_no_rows_fails_and_names_the_heading(tmp_path: Path, effort: str) -> None:
+    proc = run_dispatch_doc(tmp_path, "なし", effort)
+    assert proc.returncode == 1
+    assert "## effort 表に足す行" in proc.stderr
+
+
+@pytest.mark.parametrize(("model", "effort"), [
+    ("- `run-experiment sonnet`", "- `run-experiment medium`\n- `tdd xhigh`"),
+    ("なし", None),
+    ("- なし", None),
+    ("なし（このリポに `.claude/skills/` のリポ固有スキルは無い）。", None),
+    ("- なし（このリポにリポ固有スキルは無い）", None),
+    ("- なし。", None),
+    ("`なし`", None),
+], ids=["bullets", "none", "none-bullet", "none-with-reason", "none-bullet-with-reason", "none-bullet-period", "none-backtick"])
+def test_readable_tables_pass(tmp_path: Path, model: str, effort: str | None) -> None:
+    proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize("model", [
+    "なしの場合は opus。\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
+    "なし\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
+    "なしの場合は opus。",
+], ids=["prose-and-table", "none-and-table", "prose-only"])
+def test_a_word_of_none_does_not_excuse_a_table_left_behind(tmp_path: Path, model: str) -> None:
+    proc = run_dispatch_doc(tmp_path, model)
+    assert proc.returncode == 1
+    assert "## モデル表に足す行" in proc.stderr
+
+
+def test_a_broken_plugin_spec_is_not_swallowed_by_the_row_check(tmp_path: Path) -> None:
+    """表の行は、`--spec` ではなくプラグインの一覧で読む。そちらが壊れていたら 3 で止まる。"""
+    tree = tmp_path / "tree"
+    for part in (".github/actions/check-agent-headings", "plugins/dev-workflow/scripts"):
+        shutil.copytree(REPO_ROOT / part, tree / part)
+    (tree / "plugins" / "dev-workflow" / "agent-headings.json").write_text("{}", encoding="utf-8")
+    make_doc(tmp_path, "ccw-dispatch.md", "## モデル表に足す行\n\nなし\n")
+    copied = tree / SCRIPT.relative_to(REPO_ROOT)
+    proc = subprocess.run(
+        [sys.executable, str(copied), "--spec", str(make_spec(tmp_path, DISPATCH)), "--root", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 3
+    assert "agent-headings.json" in proc.stderr
+
+
+def test_the_row_check_needs_nothing_else_from_session_closeout(tmp_path: Path) -> None:
+    """利用側の古い python3（3.9）でも動くように、締めの処理のモジュールは読み込まない。"""
+    tree = tmp_path / "tree"
+    for part in (".github/actions/check-agent-headings", "plugins/dev-workflow/scripts"):
+        shutil.copytree(REPO_ROOT / part, tree / part)
+    shutil.copy(SPEC, tree / "plugins" / "dev-workflow" / "agent-headings.json")
+    for module in (tree / "plugins" / "dev-workflow" / "scripts" / "session_closeout").glob("*.py"):
+        if module.name not in ("__init__.py", "dispatch_args.py"):
+            module.unlink()
+    make_doc(tmp_path, "ccw-dispatch.md", "## モデル表に足す行\n\nなし\n")
+    copied = tree / SCRIPT.relative_to(REPO_ROOT)
+    proc = subprocess.run(
+        [sys.executable, str(copied), "--spec", str(make_spec(tmp_path, DISPATCH)), "--root", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_the_rows_of_an_ignored_dispatch_doc_are_not_checked(tmp_path: Path) -> None:
+    assert run_dispatch_doc(tmp_path, "- `run-experiment haiku`", None, "docs/agents/ccw-dispatch.md").returncode == 0
