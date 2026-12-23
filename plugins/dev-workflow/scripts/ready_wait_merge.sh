@@ -388,7 +388,7 @@ _baseline_from_runs() {
 _baseline_from_last_ready() {
   local page=1 events_file events_files=()
   # 古い順に返るので、直近のイベントは最後のページにある。100 件に満たないページが終わり。
-  # 形が想定外の応答はここでは止めず、下の judge に弾かせる。
+  # 形が想定外の応答はここでは止めず、`_baseline_from_runs` が呼ぶ judge に弾かせる。
   while :; do
     events_file="${tmp_dir}/events-${page}.json"
     _call_or_die "PR のイベントの取得に失敗しました" GET "${GH_API}/repos/${OWNER}/${REPO}/issues/${PR_NUMBER}/events?per_page=100&page=${page}"
