@@ -30,6 +30,9 @@ PROMPT = _event("user", "u1", _message("issue に取り組む", inbound_origin="
 TOOL_OUTPUT = _event("user", "u2", _message([{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x" * 500}],
                                             tool_use_result={"stdout": "x" * 500}))
 INJECTED = _event("user", "u3", _message([{"type": "text", "text": "Base directory for this skill: " + "y" * 500}], isSynthetic=True))
+# サブエージェントへの指示。`isSynthetic` は付かず、`parent_tool_use_id` などが付く。
+DELEGATED = _event("user", "u4", _message("You are the Spec axis of a code review", parent_tool_use_id="toolu_2",
+                                          agent_id="a4b3", subagent_type="general-purpose"))
 THINKING = _event("assistant", "a1", _message([{"type": "thinking", "thinking": "", "signature": "z" * 500}]))
 REPLY = _event("assistant", "a2", {**_message([{"type": "text", "text": "直しました"},
                                                {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]),
@@ -38,7 +41,7 @@ REPLY["assistant"]["internal_anthropic_catchall"]["message"]["usage"] = USAGE
 END = _event("result", "r1", {"subtype": "success", "is_error": False, "result": "完了", "stop_reason": "end_turn",
                               "terminal_reason": "completed", "api_error_status": None, "usage": USAGE, "duration_ms": 104374,
                               "modelUsage": {"m": USAGE}, "permission_denials": []})
-EVENTS = [PROMPT, TOOL_OUTPUT, INJECTED, THINKING, REPLY, END]
+EVENTS = [PROMPT, TOOL_OUTPUT, INJECTED, DELEGATED, THINKING, REPLY, END]
 
 
 def _envelope(body: dict[str, Any]) -> str:
@@ -88,8 +91,9 @@ TRIM_HOOK = HOOKS / "impl" / "trim-list-events.sh"
 TOOL = "mcp__claude-code-remote__list_events"
 
 
-def _run_hook(response: object, tool: str = TOOL) -> subprocess.CompletedProcess[str]:
-    stdin = json.dumps({"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": {}, "tool_response": response})
+def _run_hook(response: object, tool: str = TOOL, kinds: list[str] | None = None) -> subprocess.CompletedProcess[str]:
+    tool_input = {} if kinds is None else {"kinds": kinds}
+    stdin = json.dumps({"hook_event_name": "PostToolUse", "tool_name": tool, "tool_input": tool_input, "tool_response": response})
     return subprocess.run(["bash", str(TRIM_HOOK)], input=stdin, capture_output=True, text=True, check=False)
 
 
@@ -108,6 +112,16 @@ def test_hook_replaces_each_text_block_with_the_trimmed_one() -> None:
 def test_hook_says_nothing_on_a_response_it_does_not_understand(response: object) -> None:
     proc = _run_hook(response)
     assert (proc.returncode, proc.stdout) == (0, "")
+
+
+def test_hook_leaves_a_result_only_call_whole_for_the_token_measurement() -> None:
+    proc = _run_hook([{"type": "text", "text": _envelope({"data": [END]})}], kinds=["result"])
+    assert (proc.returncode, proc.stdout) == (0, "")
+
+
+def test_hook_trims_a_call_that_reads_results_with_the_texts() -> None:
+    proc = _run_hook([{"type": "text", "text": _envelope({"data": [END]})}], kinds=["assistant", "result"])
+    assert "usage" not in proc.stdout and "updatedMCPToolOutput" in proc.stdout
 
 
 def test_hook_leaves_other_tools_alone() -> None:

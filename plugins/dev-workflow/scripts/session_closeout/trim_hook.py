@@ -13,9 +13,10 @@ from typing import Any
 
 from . import results
 
+LIST_EVENTS = "mcp__claude-code-remote__list_events"
 TRIMMERS: dict[str, Callable[[str], str]] = {
     "mcp__claude-code-remote__list_sessions": results.trim_sessions,
-    "mcp__claude-code-remote__list_events": results.trim_events,
+    LIST_EVENTS: results.trim_events,
 }
 
 
@@ -40,7 +41,10 @@ def render(stdin: str) -> str:
         return ""
     if not isinstance(payload, dict):
         return ""
-    trim = TRIMMERS.get(str(payload.get("tool_name")))
+    tool = str(payload.get("tool_name"))
+    if tool == LIST_EVENTS and results.measures_usage(payload.get("tool_input")):
+        return ""
+    trim = TRIMMERS.get(tool)
     blocks = _trim_blocks(payload.get("tool_response"), trim) if trim else None
     if blocks is None:
         return ""

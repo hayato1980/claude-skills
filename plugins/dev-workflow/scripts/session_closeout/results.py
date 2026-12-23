@@ -154,11 +154,13 @@ def trim_sessions(text: str) -> str:
 
 
 # `list_events` の結果に残すものの正本（#609）。振り返りに使う文とターンの終わり方だけを残し、ツールの入出力と計測値は落とす。
-RESULT_KEYS = ("subtype", "is_error", "result", "stop_reason", "terminal_reason", "api_error_status", "errors")
-# 1 件のイベントは、`created_at` と、この中の 1 つのキー（種類）を持つ。`other` の種類だけは `internal_anthropic_catchall` が直に載る。
+RESULT_EVENT_KEYS = ("subtype", "is_error", "result", "stop_reason", "terminal_reason", "api_error_status", "errors")
+# イベントの中身を載せるキー。`events` も読む。
+CATCHALL_KEY = "internal_anthropic_catchall"
+# 1 件のイベントは、`created_at` と、この中の 1 つのキー（種類）を持つ。`other` の種類だけは `CATCHALL_KEY` が直に載る。
 EVENT_KINDS = frozenset({"user", "assistant", "result", "system", "env_manager_log", "control_request", "control_response",
                          "keep_alive", "stream_event", "tool_progress", "tool_use_summary", "rate_limit_event",
-                         "internal_anthropic_catchall"})
+                         CATCHALL_KEY})
 
 
 def _text_content(content: Any) -> str | list[dict[str, Any]]:
@@ -172,13 +174,13 @@ def _text_content(content: Any) -> str | list[dict[str, Any]]:
 def _trim_inner(kind: str, inner: dict[str, Any]) -> dict[str, Any] | None:
     """残すものが無ければ None。"""
     if kind == "result":
-        return {k: inner[k] for k in RESULT_KEYS if inner.get(k) is not None}
+        return {k: inner[k] for k in RESULT_EVENT_KEYS if inner.get(k) is not None}
     message = inner.get("message")
     if not isinstance(message, dict):
         raise ValueError(f"{kind} のイベントに message が無い")
     content = _text_content(message.get("content"))
-    # `isSynthetic` の user は、人の文ではなくハーネスが足した文（スキルの本文など）。
-    if not content or (kind == "user" and inner.get("isSynthetic")):
+    # user のうち、`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示で、どちらも人の文ではない。
+    if not content or (kind == "user" and (inner.get("isSynthetic") or inner.get("parent_tool_use_id"))):
         return None
     origin = {"inbound_origin": inner["inbound_origin"]} if "inbound_origin" in inner else {}
     return {**origin, "message": {"content": content}}
@@ -192,15 +194,20 @@ def _trim_event(event: Any) -> list[Any]:
     if kind not in ("user", "assistant", "result"):
         return []
     body = event[kind]
-    inner = body.get("internal_anthropic_catchall") if isinstance(body, dict) else None
+    inner = body.get(CATCHALL_KEY) if isinstance(body, dict) else None
     if not isinstance(inner, dict):
-        raise ValueError(f"{kind} のイベントに internal_anthropic_catchall が無い")
+        raise ValueError(f"{kind} のイベントに {CATCHALL_KEY} が無い")
     kept = _trim_inner(kind, inner)
     if kept is None:
         return []
     ident = {"uuid": body["uuid"]} if "uuid" in body else {}
     when = {"created_at": event["created_at"]} if "created_at" in event else {}
-    return [{**when, kind: {**ident, "internal_anthropic_catchall": kept}}]
+    return [{**when, kind: {**ident, CATCHALL_KEY: kept}}]
+
+
+def measures_usage(tool_input: Any) -> bool:
+    """`result` だけを頼む `list_events` は、トークン使用量の測定の読み方なので絞らない（`docs/research/review-token-remeasure-2026-12.md`）。"""
+    return isinstance(tool_input, dict) and tool_input.get("kinds") == ["result"]
 
 
 def trim_events(text: str) -> str:
