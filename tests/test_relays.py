@@ -212,7 +212,7 @@ def test_ci_plugin_root_runs_that_version_instead_of_the_recorded_one(tmp_path: 
     assert proc.stdout.startswith("new stdin= args=7")
 
 
-@pytest.mark.parametrize("where", ["outside-cache", "other-plugin", "nested", "too-deep", "missing-value"])
+@pytest.mark.parametrize("where", ["outside-cache", "other-plugin", "nested", "too-deep", "dotdot-escape", "symlink-escape", "missing-value"])
 def test_ci_plugin_root_that_is_not_a_cached_dev_workflow_version_stops(tmp_path: Path, ci_relay: Relay, where: str) -> None:
     path, project = ci_relay.install(tmp_path, "-")
     cfg = tmp_path / "cfg"
@@ -222,20 +222,34 @@ def test_ci_plugin_root_that_is_not_a_cached_dev_workflow_version_stops(tmp_path
         "other-plugin": cache / "other-plugin" / "v1",
         "nested": cache / "other-plugin" / "v1" / "x" / "dev-workflow" / "y",
         "too-deep": cache / "dev-workflow" / "v1" / "sub" / "dir",
+        # 次の 2 つは文字列ではキャッシュの下の 3 要素に見え、実体はキャッシュの外。
+        "dotdot-escape": cache.parent / ".." / "dev-workflow" / "v1",
+        "symlink-escape": cache / "dev-workflow" / "link",
         "missing-value": cache / "dev-workflow" / "v1",
     }
-    root = ci_relay.make_version(roots[where], "ran")
+    cache.mkdir(parents=True)
+    root = roots[where]
+    if where == "symlink-escape":
+        root.parent.mkdir(parents=True)
+        root.symlink_to(ci_relay.make_version(tmp_path / "elsewhere", "ran"))
+    else:
+        ci_relay.make_version(root, "ran")
     args = ["--plugin-root"] if where == "missing-value" else ["--plugin-root", str(root)]
     proc = ci_relay.call(path, project, cfg, "", *args, "7")
     assert (proc.returncode, proc.stdout) == (1, "")
     assert "--plugin-root" in proc.stderr
 
 
-def test_ci_passes_the_calling_repo_in_its_own_env_var_and_keeps_cwd(tmp_path: Path, ci_relay: Relay) -> None:
+@pytest.mark.parametrize("via", ["installed", "plugin-root"])
+def test_ci_passes_the_calling_repo_in_its_own_env_var_and_keeps_cwd(tmp_path: Path, ci_relay: Relay, via: str) -> None:
     path, project = ci_relay.install(tmp_path, "-")
-    version = ci_relay.make_version(tmp_path / "v1", "v1", stub=ENV_STUB)
+    cfg = tmp_path / "cfg"
+    version = ci_relay.make_version(cache_version(cfg, "dev-workflow", "v1"), "v1", stub=ENV_STUB)
+    args = ["--plugin-root", str(version)] if via == "plugin-root" else []
+    if via == "installed":
+        write_installed(cfg, [{"scope": "user", "installPath": str(version)}])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    proc = ci_relay.call(path, project, cfg_with(tmp_path, [{"scope": "user", "installPath": str(version)}]), "", "x", cwd=elsewhere)
+    proc = ci_relay.call(path, project, cfg, "", *args, "x", cwd=elsewhere)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == f"v1 args=x root={project.resolve()} cwd={elsewhere.resolve()}"
