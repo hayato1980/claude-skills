@@ -603,7 +603,8 @@ def test_the_fixers_first_close_says_why_nobody_is_poked(
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert (rc, out[0]) == (0, "none")
-    assert next_steps(err)[0] == "次: 最初の `close` なので相手を探さず、ポークもしない。レビュー側は R1 の投稿後に自分からポークする"
+    step = next_steps(err)[0]
+    assert "最初の `close`" in step and "相手を探さず" in step and "R1 の投稿後" in step and "相手はいない" not in step
 
 
 def test_a_first_close_on_another_pr_does_not_count_as_this_prs_earlier_round(

@@ -42,8 +42,8 @@ ROUNDTRIP_STEPS = {
     "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
     "nothing": f"{STEP_PREFIX} 消すものは無い",
 }
-# 修正側の最初の `close` の `none`（相手を引いていない）。`ROUNDTRIP_STEPS` の `none`（引いて居なかった）と差し替える
-FIRST_CLOSE_STEP = f"{STEP_PREFIX} 最初の `close` なので相手を探さず、ポークもしない。レビュー側は R1 の投稿後に自分からポークする"
+# 修正側の最初の `close` の表。この `none` は相手を引いていないので、引いて居なかった `none` と文を分ける
+FIRST_CLOSE_STEPS = {**ROUNDTRIP_STEPS, "none": f"{STEP_PREFIX} 最初の `close` なので相手を探さず、ポークもしない。レビュー側は R1 の投稿後に自分からポークする"}
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 

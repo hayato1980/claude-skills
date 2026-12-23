@@ -19,7 +19,7 @@ import argparse
 import functools
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
 from typing import Any
@@ -33,7 +33,7 @@ from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts
-from .loop import FIRST_CLOSE_STEP, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
+from .loop import FIRST_CLOSE_STEPS, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -49,14 +49,13 @@ class Plan:
     """実行する行の列（`do` / `next-checkin` / 判定）。"""
 
     lines: tuple[str, ...]
-    first_close: bool = False  # 相手を引かずに `none` を出した
+    steps: dict[str, str] = field(default_factory=lambda: ROUNDTRIP_STEPS)  # 行頭の語 → 次の動きの表
 
     def line(self) -> str:
         return "\n".join(self.lines)
 
     def next_steps(self) -> tuple[str, ...]:
-        table = {**ROUNDTRIP_STEPS, "none": FIRST_CLOSE_STEP} if self.first_close else ROUNDTRIP_STEPS
-        return steps_for(table, (line.split(" ", 1)[0] for line in self.lines))
+        return steps_for(self.steps, (line.split(" ", 1)[0] for line in self.lines))
 
 
 def _do(tool: str, args: dict[str, Any]) -> str:
@@ -94,7 +93,7 @@ def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, role
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
     if role == "fixer" and facts.first_close:
         # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
-        return Plan(("none", *_checkin(pr, role, 1, now)), first_close=True)
+        return Plan(("none", *_checkin(pr, role, 1, now)), steps=FIRST_CLOSE_STEPS)
     if facts.poke_pending():  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
         return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
     prompt = ROUND_PROMPT.format(pr=pr)
