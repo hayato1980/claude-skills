@@ -1,5 +1,7 @@
 # 0022: 作業の依頼を受けた親は、自分で始めず dispatch に回す
 
+> 「親が自分で始めたとき」と「検証」の、観察を issue に残す部分は [判断 0025](./0025-observations-are-files-in-the-repo-being-worked-on.md) で変えた（作業していたリポの `docs/observations/` のファイルに書く）。観察の置き場所は 0025 を正とする。
+
 ## 決めたこと
 
 - **入口:** 既存の SessionStart 差し込み（`hooks/impl/update-plugins.sh`）の本体に、短い指し示しを足す。`hooks.json` に新しい登録は足さない。
