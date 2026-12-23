@@ -40,7 +40,7 @@ class Poke:
     def trigger_id(self) -> str:
         tid = _trigger_id(self._call)
         if not tid:
-            raise Handoff("最後のポークの結果から予約の id を読めない")
+            raise Handoff("ポークの結果から予約の id を読めない")
         return tid
 
     @property
@@ -71,6 +71,7 @@ class RoundFacts:
     _deleted: frozenset[str]  # 消した（`delete_trigger` が成功した）予約の id
     _messages: tuple[transcript.Call, ...]  # 成功した `send_message`
     _outside_rule: tuple[transcript.Call, ...]  # 名前が往復の規則の外の、成功した `send_later`
+    _pokes: tuple[transcript.Call, ...]  # この PR の成功したポーク（全ラウンド分）。記録の順
 
     @classmethod
     def read(cls, record: transcript.Record, pr: int) -> RoundFacts:
@@ -85,11 +86,19 @@ class RoundFacts:
         messages = tuple(c for c in record.calls("send_message") if not c.is_error)
         outside = tuple(c for c in sends if _name_of(c) is None)
         pokes = _round_pokes(sends, triggers, pr)
-        return cls(pr, Poke(pokes[-1]) if pokes else None, len(pokes), checkins, firsts[-1] if firsts else -1, since, deleted, messages, outside)
+        every_poke = tuple(c for c in triggers if _is_poke(c, pr))
+        return cls(pr, Poke(pokes[-1]) if pokes else None, len(pokes), checkins, firsts[-1] if firsts else -1, since, deleted, messages,
+                   outside, every_poke)
 
     def poke_pending(self, prompt: str | None = None) -> bool:
         """最後のチェックインより後に、成功したポークがある（ポークまで張って止まった）。`prompt` を渡せば、本文が同じポークだけを数える。"""
         return any(prompt is None or p == prompt for p in self._prompts_since_checkin)
+
+    def unfired_poke_ids(self, prompt: str, now: datetime) -> tuple[str, ...]:
+        """本文が `prompt` で、記録の中で消されていない、まだ起動していないポークの予約 id。起動時刻は呼び出しの `run_once_at`。"""
+        ids = (Poke(c).trigger_id() for c in self._pokes
+               if c.input.get("prompt") == prompt and datetime.fromisoformat(str(c.input["run_once_at"]).replace("Z", "+00:00")) > now)
+        return tuple(tid for tid in ids if tid not in self._deleted)
 
     def pending_outside_rule(self, now: datetime) -> tuple[Reminder, ...]:
         """名前が往復の規則の外で、記録の中で消されていない、まだ起動していない `send_later`。`end` は名前の規則でしか自分の予約を探さないので拾えず、アーカイブ後に届く。
