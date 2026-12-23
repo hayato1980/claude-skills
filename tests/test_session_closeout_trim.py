@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from call_answerer import Answer, Detail, Page, answer_calls
+from call_answerer import Detail, Page, answer_calls
 from conftest import HOOKS, UNESCAPED_BREAKS
 from transcript_fixture import write_transcript
 from stub_github import gate_github
@@ -129,11 +129,11 @@ ROWS = [_full_row("session_fix", ["issue-72", "tdd"]), _full_row("session_rev", 
         _full_row("session_old", ["issue-72"], archived=True)]
 
 
-def _both(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str | Answer]) -> None:
+def _both(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str], details: list[Detail]) -> None:
     outs = []
     for trim in (False, True):
         write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])  # 回ごとに記録を空にする
-        rc = answer_calls(capsys, [*argv, _page(ROWS, trim=trim)], github=gate_github())
+        rc = answer_calls(capsys, argv, [_page(ROWS, trim=trim)], github=gate_github())
         cap = capsys.readouterr()
         outs.append((rc, cap.out, cap.err))
     assert outs[0] == outs[1]
@@ -145,7 +145,7 @@ def test_counterpart_decides_the_same_on_trimmed_results(tmp_path: Path, capsys:
     monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_unrelated")
 
     details = [_detail("session_rev", "claude/issue-72"), _detail("session_fix", "main")]
-    _both(tmp_path, monkeypatch, capsys, ["counterpart", "--repo", REPO, "--want", "reviewer", "--issue", "72", *details])
+    _both(tmp_path, monkeypatch, capsys, ["counterpart", "--repo", REPO, "--want", "reviewer", "--issue", "72"], details)
 
 
 def test_gate_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -158,7 +158,7 @@ def test_gate_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest
     skill.write_text("---\nname: x\ndescription: y\n---\n\n本文\n", encoding="utf-8")
 
     details = [_detail("session_fix", "main"), _detail("session_rev", "claude/issue-72")]
-    _both(tmp_path, monkeypatch, capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *details])
+    _both(tmp_path, monkeypatch, capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], details)
 
 
 def test_the_default_closeout_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -166,4 +166,4 @@ def test_the_default_closeout_decides_the_same_on_trimmed_results(tmp_path: Path
     monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_me")
 
     details = [_detail("session_fix", "main"), _detail("session_rev", "claude/issue-72")]
-    _both(tmp_path, monkeypatch, capsys, ["--repo", REPO, "--issue", "72", "--format", "json", *details])
+    _both(tmp_path, monkeypatch, capsys, ["--repo", REPO, "--issue", "72", "--format", "json"], details)

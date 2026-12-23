@@ -1,8 +1,9 @@
 """`counterpart` と `gate` と既定の締め（`closeout._solve`）が共有する、セッションの束の取り方。
 
-入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは引数で渡す）と、id を指して `get_session` で引く `read_session_details`（`gate` の記録の経路）。
-後者が `read_bundles` に畳まれないのは、`group` が行に課す絞り込み（issue / PR のタグ・リポ・アーカイブ・自分の除外）を記録の経路は通さないため
-（記録が指す id だけを確かめる。判断 0019）。足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方・束の確かめ方の規則はここの 1 か所に置く。
+入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは引数で渡す）と、id を指して `get_session` で引く `read_session_details`
+（`counterpart` が親・子を確かめるときと、`gate` の記録の経路）。
+後者はページを読まず指した id だけを引き、`group` が行に課す絞り込み（issue / PR のタグ・リポ・アーカイブ・自分の除外）は掛けない。
+要る呼び手が掛ける（`counterpart` は引いた詳細を `group` に通し、`gate` の記録の経路は通さない。判断 0019）。足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方・束の確かめ方の規則はここの 1 か所に置く。
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ def read_bundles(results: TranscriptResults, since: datetime | None, *, check_bu
 
 
 def read_session_details(results: TranscriptResults, ids: list[str]) -> dict[str, Session]:
-    """id ごとに `get_session` の結果を引く（頼んだ id がキー。`status`・`revision` を持つので、役割は束と同じく revision で決められる。`gate` の記録の経路）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
+    """id ごとに `get_session` の結果を引く（頼んだ id がキー。`status`・`revision` を持つので、役割は束と同じく revision で決められる。束の絞り込みは掛けない）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
     found: dict[str, Session] = {}
     missing: list[Need] = []
     for sid in ids:

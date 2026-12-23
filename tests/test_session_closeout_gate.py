@@ -63,7 +63,7 @@ def _detail(sid: str, revision: str | None = None) -> dict[str, Any]:
     return {"id": sid, "session_context": {"sources": [{"git_repository": repo}]}}
 
 
-def _detail_args(rows: list[dict[str, Any]], revisions: dict[str, str]) -> list[Detail]:
+def _details(rows: list[dict[str, Any]], revisions: dict[str, str]) -> list[Detail]:
     """行ごとの get_session の結果。"""
     return [Detail(_detail(row["id"], revisions.get(row["id"]))) for row in rows]
 
@@ -75,8 +75,8 @@ def _open_issue(issue: int) -> IssueState:
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, rows: list[dict[str, Any]] | None = None,
           *extra: str, issue: Callable[[int], IssueState] = _open_issue, revisions: dict[str, str] | None = None) -> tuple[int, str, str]:
     page = _page(rows or [])
-    details = _detail_args(rows or [], revisions or {})
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra, page, *details], github=gate_github(issue))
+    details = _details(rows or [], revisions or {})
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", flow, *extra], [page, *details], github=gate_github(issue))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -263,7 +263,7 @@ def _page_more(rows: list[dict[str, Any]]) -> Page:
 def _gate_since(capsys: pytest.CaptureFixture[str], created_ats: list[str]) -> tuple[int, str, str]:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(rows)
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z", page],
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", "--since", "2026-12-04T09:00:00Z"], [page],
               github=gate_github(_open_issue))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
@@ -306,7 +306,7 @@ def _exchange(call_id: str, tool: str, args: dict[str, Any], text: str) -> list[
 FIRST_PAGE = {"mine": True, "limit": LIST_SESSIONS_LIMIT}
 
 
-def test_record_mode_asks_for_the_first_page_and_names_the_cursor(
+def test_first_run_asks_for_the_first_page_and_names_the_cursor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
@@ -316,7 +316,7 @@ def test_record_mode_asks_for_the_first_page_and_names_the_cursor(
     assert out == ['call list_sessions {"mine":true,"limit":%d}' % LIST_SESSIONS_LIMIT, "rerun --cursor r-t0"]
 
 
-def test_a_call_asked_in_record_mode_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
+def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
@@ -333,7 +333,7 @@ def test_a_verdict_adds_no_next_step_line(tmp_path: Path, capsys: pytest.Capture
     assert rc == EXIT_STOP and next_steps(err) == []
 
 
-def test_record_mode_asks_for_get_session_of_a_candidate_row_and_then_passes(
+def test_asks_for_get_session_of_a_candidate_row_and_then_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
@@ -349,7 +349,7 @@ def test_record_mode_asks_for_get_session_of_a_candidate_row_and_then_passes(
     assert (rc, out) == (0, ["pass"])
 
 
-def test_record_mode_stops_on_a_duplicate_found_in_the_recorded_page(
+def test_stops_on_a_duplicate_found_in_the_recorded_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _repo_skill(tmp_path, "tdd")
@@ -375,7 +375,7 @@ def _gate_since_auto(capsys: pytest.CaptureFixture[str], created_ats: list[str],
                      issue_created_at: str = "2026-12-04T09:00:00Z") -> tuple[int, str, str]:
     rows = [{**_row(f"s{i}", ["issue-7"]), "created_at": at} for i, at in enumerate(created_ats)]
     page = _page_more(rows)
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra, page], github=gate_github(_issue_created_at(issue_created_at)))
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], [page], github=gate_github(_issue_created_at(issue_created_at)))
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
@@ -398,5 +398,5 @@ def test_an_explicit_since_overrides_the_one_fromgate_github(tmp_path: Path, cap
 def test_without_since_and_without_a_created_at_every_page_is_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _repo_skill(tmp_path, "tdd")
     rows = [{**_row("s0", ["issue-7"]), "created_at": "2026-12-03T10:00:00Z"}]
-    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", _page_more(rows)], github=gate_github(_open_issue))
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], [_page_more(rows)], github=gate_github(_open_issue))
     assert rc == 2 and "after_id" in capsys.readouterr().out

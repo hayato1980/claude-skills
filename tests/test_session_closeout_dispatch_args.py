@@ -354,7 +354,7 @@ def test_the_output_leaves_a_record_and_the_review_is_recognised_as_the_reviewer
     detail = Detail({"id": "session_R", "session_context": {"sources": [{"git_repository": repo_ref}]}})
     write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
     target = ["--issue", "683"] if number[0] == "--issue" else ["--pr", "91", "--head", call["outcome_branch"]]
-    rc = answer_calls(capsys, ["counterpart", "--repo", REPO, "--self-id", "cse_me", "--want", "reviewer", *target, page, detail])
+    rc = answer_calls(capsys, ["counterpart", "--repo", REPO, "--self-id", "cse_me", "--want", "reviewer", *target], [page, detail])
     assert (rc, capsys.readouterr().out.strip()) == (0, "found session_R")
 
 

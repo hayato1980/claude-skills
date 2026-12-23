@@ -60,7 +60,7 @@ def _gate_args(flow: str) -> list[str]:
 
 
 def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Detail) -> tuple[int, list[str]]:
-    rc = answer_calls(capsys, [*_gate_args(flow), *details], github=github)
+    rc = answer_calls(capsys, _gate_args(flow), details, github=github)
     return rc, capsys.readouterr().out.splitlines()
 
 
@@ -87,7 +87,7 @@ def test_only_the_recorded_ids_are_checked_with_get_session(
     assert not any("list_sessions" in line for line in out)
 
 
-def _record_mode_gate_with_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+def _gate_with_recorded_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
                                    *answered: str) -> tuple[int, list[str], str]:
     """記録の 2 件（session_A・session_B）を持つ issue の `gate` を、`answered` の `get_session` だけが記録にある状態で実行する。"""
     events: list[dict[str, Any]] = [{"type": "user", "uuid": "start", "message": {"content": "begin"}}]
@@ -105,14 +105,14 @@ def _record_mode_gate_with_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_when_only_one_of_the_sessions_asked_together_has_a_result_the_other_is_asked_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answered: str, asked: str
 ) -> None:
-    rc, out, _ = _record_mode_gate_with_answers(tmp_path, monkeypatch, capsys, answered)
+    rc, out, _ = _gate_with_recorded_answers(tmp_path, monkeypatch, capsys, answered)
     assert (rc, out) == (2, [f'call get_session {{"session_id":"{asked}"}}', "rerun --cursor start"])
 
 
 def test_a_call_for_a_session_that_was_not_asked_is_still_handed_to_a_human(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rc, out, err = _record_mode_gate_with_answers(tmp_path, monkeypatch, capsys, "session_B", "session_C")
+    rc, out, err = _gate_with_recorded_answers(tmp_path, monkeypatch, capsys, "session_B", "session_C")
     assert (rc, out) == (1, [])
     assert "引数が書き換えられた" in err and '{"session_id": "session_C"}' in err
 
@@ -152,7 +152,7 @@ def test_which_recorded_session_blocks_which_dispatch(capsys: pytest.CaptureFixt
 
 def test_allow_duplicate_still_lets_a_recorded_duplicate_through(capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("session_A", "tdd", "t"))
-    rc = answer_calls(capsys, [*_gate_args("tdd"), "--allow-duplicate", _detail("session_unrelated")], github=github)  # 記録の id を確かめる呼び足しも頼まない
+    rc = answer_calls(capsys, [*_gate_args("tdd"), "--allow-duplicate"], [_detail("session_unrelated")], github=github)  # 記録の id を確かめる呼び足しも頼まない
     assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
 

@@ -185,7 +185,7 @@ def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
     rows = body.get("data", [])
     for row in rows:
         if "id" not in row:
-            raise ValueError(f"list_sessions の行に id が無い: {sorted(row)}（手で抜いた行から落ちていないか）")
+            raise ValueError(f"list_sessions の行に id が無い: {sorted(row)}")
     return SessionsPage(rows=rows, has_more=bool(body.get("has_more")), last_id=body.get("last_id"))
 
 

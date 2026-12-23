@@ -32,7 +32,7 @@ def _trigger(name: str, session: str | None, *, enabled: bool = True) -> dict[st
 
 
 def _run(capsys: pytest.CaptureFixture[str], triggers: list[dict[str, Any]], pr: int = 95) -> tuple[int, str]:
-    rc = answer_calls(capsys, ["self-archive", "--pr", str(pr), Triggers({"data": triggers, "has_more": False})])
+    rc = answer_calls(capsys, ["self-archive", "--pr", str(pr)], [Triggers({"data": triggers, "has_more": False})])
     return rc, capsys.readouterr().out.strip()
 
 
@@ -59,7 +59,7 @@ def test_triggers_for_others_or_disabled_do_not_keep_me(capsys: pytest.CaptureFi
 
 def test_missing_self_id_stops_instead_of_guessing(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
-    rc = answer_calls(capsys, ["self-archive", "--pr", "95", Triggers({"data": [_trigger("新規セッション", None)], "has_more": False})])
+    rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [Triggers({"data": [_trigger("新規セッション", None)], "has_more": False})])
     cap = capsys.readouterr()
     assert (rc, cap.out) == (1, "")
     assert "session id" in cap.err
@@ -69,13 +69,13 @@ def test_missing_self_id_stops_instead_of_guessing(capsys: pytest.CaptureFixture
 def test_result_wrapped_in_the_saved_envelope_is_read(capsys: pytest.CaptureFixture[str]) -> None:
     body = json.dumps({"ccr": {"data": [_trigger("来週の dispatch", ME)], "has_more": False}})
     wrapped = f'<other-session nonce="x" untrusted="true">\nデータ\n    {body}\n</other-session nonce="x">\n'
-    rc = answer_calls(capsys, ["self-archive", "--pr", "95", Triggers(wrapped)])
+    rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [Triggers(wrapped)])
     assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の dispatch")
 
 
 @pytest.mark.parametrize("text", ["これは JSON ではない", json.dumps({"ccr": {"triggers": []}})])
 def test_unreadable_input_is_reported_with_exit_1(capsys: pytest.CaptureFixture[str], text: str) -> None:
-    rc = answer_calls(capsys, ["self-archive", "--pr", "95", Triggers(text)])
+    rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [Triggers(text)])
     cap = capsys.readouterr()
     assert (rc, cap.out) == (1, "")
     assert cap.err.strip()
@@ -83,7 +83,7 @@ def test_unreadable_input_is_reported_with_exit_1(capsys: pytest.CaptureFixture[
 
 def test_unfinished_paging_asks_for_the_next_page_with_exit_2(capsys: pytest.CaptureFixture[str]) -> None:
     page = Triggers({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
-    rc = answer_calls(capsys, ["self-archive", "--pr", "95", page])
+    rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [page])
     cap = capsys.readouterr()
     assert (rc, cap.out.splitlines()) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "rerun --cursor start"])
 
@@ -91,7 +91,7 @@ def test_unfinished_paging_asks_for_the_next_page_with_exit_2(capsys: pytest.Cap
 def test_trigger_on_a_later_page_is_not_missed(capsys: pytest.CaptureFixture[str]) -> None:
     p1 = Triggers({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
     p2 = Triggers({"data": [_trigger("来週の dispatch", ME)], "has_more": False})
-    rc = answer_calls(capsys, ["self-archive", "--pr", "95", p1, p2])
+    rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [p1, p2])
     assert (rc, capsys.readouterr().out.strip()) == (0, "keep-self 来週の dispatch")
 
 
@@ -161,7 +161,7 @@ def test_trigger_on_the_second_page_is_found_through_the_record(
     assert (rc, out) == (0, ["keep-self 来週の dispatch"])
 
 
-def test_missing_self_id_in_record_mode_stops_before_asking(
+def test_missing_self_id_stops_before_asking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")

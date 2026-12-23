@@ -2,7 +2,7 @@
 
 結果は記録（jsonl）の起点より後からだけ読む（`TranscriptResults`）。
 `solve` は状態を持たない（ディスクにも置かない）。既定の締めだけは、MCP の結果が揃った後に GitHub の REST を読む。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0018）。
-stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`/ 判定（`found` `none` `ambiguous` `pass` `stop`）。
+stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>` / 判定（`found` `none` `ambiguous` `pass` `stop`）。
 既定の締めだけは、判定が表 / JSON（`Report`）で、行頭の語で始まらない出力が終了コード 0 で返る。
 終了コード: 0 = 判定（既定の締めは表 / JSON）/ 4 = `gate` が止まる / 1 = 人へ渡す / 2 = 呼び足しが要る。
 """

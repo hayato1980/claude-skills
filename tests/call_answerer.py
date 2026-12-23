@@ -1,4 +1,4 @@
-"""相手役: `session_closeout` の `call` 行に答え、判定が出るまで `rerun` 行の引数で再実行する。
+"""呼び手の代役: `session_closeout` の `call` 行に答え、判定が出るまで `rerun` 行の引数で再実行する。
 
 答えは本番と同じ道（セッションの記録に呼び出しと結果が書かれる）で渡す。`counterpart`・`gate`・`self-archive`・既定の締めのテストが共有する。
 呼ぶ前に、記録（`write_transcript`。空でよければ conftest の `record`）が要る。
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,7 +79,7 @@ def _page_after(pages: list[dict[str, Any] | str], cursor: str | None, key: str)
     return None
 
 
-def _reply(tool: str, args: dict[str, Any], answers: tuple[Answer, ...]) -> str | None:
+def _reply(tool: str, args: dict[str, Any], answers: Sequence[Answer]) -> str | None:
     """頼まれた呼び出しの結果の本文。答えを持っていなければ None。"""
     result: dict[str, Any] | str | None = None
     if tool == "get_session" and not args:
@@ -99,18 +100,16 @@ def _record(events: list[dict[str, Any]]) -> None:
         f.write("".join(json.dumps(e) + "\n" for e in events))
 
 
-def answer_calls(capsys: pytest.CaptureFixture[str], argv: list[str | Answer], *, github: GitHub | None = None) -> int:
-    """`argv` のうち文字列を引数にして `main` を流し、`call` 行に残り（答え）で応じる。
+def answer_calls(capsys: pytest.CaptureFixture[str], argv: list[str], answers: Sequence[Answer] = (), *, github: GitHub | None = None) -> int:
+    """`argv` を引数にして `main` を流し、`call` 行に `answers` で応じる。
 
     判定か失敗が出るか、答えを持たない呼び出しだけになったら終わる。`main` と同じように終了コードを返し、最後の 1 回の出力を
     標準出力・標準エラーに残す（途中の回の出力は残さない）。
     """
     assert os.environ.get("CLAUDE_CODE_SESSION_ID") == SESSION_ID, "先に write_transcript を呼ぶ"
-    args = [a for a in argv if isinstance(a, str)]
-    answers = tuple(a for a in argv if not isinstance(a, str))
     cursor: list[str] = []
     for turn in range(MAX_TURNS):
-        rc = main([*args, *cursor], github=github)
+        rc = main([*argv, *cursor], github=github)
         cap = capsys.readouterr()
 
         def last() -> int:
@@ -131,7 +130,7 @@ def answer_calls(capsys: pytest.CaptureFixture[str], argv: list[str | Answer], *
         if not replies:
             return last()
         shell = f"{turn}-{len(transcript.record(SESSION_ID).read_bytes())}"  # 同じ記録に何度流しても、呼び出しの id が重ならない
-        events = [bash_call(f"b{shell}", " ".join(["session_closeout.sh", *args, *cursor])), tool_result(f"b{shell}", cap.out)]
+        events = [bash_call(f"b{shell}", " ".join(["session_closeout.sh", *argv, *cursor])), tool_result(f"b{shell}", cap.out)]
         for i, (tool, call_args, text) in enumerate(replies):
             events += [tool_call(tool, f"c{shell}-{i}", call_args), tool_result(f"c{shell}-{i}", text)]
         _record(events)
