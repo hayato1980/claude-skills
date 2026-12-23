@@ -1,6 +1,8 @@
 # 0004: マージゲートは GitHub API を直接叩く
 
 > 決めたこと 3 に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、4 に既に ready の PR の境目の決め方を足した（#436・#512）。決めたこと 5 の中継は [判断 0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) で `--plugin-root` を受ける形に広げた。6 の「書き込みはしない」には、[判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) の `dispatch-record`（issue コメント 1 件）という例外がある。
+>
+> 決めたこと 3 に `--newest-id`（今ある run の最大 id を返すモード）を足した。4 の境目の決め方は変えていない。足した後の版を正とする。実装は #613。
 
 ## 背景
 
@@ -16,8 +18,9 @@ CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.
 3. **判定は純粋関数に切り出す。** `judge_gate_checks.sh` は取得済みの check-runs JSON を受けて終了コード
    （0 OK / 1 NG / 2 PENDING / 3 用法）を返し、ネットワークに触れない。pytest で検証できる。
    `--presence` を付けると、結論は見ず、止めるジョブの run が 1 件でも現れているかだけを返す（ある = 0、まだ 1 件も無い = 2）。
-   `--baseline` を付けると、判定はせず、4 の境目の id を返す（入出力はスクリプト冒頭のコメントが正本）。
-   どちらのモードも終了コードは増やさない。
+   `--baseline` を付けると、判定はせず、既に ready の PR の境目（4）の id を返す（入出力はスクリプト冒頭のコメントが正本）。
+   `--newest-id` を付けると、判定はせず、今ある run の最大 id を返す（run が無ければ 0）。ready 化するときの境目（4 の「直前の最大 id」）はこれで求める。
+   どのモードも終了コードは増やさない。
 4. **fail-closed。** 止めるジョブの設定が無い・空なら、ジョブ 0 個 = 常に green にならないよう非ゼロで止まる。
    check-runs の形が想定外（トークン失効のエラー応答等）なら用法エラーで、「CI red」と誤読させない。
    同一 SHA の前サイクルの結果（stale）を今回の結果として読まないよう、境目より大きい id の run だけを見る。境目は、ready 化するときは
