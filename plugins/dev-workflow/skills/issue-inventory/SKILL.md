@@ -2,12 +2,12 @@
 name: issue-inventory
 description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」で発動。"
 argument-hint: "[観察の記録も読むほかのリポ owner/repo ...]"
-allowed-tools: Bash(gh api:*), Read
+allowed-tools: Bash(gh api:*), Read, mcp__claude-code-remote__add_repo
 ---
 
 **`/triage` ではない。** `/triage` は外部からの issue を agent-ready にする入口。このスキルは、既に agent-ready に近い open issue の**山**から次の数件を選ぶ出口側の作業。
 
-tracker への書き込み（ラベル変更・コメント・クローズ・`deferred` ラベルの作成）は `allowed-tools` で確認なしに行えるが、**手順 7 のまとめて 1 回の承認の前には書き込まない。**
+tracker への書き込みは `allowed-tools` で確認なしに行えるが、**手順 7 のまとめて 1 回の承認の前には書き込まない。**
 
 ---
 
@@ -83,11 +83,11 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 ### 6b. 観察の記録を見る
 
-main の `docs/observations/`、手順 3 で除外した open の `observation` issue、オーナーが発動のときに名指ししたほかのリポの、どれか 1 つでもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
+main の `docs/observations/`、手順 3 で除外した open の `observation` issue、オーナーが名指ししたほかのリポの、どれか 1 つでもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
 
 ### 7. 出力する
 
-次の 2 セクションで出力し、**まとめて 1 回**ユーザーに承認を求める。承認されたぶんだけ、tracker への書き込み（ラベル変更・コメント・クローズ）を実行する。承認前に書き込みをしない。tracker へ書くコメントの署名・定型（attribution footer 等）は `docs/agents/issue-tracker.md` に従い、無ければ実行環境の既定の署名に従う。
+次の 2 セクションで出力し、**まとめて 1 回**ユーザーに承認を求める。承認されたぶんだけ、下の「2. 書き込み提案」を実行する。承認前に書き込みをしない。tracker へ書くコメントの署名・定型（attribution footer 等）は `docs/agents/issue-tracker.md` に従い、無ければ実行環境の既定の署名に従う。
 
 ```
 ## 1. 次の候補（3〜5 件）
@@ -96,7 +96,7 @@ main の `docs/observations/`、手順 3 で除外した open の `observation` 
 
 ## 2. 書き込み提案（承認後まとめて実行）
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
-   観察: 格上げ（起票）/ 60 日再発なしの削除 / 識別子の統一 / 観察 issue の移行 → ファイルの変更は 1 本の PR
+   観察: 格上げ（起票）/ 減衰 / 移行 / 識別子の統一（ファイルの変更は 1 本の PR）
    末尾: 現在 deferred が N 件、観察の識別子が M 件、observation の issue が K 件（手順 3 で除外した他のラベルも同様に件数を出す）
 ```
 

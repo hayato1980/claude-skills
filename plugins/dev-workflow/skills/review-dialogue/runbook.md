@@ -470,5 +470,5 @@ PR 本文を書く前と、push のたびに本文について守ることは、
   gh api 'repos/{owner}/{repo}/issues?labels=observation&state=open&per_page=100' --jq '.[] | "issue-\(.number) \(.title)"'
   ```
 
-- **1 つの PR で、同じ識別子の項目は 1 つだけ。** 項目の数が、起きた PR の数になる。
+- 1 つの PR で、同じ識別子の項目は 1 つだけ。
 - 公開リポのファイルには、利用側リポの名前・パス・ホスト名・業務ドメインの語を書かない。識別子には、どのリポでも書かない（公開の issue に写るため）。
