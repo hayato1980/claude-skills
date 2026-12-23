@@ -3,6 +3,7 @@
 
 見出しは `plugins/dev-workflow/scripts/agent_doc.py` の `missing`、行は `session_closeout/dispatch_args.py` の
 `model_table`・`effort_table`（dispatch のときと同じ判定）を呼ぶだけの adapter（引数は `missing` と同じ）。
+行は `--spec` ではなく、常に agent_doc の既定の一覧で読む。
 
 見出しは共有スキルとの契約で、変えるとスキルは何も言わずにその節を読まなくなる。
 必須の見出しの一覧は plugins/dev-workflow/agent-headings.json（スキルの近く）の 1 か所だけ。
@@ -37,8 +38,9 @@ def table_slips(argv: list[str]) -> list[str]:
     for table in (model_table, effort_table):
         try:
             slips += table(doc)[1]
-        except ReadError:
-            pass  # 見出しが無い。`missing` が知らせる
+        except ReadError as e:
+            if e.code == 3:  # 一覧が壊れている。1（見出しが無い）は `missing` が知らせる
+                raise
     return slips
 
 
@@ -51,7 +53,11 @@ def main(argv: list[str]) -> int:
         )
     if code == 3:
         return code
-    slips = table_slips(argv)
+    try:
+        slips = table_slips(argv)
+    except ReadError as e:
+        print(e, file=sys.stderr)
+        return e.code
     if not slips:
         return code
     for slip in slips:

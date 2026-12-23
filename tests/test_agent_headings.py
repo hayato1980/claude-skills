@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -315,9 +316,57 @@ def test_an_effort_heading_with_no_rows_fails_and_names_the_heading(tmp_path: Pa
     ("なし", None),
     ("- なし", None),
     ("なし（このリポに `.claude/skills/` のリポ固有スキルは無い）。", None),
-], ids=["bullets", "none", "none-bullet", "none-with-reason"])
+    ("- なし（このリポにリポ固有スキルは無い）", None),
+    ("- なし。", None),
+    ("`なし`", None),
+], ids=["bullets", "none", "none-bullet", "none-with-reason", "none-bullet-with-reason", "none-bullet-period", "none-backtick"])
 def test_readable_tables_pass(tmp_path: Path, model: str, effort: str | None) -> None:
     proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize("model", [
+    "なしの場合は opus。\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
+    "なし\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
+    "なしの場合は opus。",
+], ids=["prose-and-table", "none-and-table", "prose-only"])
+def test_a_word_of_none_does_not_excuse_a_table_left_behind(tmp_path: Path, model: str) -> None:
+    proc = run_dispatch_doc(tmp_path, model)
+    assert proc.returncode == 1
+    assert "## モデル表に足す行" in proc.stderr
+
+
+def test_a_broken_plugin_spec_is_not_swallowed_by_the_row_check(tmp_path: Path) -> None:
+    """表の行は、`--spec` ではなくプラグインの一覧で読む。そちらが壊れていたら 3 で止まる。"""
+    tree = tmp_path / "tree"
+    for part in (".github/actions/check-agent-headings", "plugins/dev-workflow/scripts"):
+        shutil.copytree(REPO_ROOT / part, tree / part)
+    (tree / "plugins" / "dev-workflow" / "agent-headings.json").write_text("{}", encoding="utf-8")
+    make_doc(tmp_path, "ccw-dispatch.md", "## モデル表に足す行\n\nなし\n")
+    copied = tree / SCRIPT.relative_to(REPO_ROOT)
+    proc = subprocess.run(
+        [sys.executable, str(copied), "--spec", str(make_spec(tmp_path, DISPATCH)), "--root", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 3
+    assert "agent-headings.json" in proc.stderr
+
+
+def test_the_row_check_needs_nothing_else_from_session_closeout(tmp_path: Path) -> None:
+    """利用側の古い python3（3.9）でも動くように、締めの処理のモジュールは読み込まない。"""
+    tree = tmp_path / "tree"
+    for part in (".github/actions/check-agent-headings", "plugins/dev-workflow/scripts"):
+        shutil.copytree(REPO_ROOT / part, tree / part)
+    shutil.copy(SPEC, tree / "plugins" / "dev-workflow" / "agent-headings.json")
+    for module in (tree / "plugins" / "dev-workflow" / "scripts" / "session_closeout").glob("*.py"):
+        if module.name not in ("__init__.py", "dispatch_args.py"):
+            module.unlink()
+    make_doc(tmp_path, "ccw-dispatch.md", "## モデル表に足す行\n\nなし\n")
+    copied = tree / SCRIPT.relative_to(REPO_ROOT)
+    proc = subprocess.run(
+        [sys.executable, str(copied), "--spec", str(make_spec(tmp_path, DISPATCH)), "--root", str(tmp_path)],
+        capture_output=True, text=True, check=False,
+    )
     assert proc.returncode == 0, proc.stderr
 
 

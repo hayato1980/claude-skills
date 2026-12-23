@@ -6,6 +6,7 @@
   missing  spec と根から、足りない見出しを数える（`check-agent-headings` の checker が使う）
   read_rows      値の行と、値を読めなかった行を返す（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
   section_lines  節の行をそのまま返す（値の形が決まっていない節を読む呼び手が使う。同上）
+  add_missing_arguments・ignored  `missing` の引数の定義と、外すファイル（同じ引数を受ける checker が使う）
 
 規則（両方に同じに効く）:
   - 見出しは「## 」で始まる行の完全一致（行末の空白・CR は不一致）。節は次の「## 」行で終わる（「### 」では終わらない）。
