@@ -28,7 +28,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 
 ## 2. 着地先を決める
 
-この節の「open issue」「重複」の相手に、観察 issue（ラベル `observation`）は含めない。
+この節のコメント先と重複の相手に、観察 issue（ラベル `observation`）は含めない。
 
 | 拾ったもの | 着地先 |
 |---|---|
