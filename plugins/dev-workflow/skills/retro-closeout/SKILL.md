@@ -24,7 +24,7 @@ allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-rem
 ### 1. 後始末を先に済ませる
 
 - `unsubscribe_pr_activity`（対象 PR）
-- `scripts/ci/session_closeout.sh --plugin-root <根> roundtrip end --pr <番号> --role fixer` を実行し、出力の `do delete_trigger …` で自己チェックインを消し、`warn` の行の予約は往復のものなら手で消す（終了コード 2 の間は標準エラーの `次:` 行に従う）
+- `scripts/ci/session_closeout.sh --plugin-root <根> roundtrip end --pr <番号> --role fixer` を実行し、出力の `do delete_trigger …` で自己チェックインを消す
 
 ### 2. retro を回す
 
@@ -36,7 +36,7 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
 
 出てきたパスを `Read` し、その手順どおりにこのセッションを振り返る。ヒットが無ければ retro を飛ばして手順 3 だけ行い、承認表にその旨を書く。
 
-- **レビュー側の会話も読む。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` で相手を引き、判定が出るまで標準エラーの `次:` 行に従う（`--since` は対象の `created_at` を渡してよい。head が `claude/issue-<番号>` でない PR は `--head <PR の head ブランチ>` を足し、issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`）。
+- **レビュー側の会話も読む。** `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want reviewer --issue <番号>` で相手を引く（`--since` は対象の `created_at` を渡してよい。head が `claude/issue-<番号>` でない PR は `--head <PR の head ブランチ>` を足し、issue を持たない PR は `--issue` の代わりに `--pr <PR番号> --head <PR の head ブランチ>`）。
   - `found <session_id>` → `list_events(session_id, kinds=["user","assistant","result"], limit=100)` でその会話を読む（保存ファイルの読み方は [`landing.md`](../session-closeout/landing.md#list_events-の保存ファイルの読み方)）。
   - `none` → 自分の会話だけで振り返り、アーカイブ行は自分だけにする。
   - `ambiguous …`・中継が無い・失敗 → どれもレビュー側とせず（アーカイブ行に入れず）承認表で人に渡す。
@@ -56,7 +56,7 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
   - 通った: その行は通常の「起票」として出す（clone は要らない）
   - 拒否された: その行だけ操作を「文面を渡す」にする。利用側の対象リポへ代わりに起票することはしない。手順 5 の報告に起票の文面（タイトルと本文）をそのまま書いてオーナーに渡す
 - **dispatch はしない。** 後続 issue は親の [`issue-inventory`](../issue-inventory/SKILL.md) が拾う
-- **自分をアーカイブしてよいかは `self-archive --pr <PR番号>` が決める**（`scripts/ci/session_closeout.sh --plugin-root <根>` 経由。終了コード 2 の間は標準エラーの `次:` 行に従う。規則の正本は `self-archive --help`）。`archive-self` ならアーカイブの行は「レビュー側 → 自分」、`keep-self <予約の名前>` ならレビュー側だけにして自分は残す（理由列に予約の名前）
+- **自分をアーカイブしてよいかは `self-archive --pr <PR番号>` が決める**（`scripts/ci/session_closeout.sh --plugin-root <根>` 経由。規則の正本は `self-archive --help`）。`archive-self` ならアーカイブの行は「レビュー側 → 自分」、`keep-self <予約の名前>` ならレビュー側だけにして自分は残す（理由列に予約の名前）
 - 判定できなかったとき（終了コード 1・中継が無い・出力が上の 2 つでない）: 自分はアーカイブ対象にせず、承認表の理由列に「判定できなかった」と理由を書いて人に渡す
 - 拾うものが無くても、アーカイブの 1 行だけの表を出してオーナーの返事を待つ。アーカイブする対象が 1 つも無い（`keep-self` かつレビュー側が `none`）ときは、アーカイブ行を出さず、自分を残す理由だけを書いた表を出して返事を待つ
 
