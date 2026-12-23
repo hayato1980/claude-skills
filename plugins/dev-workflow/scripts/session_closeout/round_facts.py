@@ -12,6 +12,7 @@ from typing import Any
 
 from . import results as results_mod
 from . import transcript
+from .bundles import parse_timestamp
 from .loop import STEP_PREFIX, Handoff
 from .triggers import Name, parse_name
 
@@ -33,19 +34,28 @@ class NoCheckin:
 
 @dataclass(frozen=True)
 class Poke:
-    """最後の `close` 以後のポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
+    """成功したポーク 1 本。予約 id は保存された結果を読むので、要るときだけ読む。"""
 
     _call: transcript.Call
 
     def trigger_id(self) -> str:
         tid = _trigger_id(self._call)
         if not tid:
-            raise Handoff("最後のポークの結果から予約の id を読めない")
+            raise Handoff("ポークの結果から予約の id を読めない")
         return tid
 
     @property
     def partner(self) -> str | None:
         return str(self._call.input.get("persistent_session_id", "")) or None
+
+    @property
+    def prompt(self) -> str:
+        return str(self._call.input.get("prompt", ""))
+
+    @property
+    def run_at(self) -> datetime:
+        """起動時刻。呼び出しの `run_once_at`。"""
+        return parse_timestamp(str(self._call.input["run_once_at"]))
 
     def retry_args(self, run_once_at: str) -> dict[str, Any]:
         """撃ち直す `create_trigger` の引数。起動時刻だけ差し替える。"""
@@ -71,6 +81,7 @@ class RoundFacts:
     _deleted: frozenset[str]  # 消した（`delete_trigger` が成功した）予約の id
     _messages: tuple[transcript.Call, ...]  # 成功した `send_message`
     _outside_rule: tuple[transcript.Call, ...]  # 名前が往復の規則の外の、成功した `send_later`
+    _pokes: tuple[transcript.Call, ...]  # この PR の成功したポーク（全ラウンド分）。記録の順
 
     @classmethod
     def read(cls, record: transcript.Record, pr: int) -> RoundFacts:
@@ -80,16 +91,23 @@ class RoundFacts:
         checkins = tuple(c for c, _ in named)
         firsts = [c.line for c, n in named if n.step == 1]
         last_checkin = checkins[-1].line if checkins else -1
-        since = tuple(str(c.input.get("prompt", "")) for c in triggers if _is_poke(c, pr) and c.line > last_checkin)
+        every_poke = tuple(c for c in triggers if _is_poke(c, pr))
+        since = tuple(Poke(c).prompt for c in every_poke if c.line > last_checkin)
         deleted = frozenset(str(c.input.get("trigger_id")) for c in record.calls("delete_trigger") if not c.is_error)
         messages = tuple(c for c in record.calls("send_message") if not c.is_error)
         outside = tuple(c for c in sends if _name_of(c) is None)
         pokes = _round_pokes(sends, triggers, pr)
-        return cls(pr, Poke(pokes[-1]) if pokes else None, len(pokes), checkins, firsts[-1] if firsts else -1, since, deleted, messages, outside)
+        return cls(pr, Poke(pokes[-1]) if pokes else None, len(pokes), checkins, firsts[-1] if firsts else -1, since, deleted, messages,
+                   outside, every_poke)
 
     def poke_pending(self, prompt: str | None = None) -> bool:
         """最後のチェックインより後に、成功したポークがある（ポークまで張って止まった）。`prompt` を渡せば、本文が同じポークだけを数える。"""
         return any(prompt is None or p == prompt for p in self._prompts_since_checkin)
+
+    def unfired_poke_ids(self, prompt: str, now: datetime) -> tuple[str, ...]:
+        """本文が `prompt` で、記録の中で消されていない、まだ起動していないポークの予約 id。"""
+        ids = (p.trigger_id() for p in map(Poke, self._pokes) if p.prompt == prompt and p.run_at > now)
+        return tuple(tid for tid in ids if tid not in self._deleted)
 
     def pending_outside_rule(self, now: datetime) -> tuple[Reminder, ...]:
         """名前が往復の規則の外で、記録の中で消されていない、まだ起動していない `send_later`。`end` は名前の規則でしか自分の予約を探さないので拾えず、アーカイブ後に届く。
