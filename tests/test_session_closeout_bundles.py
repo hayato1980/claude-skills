@@ -1,4 +1,4 @@
-"""bundles: list_sessions の結果ファイルの読み取りと束ね。"""
+"""bundles: list_sessions の結果の読み取りと束ね。"""
 
 from __future__ import annotations
 
@@ -157,7 +157,7 @@ class TestStatusBucket:
             validate_buckets([parse_page(_page_json([row]))])
 
     def test_row_without_id_fails_loud_not_with_a_traceback(self) -> None:
-        # 手で抜いた行から id が落ちたとき（#88）。KeyError ではなく、何が欠けたかを言う ValueError にする。
+        # 行に id が無いときは、KeyError ではなく、何が欠けたかを言う ValueError にする。
         with pytest.raises(ValueError, match="id が無い"):
             parse_page(_page_json([{"session_status": "SESSION_STATUS_IDLE", "tags": ["issue-1"]}]))
 

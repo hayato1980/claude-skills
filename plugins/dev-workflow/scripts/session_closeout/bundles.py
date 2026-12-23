@@ -1,4 +1,4 @@
-"""`list_sessions` の結果ファイルを読み、issue ごとの束に分ける。ネットワークには触らない。"""
+"""`list_sessions` の結果を読み、issue ごとの束に分ける。ネットワークには触らない。"""
 
 from __future__ import annotations
 
@@ -174,7 +174,7 @@ def is_truncated(pages: list[Page], stop_after: int | None = None) -> bool:
     一覧は新しい順なので、アーカイブ済みの行が続けばその先も古いアーカイブ済みとみなす（実測: #31）。
     ページ数ではなく行数で数える。ページ数だと `limit` を小さくしただけで打ち切りが早まり、
     その先の生きたセッションを落とす（#98）。
-    空のページ（`has_more=true` なのに 0 件）は連続に数えず、そこで数えるのをやめる。取得の失敗や手で作ったページの疑いがあり、
+    空のページ（`has_more=true` なのに 0 件）は連続に数えず、そこで数えるのをやめる。取得の失敗の疑いがあり、
     それで「古いアーカイブ済みが続いた」と決めると未取得の生きたセッションを落とすため、続きを引かせる。
     """
     if stop_after is None or not pages or not pages[-1].has_more:

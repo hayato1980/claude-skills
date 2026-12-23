@@ -74,6 +74,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture
+def record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """起点になる 1 行だけを持つ、このセッションの記録（`session_closeout` が MCP の結果を読む先）。"""
+    from transcript_fixture import write_transcript
+
+    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
+
+
+@pytest.fixture
 def repo(tmp_path: Path) -> Path:
     """CI で止めるジョブだけを設定に持つ、コミット済みの偽の利用側リポジトリ（ready_wait_merge.sh のテスト用）。"""
     from fake_github import GATE_DOC

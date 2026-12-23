@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+from call_answerer import Detail, Page, answer_calls
 from conftest import HOOKS, UNESCAPED_BREAKS
+from transcript_fixture import write_transcript
 from stub_github import gate_github
 
 import json
@@ -16,7 +18,6 @@ from typing import Any
 import pytest
 
 from session_closeout import results
-from session_closeout.__main__ import main
 
 ROW = {
     "id": "session_a", "title": "t", "session_status": "idle", "status_bucket": "working", "tags": ["issue-130"],
@@ -115,30 +116,24 @@ def _full_row(sid: str, tags: list[str], *, archived: bool = False) -> dict[str,
             "unread": False, "updated_at": "2026-12-13T01:00:00Z"}
 
 
-def _page_file(tmp_path: Path, name: str, rows: list[dict[str, Any]], *, trim: bool) -> Path:
+def _page(rows: list[dict[str, Any]], *, trim: bool) -> Page:
     text = _envelope({"data": rows, "has_more": False, "last_id": rows[-1]["id"]})
-    p = tmp_path / name
-    p.write_text(results.trim_sessions(text) if trim else text, encoding="utf-8")
-    return p
+    return Page(results.trim_sessions(text) if trim else text)
 
 
-def _detail_file(tmp_path: Path, sid: str, revision: str) -> Path:
-    p = tmp_path / f"detail-{sid}.json"
-    p.write_text(json.dumps({"ccr": {"id": sid, "session_context": {"sources": [{"git_repository": {"url": REPO_URL, "revision": revision}}]}}}),
-                 encoding="utf-8")
-    return p
+def _detail(sid: str, revision: str) -> Detail:
+    return Detail({"id": sid, "session_context": {"sources": [{"git_repository": {"url": REPO_URL, "revision": revision}}]}})
 
 
 ROWS = [_full_row("session_fix", ["issue-72", "tdd"]), _full_row("session_rev", ["issue-72", "review-dialogue"]),
         _full_row("session_old", ["issue-72"], archived=True)]
 
 
-def _both(tmp_path: Path, capsys: pytest.CaptureFixture[str], make_argv: Any) -> None:
+def _both(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str], details: list[Detail]) -> None:
     outs = []
     for trim in (False, True):
-        d = tmp_path / ("trim" if trim else "full")
-        d.mkdir()
-        rc = main(make_argv(d, _page_file(d, "p1", ROWS, trim=trim)), github=gate_github())
+        write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])  # 回ごとに記録を空にする
+        rc = answer_calls(capsys, argv, [_page(ROWS, trim=trim)], github=gate_github())
         cap = capsys.readouterr()
         outs.append((rc, cap.out, cap.err))
     assert outs[0] == outs[1]
@@ -149,11 +144,8 @@ def test_counterpart_decides_the_same_on_trimmed_results(tmp_path: Path, capsys:
                                                          monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_unrelated")
 
-    def argv(d: Path, page: Path) -> list[str]:
-        details = [f"--session={_detail_file(d, 'session_rev', 'claude/issue-72')}", f"--session={_detail_file(d, 'session_fix', 'main')}"]
-        return ["counterpart", "--repo", REPO, "--want", "reviewer", "--issue", "72", str(page), *details]
-
-    _both(tmp_path, capsys, argv)
+    details = [_detail("session_rev", "claude/issue-72"), _detail("session_fix", "main")]
+    _both(tmp_path, monkeypatch, capsys, ["counterpart", "--repo", REPO, "--want", "reviewer", "--issue", "72"], details)
 
 
 def test_gate_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -165,19 +157,13 @@ def test_gate_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: x\ndescription: y\n---\n\n本文\n", encoding="utf-8")
 
-    def argv(d: Path, page: Path) -> list[str]:
-        details = [f"--session={_detail_file(d, 'session_fix', 'main')}", f"--session={_detail_file(d, 'session_rev', 'claude/issue-72')}"]
-        return ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", str(page), *details]
-
-    _both(tmp_path, capsys, argv)
+    details = [_detail("session_fix", "main"), _detail("session_rev", "claude/issue-72")]
+    _both(tmp_path, monkeypatch, capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], details)
 
 
 def test_the_default_closeout_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_me")
 
-    def argv(d: Path, page: Path) -> list[str]:
-        details = [f"--session={_detail_file(d, 'session_fix', 'main')}", f"--session={_detail_file(d, 'session_rev', 'claude/issue-72')}"]
-        return ["--repo", REPO, "--issue", "72", "--format", "json", str(page), *details]
-
-    _both(tmp_path, capsys, argv)
+    details = [_detail("session_fix", "main"), _detail("session_rev", "claude/issue-72")]
+    _both(tmp_path, monkeypatch, capsys, ["--repo", REPO, "--issue", "72", "--format", "json"], details)

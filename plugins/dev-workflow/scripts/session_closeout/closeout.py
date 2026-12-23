@@ -1,8 +1,7 @@
 """既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
 
-既定ではセッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
-（→ loop.py。ページの続きも `session_context` の補完も同じ）。結果ファイル（`list_sessions` を取得順に、`--session` に `get_session`）を渡す入口は、
-記録を読めないとき（サブエージェントの中など）の予備で、呼び足しは `call` 行と `append-file` になる。
+セッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
+（→ loop.py。ページの続きも `session_context` の補完も同じ）。
 終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 """
@@ -13,13 +12,12 @@ import argparse
 import json
 from collections.abc import Callable
 from dataclasses import asdict
-from pathlib import Path
 
 from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short
 from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
 from .listing import read_bundles
-from .loop import Report, Results, Solve, open_results
+from .loop import Report, Solve, TranscriptResults, open_results
 from .port import GitHub
 
 
@@ -80,25 +78,22 @@ def run(argv: list[str], make_github: Callable[[str], GitHub], *, epilog: str) -
     # 改行を保つ（折り返すと、epilog のサブコマンド名が `-` の位置で割れる）。
     ap = argparse.ArgumentParser(prog="session_closeout.sh", description=__doc__, epilog=epilog,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, action="append", help="対象を絞る issue 番号（複数可）")
     ap.add_argument("--pr", type=int, action="append", help="対象を絞る PR 番号（issue を持たない PR の `pr-<番号>` タグ。複数可）")
-    ap.add_argument("--session", action="append", type=Path, default=[],
-                    help="get_session の結果ファイル（予備。要補完の id ごとに 1 つ。複数可）")
     ap.add_argument("--format", choices=["table", "json"], default="table")
     declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)
 
-    def setup(env: Env) -> tuple[Results, Solve]:
+    def setup(env: Env) -> tuple[TranscriptResults, Solve]:
         repo = env.repo
-        results = open_results(args.pages, args.session, None, args.cursor)
+        results = open_results(args.cursor)
         render = _render_json if args.format == "json" else _render_table
         return results, lambda r: Report(_solve(r, args, repo, env.self_id, make_github=make_github, render=render))
 
     return launch(args, setup)
 
 
-def _solve(results: Results, args: argparse.Namespace, repo: str, self_id: str | None, *, make_github: Callable[[str], GitHub],
+def _solve(results: TranscriptResults, args: argparse.Namespace, repo: str, self_id: str | None, *, make_github: Callable[[str], GitHub],
            render: Callable[..., str]) -> str:
     """ページを先頭から読み、束ねて、issue / PR の状態で判定した表を返す。足りない結果は `Ask`（→ loop.py）。
 

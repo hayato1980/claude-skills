@@ -1,4 +1,4 @@
-"""セッションの記録（jsonl）の fixture。`transcript` の読みのテストと、`counterpart`・`gate`・`roundtrip`・`self-archive`（記録モード）のテストが共有する。"""
+"""セッションの記録（jsonl）の fixture。`transcript` の読みのテストと、`counterpart`・`gate`・`roundtrip`・`self-archive`・既定の締めのテストが共有する。"""
 
 from __future__ import annotations
 

@@ -13,7 +13,9 @@ from typing import Any
 
 import pytest
 
+from call_answerer import Detail, Page, answer_calls
 from stub_github import StubGitHub
+from transcript_fixture import write_transcript
 
 from session_closeout.__main__ import main
 from session_closeout.dispatch_record import parse
@@ -348,12 +350,11 @@ def test_the_output_leaves_a_record_and_the_review_is_recognised_as_the_reviewer
     # できたセッション（tags と source は出力のまま）を、修正側から引くとレビュー側として見つかる。
     repo_ref = {"url": call["source_url"], "revision": call["source_revision"]}
     row = {"id": "session_R", "session_status": "SESSION_STATUS_IDLE", "tags": call["tags"], "title": call["title"]}
-    page = tmp_path / "page.json"
-    page.write_text(json.dumps({"ccr": {"data": [row], "has_more": False, "last_id": "session_R"}}), encoding="utf-8")
-    detail = tmp_path / "detail.json"
-    detail.write_text(json.dumps({"ccr": {"id": "session_R", "session_context": {"sources": [{"git_repository": repo_ref}]}}}), encoding="utf-8")
+    page = Page({"data": [row], "has_more": False, "last_id": "session_R"})
+    detail = Detail({"id": "session_R", "session_context": {"sources": [{"git_repository": repo_ref}]}})
+    write_transcript(tmp_path, monkeypatch, [{"type": "user", "uuid": "start", "message": {"content": "begin"}}])
     target = ["--issue", "683"] if number[0] == "--issue" else ["--pr", "91", "--head", call["outcome_branch"]]
-    rc = main(["counterpart", "--repo", REPO, "--self-id", "cse_me", "--want", "reviewer", *target, str(page), f"--session={detail}"])
+    rc = answer_calls(capsys, ["counterpart", "--repo", REPO, "--self-id", "cse_me", "--want", "reviewer", *target], [page, detail])
     assert (rc, capsys.readouterr().out.strip()) == (0, "found session_R")
 
 

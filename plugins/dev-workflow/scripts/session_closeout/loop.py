@@ -1,8 +1,8 @@
 """呼び足しのループ: 判定（`solve`）が足りない結果を `Need` で頼み、`drive` が `call` 行にして終了コード 2 で返す。
 
-結果の出どころは `Results` の adapter が持つ: 既定は記録（jsonl）の起点より後（`TranscriptResults`）、予備は保存ファイル（`FileResults`）。
+結果は記録（jsonl）の起点より後からだけ読む（`TranscriptResults`）。
 `solve` は状態を持たない（ディスクにも置かない）。既定の締めだけは、MCP の結果が揃った後に GitHub の REST を読む。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0018）。
-stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>`（ファイル渡しは `append-file`）/ 判定（`found` `none` `ambiguous` `pass` `stop`）。
+stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>` / 判定（`found` `none` `ambiguous` `pass` `stop`）。
 既定の締めだけは、判定が表 / JSON（`Report`）で、行頭の語で始まらない出力が終了コード 0 で返る。
 終了コード: 0 = 判定（既定の締めは表 / JSON）/ 4 = `gate` が止まる / 1 = 人へ渡す / 2 = 呼び足しが要る。
 """
@@ -13,7 +13,6 @@ import json
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
 from . import results as results_mod
@@ -27,7 +26,6 @@ EXIT_CALL = 2
 EXIT_STOP = 4  # `gate` が止まる（判定の一種。`Stop`）
 STEP_PREFIX = "次:"  # 標準エラーに出す、次の動きの行の先頭。標準出力の行頭の語（`call` / `rerun` / `do` / 判定）とは別
 RERUN_STEP = f"{STEP_PREFIX} call 行を引数のまま全部呼び、最後の rerun 行の引数を付けて同じコマンドを再実行する"
-APPEND_FILE_STEP = f"{STEP_PREFIX} call 行を引数のまま全部呼び、結果を保存したファイルを引数に足して同じコマンドを再実行する"
 HANDOFF_STEP = f"{STEP_PREFIX} 機械では進められない。上の理由を伝えて人へ渡す"
 # 標準出力の行頭の語 → 次の動き。表示の順もこの順。`counterpart` は呼び出し側に依らない意味だけを言い、ポークに固有の指示は `roundtrip` の表だけが持つ。
 COUNTERPART_STEPS = {
@@ -121,14 +119,6 @@ def hand_off(error: Exception, note: str, with_verdict_steps: bool) -> int:
     return EXIT_HANDOFF
 
 
-class Results(Protocol):
-    def get(self, need: Need) -> Body | None:
-        """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗は Handoff。"""
-
-    def rerun(self, needs: list[Need]) -> str:
-        """`call` 行の次に出す最後の行。引数の書き換え・呼び足しを重ねすぎなら Handoff。"""
-
-
 class Outcome(Protocol):
     """`solve` の結果。`line()` が標準出力、`next_steps()` が標準エラーの次の動きの行（無ければ空）。"""
 
@@ -137,7 +127,7 @@ class Outcome(Protocol):
     def next_steps(self) -> tuple[str, ...]: ...
 
 
-Solve = Callable[[Results], Outcome]  # 足りない結果は `Ask` を投げて頼む
+Solve = Callable[["TranscriptResults"], Outcome]  # 足りない結果は `Ask` を投げて頼む
 
 
 def steps_for(table: dict[str, str], words: Iterable[str]) -> tuple[str, ...]:
@@ -156,7 +146,7 @@ def say_next_steps(enabled: bool, *lines: str) -> None:
 _BodyT = TypeVar("_BodyT")
 
 
-def require(results: Results, need: Need, kind: type[_BodyT]) -> _BodyT:
+def require(results: TranscriptResults, need: Need, kind: type[_BodyT]) -> _BodyT:
     """`need` の結果（型は `kind`）を返す。まだ無ければ `Ask`。"""
     body = results.get(need)
     if body is None:
@@ -165,14 +155,14 @@ def require(results: Results, need: Need, kind: type[_BodyT]) -> _BodyT:
     return body
 
 
-def gather(results: Results, needs: list[Need]) -> None:
+def gather(results: TranscriptResults, needs: list[Need]) -> None:
     """互いに独立な呼び足しを、足りないものだけまとめて `Ask` する（1 回の出力に `call` 行を並べる。往復を減らす）。揃っていれば何もしない。"""
     missing = [n for n in needs if results.get(n) is None]
     if missing:
         raise Ask(missing)
 
 
-def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False, note: str = "") -> int:
+def drive(solve: Solve, results: TranscriptResults, *, with_verdict_steps: bool = False, note: str = "") -> int:
     """呼び足しの次の動きは、全サブコマンドで標準エラーに足す。`with_verdict_steps` が真なら、判定と人へ渡す行の次の動きも足す（`counterpart` と `roundtrip`）。
     人へ渡すときは、理由の末尾に `note` を足す。"""
     try:
@@ -188,7 +178,7 @@ def drive(solve: Solve, results: Results, *, with_verdict_steps: bool = False, n
     except HANDOFF_ERRORS as e:
         return hand_off(e, note, with_verdict_steps)
     print("\n".join([*(n.line() for n in needs), last]))
-    print(RERUN_STEP if last.startswith("rerun") else APPEND_FILE_STEP, file=sys.stderr)
+    print(RERUN_STEP, file=sys.stderr)
     return EXIT_CALL
 
 
@@ -208,6 +198,7 @@ class TranscriptResults:
         return cls(record, start)
 
     def get(self, need: Need) -> Body | None:
+        """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗は Handoff。"""
         self._asked.append(need)
         matching = [c for c in self._since.calls(need.tool) if c.input == need.args]
         if not matching:
@@ -218,7 +209,9 @@ class TranscriptResults:
         return results_mod.read(need.tool, transcript.result_text(call.text), need.args)
 
     def rerun(self, needs: list[Need]) -> str:
-        """同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
+        """`call` 行の次に出す最後の行。引数の書き換え・呼び足しを重ねすぎなら Handoff。
+
+        重ねすぎは、同じ呼び足しを頼んだ再実行の回数で数える（前の再実行の出力に、今回と同じ `call` 行がすべて載っていたもの）。
         呼び足しが 1 段ずつ進んでいる間は、頼む中身が変わるので数が増えない。"""
         self._reject_rewritten(needs)
         lines = [n.line() for n in needs]
@@ -246,53 +239,6 @@ def _has_lines(text: str, lines: list[str]) -> bool:
     return all(line in shown for line in lines)
 
 
-class FileResults:
-    """予備: 保存ファイルから読む。ページを持つツール（`list_sessions` / `list_triggers`）はページを取得順に、`get_session` は id で引く。"""
-
-    def __init__(self, pages: list[Path], sessions: list[Path], children: Path | None = None, triggers: list[Path] | None = None) -> None:
-        self._sessions = sessions
-        self._children = children
-        # ツール名 → 取得順のページのファイル。ページを持つツールを足すときは、ここに 1 行足し、ページの型を `results.PagedBody` に加える。
-        self._paged = {"list_sessions": pages, "list_triggers": triggers or []}
-        self._asked: dict[str, int] = {}
-
-    def get(self, need: Need) -> Body | None:
-        if need.tool == "list_sessions" and need.args.get("children"):
-            return self._read(need, self._children) if self._children else None
-        if need.tool in self._paged:
-            # ページは取得順に渡される。`solve` は 1 回の実行の中で先頭から順に頼むので、n 回目の頼みには n 番目のファイルを返す
-            # （ページの JSON は自分がどの after_id / cursor で引かれたかを持たない）。
-            files = self._paged[need.tool]
-            n = self._asked.get(need.tool, 0)
-            self._asked[need.tool] = n + 1
-            if n >= len(files):
-                return None
-            page = self._read(need, files[n])
-            assert isinstance(page, results_mod.PagedBody)
-            # 打ち切りで読まないファイルが残るのは正しいので、余りを見るのは続きの無いページを読んだときだけ。
-            if not page.continues and n + 1 < len(files):
-                raise ValueError(f"{files[n]}: 続きの無いページの後ろにまだファイルがある。ページは取得順に渡す")
-            return page
-        if need.tool == "get_session":
-            wanted = need.args.get("session_id")
-            for p in self._sessions:
-                session = self._read(need, p)
-                assert isinstance(session, results_mod.SessionDetail)
-                if session.id == wanted:
-                    return session
-        return None
-
-    @staticmethod
-    def _read(need: Need, path: Path) -> Body:
-        try:
-            return results_mod.read(need.tool, path.read_text(encoding="utf-8"), need.args)
-        except ValueError as e:
-            raise ValueError(f"{path}: {e}") from e
-
-    def rerun(self, needs: list[Need]) -> str:
-        return "append-file"
-
-
 def require_self_id(self_id: str | None) -> str:
     if not self_id:
         raise ValueError("自分の session id が決まらない（環境変数 CLAUDE_CODE_REMOTE_SESSION_ID か --self-id）。"
@@ -300,9 +246,6 @@ def require_self_id(self_id: str | None) -> str:
     return self_id
 
 
-def open_results(pages: list[Path], sessions: list[Path], children: Path | None, cursor: str | None,
-                 triggers: list[Path] | None = None) -> Results:
-    """結果の出どころを選ぶ。結果ファイルが渡されていればその予備の入口（`FileResults`）、無ければ記録（`TranscriptResults`）。"""
-    if pages or sessions or children or triggers:
-        return FileResults(pages, sessions, children, triggers)
+def open_results(cursor: str | None) -> TranscriptResults:
+    """このセッションの記録から結果を読む。`cursor` が無ければ、記録の最後のイベントを起点にする。"""
     return TranscriptResults.from_record(transcript.Record.read(current_session_id()), cursor)

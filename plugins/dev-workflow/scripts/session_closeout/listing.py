@@ -1,8 +1,9 @@
 """`counterpart` と `gate` と既定の締め（`closeout._solve`）が共有する、セッションの束の取り方。
 
-入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは引数で渡す）と、id を指して `get_session` で引く `read_session_details`（`gate` の記録の経路）。
-後者が `read_bundles` に畳まれないのは、`group` が行に課す絞り込み（issue / PR のタグ・リポ・アーカイブ・自分の除外）を記録の経路は通さないため
-（記録が指す id だけを確かめる。判断 0019）。足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方・束の確かめ方の規則はここの 1 か所に置く。
+入口は 2 つ。ページを読んで束ねる `read_bundles`（呼び手の違いは引数で渡す）と、id を指して `get_session` で引く `read_session_details`
+（`counterpart` が親・子を確かめるときと、`gate` の記録の経路）。
+後者はページを読まず指した id だけを引き、`group` が行に課す絞り込み（issue / PR のタグ・リポ・アーカイブ・自分の除外）は掛けない。
+要る呼び手が掛ける（`counterpart` は引いた詳細を `group` に通し、`gate` の記録の経路は通さない。判断 0019）。足りない結果は `Ask` を投げて頼む（→ loop.py）。ページの読み方・詳細の引き方・束の確かめ方の規則はここの 1 か所に置く。
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ from datetime import datetime
 from . import results as results_mod
 from .bundles import (LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS, TRUNCATED, Grouping, Page, Session, SourceRef, fill_session_context,
                       group, page_from, session_from, stop_reason, validate_buckets)
-from .loop import Ask, Need, Results, require
+from .loop import Ask, Need, TranscriptResults, require
 
 
-def _read_pages(results: Results, since: datetime | None, limit: int) -> tuple[list[Page], bool]:
+def _read_pages(results: TranscriptResults, since: datetime | None, limit: int) -> tuple[list[Page], bool]:
     """`list_sessions` のページを、続きが要らなくなるまで先頭から順に読む。打ち切りで止めたかも返す。足りなければ `Ask`。"""
     pages: list[Page] = []
     args: dict[str, object] = {"mine": True, "limit": limit}
@@ -31,7 +32,7 @@ def _read_pages(results: Results, since: datetime | None, limit: int) -> tuple[l
         args["after_id"] = pages[-1].last_id
 
 
-def read_bundles(results: Results, since: datetime | None, *, check_buckets: bool, self_id: str | None, issues: set[int] | None, repo: str,
+def read_bundles(results: TranscriptResults, since: datetime | None, *, check_buckets: bool, self_id: str | None, issues: set[int] | None, repo: str,
                  prs: set[int] | None = None, limit: int = LIST_SESSIONS_LIMIT) -> Grouping:
     """ページを読み、候補を `get_session` で確かめた束（`Grouping`）を返す。打ち切ったかどうかは `Grouping.truncated_after`。足りなければ `Ask`。
 
@@ -47,8 +48,8 @@ def read_bundles(results: Results, since: datetime | None, *, check_buckets: boo
     return grouping
 
 
-def read_session_details(results: Results, ids: list[str]) -> dict[str, Session]:
-    """id ごとに `get_session` の結果を引く（頼んだ id がキー。`status`・`revision` を持つので、役割は束と同じく revision で決められる。`gate` の記録の経路）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
+def read_session_details(results: TranscriptResults, ids: list[str]) -> dict[str, Session]:
+    """id ごとに `get_session` の結果を引く（頼んだ id がキー。`status`・`revision` を持つので、役割は束と同じく revision で決められる。束の絞り込みは掛けない）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
     found: dict[str, Session] = {}
     missing: list[Need] = []
     for sid in ids:
@@ -64,6 +65,6 @@ def read_session_details(results: Results, ids: list[str]) -> dict[str, Session]
     return found
 
 
-def _read_source_refs(results: Results, sessions: list[Session]) -> dict[str, SourceRef]:
+def _read_source_refs(results: TranscriptResults, sessions: list[Session]) -> dict[str, SourceRef]:
     """候補ごとに `get_session` の結果から（repo, revision）を引く。"""
     return {sid: SourceRef(d.repo_url, d.revision) for sid, d in read_session_details(results, [s.id for s in sessions]).items()}
