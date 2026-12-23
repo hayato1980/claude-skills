@@ -1,6 +1,8 @@
 # 0009: dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む
 
 > 節「追記（#74）」が挙げる PR を開くフローの一覧に、[判断 0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) で `writing-for-agents` を足した。一覧は 0023 を正とする。
+>
+> `tdd-seam-policy` の差し込み（シームの手順・レビュー dispatch と push 前コマンドの念押し）に、マージ済みの PR のブランチでは何も差し込まない例外を足した（節「追記（#570）」）。足した後の版を正とする。
 
 ## 決めたこと
 
