@@ -19,6 +19,7 @@
 - **ready 化後の push でも再実行されない。** 回し直すには「draft に戻す → 再度 ready」。
 - draft → ready の遷移で走る（`ready_for_review`）。`ready_wait_merge.sh` はこの run を待つ。最初から ready で開いた PR は `opened` で走る。
 - 止めるジョブは `test` だけ（`docs/agents/pr-merge-gate.md`）。
+- **ラベルを付けても CI は走り直さない。** `budget-raise` を使う PR は、下の「文脈サイズの予算」の順で進める。
 
 ## push 前に流すコマンド
 
@@ -28,4 +29,18 @@
 bash scripts/ci/check_all.sh
 ```
 
-経緯の検査とテストの検査は `origin/main` との差分を見る（`CHECK_DIFF_BASE` で変える。旧名 `CHECK_HISTORY_BASE` も受ける）。判断の番号検査に PR 番号を渡すときは `CHECK_PR_NUMBER`。
+経緯の検査とテストの検査は `origin/main` との差分を見る（`CHECK_DIFF_BASE` で変える。旧名 `CHECK_HISTORY_BASE` も受ける）。判断の番号検査と予算の検査に PR 番号を渡すときは `CHECK_PR_NUMBER`。
+
+## 文脈サイズの予算
+
+`check_all.sh` の `context-budget` は、手順書と hook の差し込み文の合計サイズが `main` の `.github/context-budget.json` の「予算 + 許容幅」を超えると落ちる（→ [判断 0024](../decisions/0024-context-size-budget-is-checked-against-the-base-branch.md)）。超えたら、まず対象の文を減らす。main への push では `HEAD` の予算と比べるので、並行した PR の増加が積み重なって超えると main が赤になる。
+
+⚠️ **ラベル `budget-raise` を付けるのはオーナー本人だけ。セッションは付けない**（付け外しもしない）。セッションはオーナーと同じアカウントで動くので、検査はセッションが付けたラベルを見分けられない。
+
+予算を上げる順:
+
+1. PR 本文に `budget-raise: +<バイト>` の行を 1 本だけ書き、同じ PR で `.github/context-budget.json` の `budget` を「`main` の値 + その量」にする（`tolerance` は変えない）。ラベルが有効になるまで `context-budget` は落ちる。落ちたのがこれだけなら、draft のまま push してよい。
+2. draft のまま、オーナーにラベル `budget-raise` を頼む。付くと、ワークフロー `record-budget-raise` がその時点の量を PR のコメントに控える。
+3. 控えのコメントが出てから `CHECK_PR_NUMBER=<番号> bash scripts/ci/check_all.sh` で確かめ、ready にする。ready の後にラベルが付いたら、draft に戻して再度 ready にする。
+
+ラベルの後で量の行を変えると、ラベルは無効になる。元の量に戻すか、オーナーがラベルを付け直す。

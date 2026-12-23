@@ -13,7 +13,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read # 判断の番号検査が開いている PR の変更ファイルを読む
+  pull-requests: read # 判断の番号検査が開いている PR の変更ファイルを、予算の検査が PR の本文・イベント・コメントを読む
 
 jobs:
   test:
@@ -36,7 +36,7 @@ jobs:
       - name: Run all checks
         run: bash scripts/ci/check_all.sh
         env:
-          # 経緯の検査は PR の差分だけを見る。main への push では外す。
+          # 経緯の検査などは PR の差分だけを見る。main への push では外す（予算の検査は HEAD の予算と比べる）。
           CHECK_DIFF_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'skip' }}
           CHECK_PR_NUMBER: ${{ github.event.pull_request.number }}
-          CHECK_GITHUB_TOKEN: ${{ github.token }} # 番号検査だけが読む
+          CHECK_GITHUB_TOKEN: ${{ github.token }} # 番号検査と予算の検査だけが読む

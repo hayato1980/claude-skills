@@ -15,6 +15,7 @@ CHECK_ACTION = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "act
 COMMENT_ACTION = REPO_ROOT / ".github" / "actions" / "draft-return-comment" / "action.yml"
 
 SLIM_LIMIT = 15
+RECORD = WORKFLOWS / "record-budget-raise.yml"
 
 
 def load(path: Path) -> dict[Any, Any]:
@@ -117,3 +118,17 @@ def test_workflow_call_descriptions_contain_no_template_expression() -> None:
     for path in (CHECK_ACTION, COMMENT_ACTION):
         for name, spec in load(path)["inputs"].items():
             assert "${{" not in str(spec.get("description", "")), f"{path.parent.name}.{name}"
+
+
+def test_the_budget_raise_is_recorded_from_the_default_branchs_code_only_when_that_label_is_added() -> None:
+    """PR のコードを checkout・実行せず、PR 本文をシェルに展開しない（判断 0024 の控え）。"""
+    doc = load(RECORD)
+    assert triggers(doc) == {"pull_request_target": {"types": ["labeled"]}}
+    assert doc["permissions"] == {"contents": "read", "pull-requests": "write"}
+    job = doc["jobs"]["record"]
+    assert job["if"] == "${{ github.event.label.name == 'budget-raise' }}"
+    checkout, run = job["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {"ref": "${{ github.event.repository.default_branch }}", "persist-credentials": False}
+    assert run["run"] == "python3 scripts/ci/check_context_budget.py record"
+    assert run["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}

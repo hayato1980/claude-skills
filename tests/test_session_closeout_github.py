@@ -44,7 +44,7 @@ def test_dispatch_records_are_read_from_the_comments_in_order() -> None:
 def test_dispatch_records_are_read_across_comment_pages() -> None:
     def comments(path: str) -> tuple[int, object]:
         if path.endswith("&page=1"):  # 満杯のページ → 続きを読む
-            return 200, [{"body": "x"}] * (github.COMMENTS_PER_PAGE - 1) + [{"body": RECORD}]
+            return 200, [{"body": "x"}] * (github.PER_PAGE - 1) + [{"body": RECORD}]
         return 200, [{"body": RECORD.replace("session_A", "session_B")}]
 
     with serve_routes({COMMENTS: comments}) as (api, _):

@@ -97,11 +97,40 @@ def test_decision_numbers_check_gets_the_pr_number_when_given(tmp_path: Path) ->
     assert "check_decision_numbers.py --root . --pr 42" in log.read_text(encoding="utf-8")
 
 
-def test_github_token_reaches_only_the_decision_numbers_check(tmp_path: Path) -> None:
+def test_github_token_reaches_only_the_checks_that_read_github(tmp_path: Path) -> None:
     env, log = fake_tools(tmp_path)
     run_check_all({**env, "CHECK_GITHUB_TOKEN": "secret"})
-    carrying = [line for line in log.read_text(encoding="utf-8").splitlines() if "GITHUB_TOKEN=secret" in line]
-    assert len(carrying) == 1 and "check_decision_numbers.py" in carrying[0], carrying
+    carrying = [line.split()[1] for line in log.read_text(encoding="utf-8").splitlines() if "GITHUB_TOKEN=secret" in line]
+    assert carrying == ["scripts/ci/check_decision_numbers.py", "scripts/ci/check_context_budget.py"], carrying
+
+
+def test_context_budget_check_gets_the_base_and_the_pr_number(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+
+    def budget_calls(extra: dict[str, str]) -> list[str]:
+        log.unlink(missing_ok=True)
+        run_check_all({**env, **extra})
+        return [line for line in log.read_text(encoding="utf-8").splitlines() if "check_context_budget.py" in line]
+
+    assert budget_calls({"CHECK_DIFF_BASE": "origin/develop", "CHECK_PR_NUMBER": "42"}) == [
+        "python scripts/ci/check_context_budget.py check --root . --base origin/develop --pr 42 [GITHUB_TOKEN=]"
+    ]
+    assert budget_calls({"CHECK_DIFF_BASE": "origin/develop"}) == [
+        "python scripts/ci/check_context_budget.py check --root . --base origin/develop [GITHUB_TOKEN=]"
+    ]
+    # main への push（skip）でも、合計は HEAD の予算と比べる。
+    assert budget_calls({"CHECK_DIFF_BASE": "skip", "CHECK_PR_NUMBER": ""}) == [
+        "python scripts/ci/check_context_budget.py check --root . --base HEAD [GITHUB_TOKEN=]"
+    ]
+
+
+def test_the_budget_check_reads_github_with_the_token_given_to_the_checks(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    (tmp_path / "bin" / "python").write_text(f'#!/bin/sh\necho "$1 [$GH_TOKEN,$GITHUB_TOKEN]" >> "{log}"\n', encoding="utf-8")
+    run_check_all({**env, "GH_TOKEN": "session", "CHECK_GITHUB_TOKEN": "given"})
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert "scripts/ci/check_context_budget.py [given,given]" in lines, lines
+    assert "scripts/ci/check_history_in_added_lines.py [session,]" in lines, "ほかの検査には渡さない"
 
 
 # --- 呼ぶ側と一覧の網羅 ---

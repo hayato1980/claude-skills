@@ -5,7 +5,7 @@
 --base との差分の追加行だけを見る。既存の行は見ない。
 対象:
   - plugins/*/skills/ の .md（手順書）
-  - plugins/*/hooks/ の .sh と plugins/*/scripts/pr_creation/ の .py（差し込み文を持つスクリプト。コメント行は除く）
+  - plugins/*/hooks/ の .sh・.py と plugins/*/scripts/pr_creation/ の .py（差し込み文を持つスクリプト。コメント行は除く）と .md（差し込み文）
 差分の中で別の場所へ動いただけの行（同じ文が削除側にもある）は見ない。
 
 終了コード: 0 = 該当なし / 1 = 経緯あり / 3 = 入力が読めない（--root が無い・--base が引けない）。
@@ -17,10 +17,10 @@ import argparse
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from git_diff import Change, changes
+from instruction_scope import scope_of
 
 REFERENCE = re.compile(r"(?:→|->)\s*#\d+|[（(]#\d+[）)]")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}|\d{4}年\d{1,2}月")
@@ -28,27 +28,6 @@ PHRASE = re.compile(r"以前は|で見つかった|例がある")
 FILE_NAME_WITH_DATE = re.compile(r"[\w./-]*\d{4}-\d{2}(?:-\d{2})?[\w./-]*\.md")
 COMMENT = re.compile(r"\s*#")
 HINT = "経緯は判断記録・research・issue へ移し、手順と理由 1 文だけを残す（判断 0021）"
-
-
-@dataclass(frozen=True)
-class Scope:
-    """検査の対象になるファイルの種類。"""
-
-    skips_comment_lines: bool  # スクリプトはコメント行（出力しない行）を除く。手順書は全行を見る
-
-
-def scope_of(path: str) -> Scope | None:
-    """検査の対象なら Scope、対象外なら None。"""
-    parts = PurePosixPath(path).parts
-    if len(parts) < 3 or parts[0] != "plugins":
-        return None
-    if parts[2] == "skills" and path.endswith(".md"):
-        return Scope(skips_comment_lines=False)
-    if parts[2] == "hooks" and path.endswith(".sh"):
-        return Scope(skips_comment_lines=True)
-    if parts[2:4] == ("scripts", "pr_creation") and path.endswith(".py"):
-        return Scope(skips_comment_lines=True)
-    return None
 
 
 def history_in(line: str) -> str | None:
@@ -76,7 +55,7 @@ def findings(diff: list[Change]) -> list[str]:
         scope = scope_of(path)
         if scope is None:
             continue
-        if scope.skips_comment_lines and (COMMENT.match(line) or not line.strip()):
+        if scope.is_script and (COMMENT.match(line) or not line.strip()):
             continue
         if removed[line] > 0:
             removed[line] -= 1
