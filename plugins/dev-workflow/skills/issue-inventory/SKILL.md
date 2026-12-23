@@ -1,6 +1,7 @@
 ---
 name: issue-inventory
 description: "open な issue を全件見渡し、緊急度×重要度で評価して「次に着手すべき 3〜5 件」と「片付けの提案（見送り・重複・クローズ）」を 1 回で出す。台帳は作らず、判断は issue 自身にラベルとコメントで残す。「issue を棚卸して」「次に何を着手すべきか」で発動。"
+argument-hint: "[観察の記録も読むほかのリポ owner/repo ...]"
 allowed-tools: Bash(gh api:*), Read
 ---
 
@@ -80,9 +81,9 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 対象を深く読み、重複と判断したものは既存の `duplicate` ラベル + 統合先へのコメント案を、見送りと判断したものは `deferred` ラベル + 理由コメント案を用意する（実際の書き込みは手順 7 の承認後）。
 
-### 6b. 観察 issue を見る
+### 6b. 観察の記録を見る
 
-手順 3 で除外した open の `observation` issue が 1 件でもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
+main の `docs/observations/`、手順 3 で除外した open の `observation` issue、オーナーが発動のときに名指ししたほかのリポの、どれか 1 つでもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
 
 ### 7. 出力する
 
@@ -95,8 +96,8 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 ## 2. 書き込み提案（承認後まとめて実行）
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
-   観察 issue: 格上げ（observation を外す）/ 60 日再発なしの close / 重複の統合
-   末尾: 現在 deferred が N 件、observation が M 件（手順 3 で除外した他のラベルも同様に件数を出す）
+   観察: 格上げ（起票）/ 60 日再発なしの削除 / 識別子の統一 / 観察 issue の移行 → ファイルの変更は 1 本の PR
+   末尾: 現在 deferred が N 件、観察の識別子が M 件、observation の issue が K 件（手順 3 で除外した他のラベルも同様に件数を出す）
 ```
 
 ---

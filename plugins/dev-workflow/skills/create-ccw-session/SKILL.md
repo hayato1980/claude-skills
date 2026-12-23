@@ -36,7 +36,7 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 
 **dispatch された子には、この節は当てはまらない。** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは子で、頼まれたフローをそのまま実行する。
 
-**親が自分で作業を始めてしまったとき:** 気づいた時点で止める。変更は捨てず PR にし、[`pr-without-issue.md`](./pr-without-issue.md) でレビューを dispatch する。「親が自分で始めた」という観察を issue に 1 件起票する。
+**親が自分で作業を始めてしまったとき:** 気づいた時点で止める。変更は捨てず PR にし、[`pr-without-issue.md`](./pr-without-issue.md) でレビューを dispatch する。「親が自分で始めた」という観察を、識別子 `parent-started-work` でその PR に記録する（→ [runbook「10. 観察を記録する」](../review-dialogue/runbook.md#10-観察を記録する)）。
 
 ## このスキルが読む、リポ固有の設定
 

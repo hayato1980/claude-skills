@@ -333,6 +333,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 4. PR 本文を書く前に、対象 issue のコメントを全件読む。本文に「未確認」「要確認」と書く項目は、コメントに確認済みの記録（オーナーの確認など）が無いかを先に探し、あればそれに従って書く。
 5. push するたびに（main の取り込みも含む）、PR 本文の各行が push 後の差分で言えるかを突き合わせ、食い違えば本文を直す。
 6. GitHub への書き込み（PR 作成・返信・コメントなど）が 403 `secondary rate limit` で拒否されたら、続けて再試行せず、review-dialogue の runbook の「二次レート制限で拒否されたとき（両側共通）」の節を引いて従う。
+7. 「1 回では弱いが、繰り返すなら実害」と気づいたら、review-dialogue の runbook の「10. 観察を記録する」の節を引き、`docs/observations/` に書いて作業の PR に含める。
 
 自分で `/code-review` は回さない。
 
@@ -439,7 +440,35 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 PR 本文を書く前と、push のたびに本文について守ることは、[hook が差し込む最低限](#hook-が差し込む最低限)に従う。
 
-1. **push の前に**、対象リポの `docs/agents/review-dialogue.md` の `## push 前に流すコマンド` を手元で流す。無ければ、CI の設定ファイルから同じコマンドを拾って流す。往復中の push には CI が走らない（対象リポの CI が ready 化でしか回らない場合）。
+1. **push の前に**、まだ書いていない観察があれば [手順 10](#10-観察を記録する) で書き、対象リポの `docs/agents/review-dialogue.md` の `## push 前に流すコマンド` を手元で流す。無ければ、CI の設定ファイルから同じコマンドを拾って流す。往復中の push には CI が走らない（対象リポの CI が ready 化でしか回らない場合）。
 2. **push の直後に** `scripts/ci/session_closeout.sh --plugin-root <根> body-check --pr <番号>` を流す。警告ごとに文の意味で確かめ、食い違いなら本文を直す（正しい文は直さない。0 件にするのが目的ではない）。終了コード 3 は検査が動かなかった印で、stderr の理由を直して流し直す。
 3. **`body-check` が見ない行（見るものは `--help` が正本）は、全部を自分で `git diff origin/main...HEAD` と突き合わせる。** 文の意味（「`x.py` は無変更」「〜を足した」の類）と、検査の形から外れる数値（テスト件数・サイズ・箇所数・Test plan・「突き合わせ」表）。
 4. 本文は `gh api -X PATCH repos/{owner}/{repo}/pulls/<番号> -f body=...` で直す。**スレッドに返信する前に、応答の `.body` に直したはずの行が入っているのを確かめる**（置換が空振りしても PATCH は成功を返す）。置換をスクリプトで組むなら、元の文言が見つからないときに非 0 で終わるようにする（`assert old in s`）。
+
+### 10. 観察を記録する
+
+観察は「1 回では弱いが、繰り返すなら実害」という気づき。作業中か往復中に気づいたら（レビューで分かったことも）、**修正側が**作業中のリポの `docs/observations/issue-<番号>.md` に 1 項目を足し、作業の変更と同じ push に載せる。プラグインについての観察も同じファイルに書く。
+
+- GitHub の issue・コメントにも、記録だけの PR・push にもしない。載せる push がもう無ければ記録しない。
+- issue を持たない PR は `docs/observations/pr-<PR 番号>.md`。PR を作った直後に書き、これだけを push してよい。
+
+ファイルには次の形の項目だけを並べる（棚卸しが機械的に数える）:
+
+```markdown
+## <識別子>
+
+- 日付: <YYYY-MM-DD>
+- セッション: <session_id>
+- PR: <#番号。まだ無ければ head ブランチ名>
+- 何が起きたか: <1〜3 文>
+```
+
+- **識別子**は、英小文字・数字・ハイフンで起きたことを表す句（`ci-red-misjudged-as-base` の形）。先に既存の識別子を見て、同じことが起きているならそれを使う。2 本目が出す観察 issue は、行頭の `issue-<番号>` が識別子:
+
+  ```bash
+  git fetch origin main && git grep -h '^## ' origin/main -- docs/observations | sort -u
+  gh api 'repos/{owner}/{repo}/issues?labels=observation&state=open&per_page=100' --jq '.[] | "issue-\(.number) \(.title)"'
+  ```
+
+- **1 つの PR で、同じ識別子の項目は 1 つだけ。** 項目の数が、起きた PR の数になる。
+- 公開リポのファイルには、利用側リポの名前・パス・ホスト名・業務ドメインの語を書かない。識別子には、どのリポでも書かない（公開の issue に写るため）。

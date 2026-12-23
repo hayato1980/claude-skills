@@ -43,6 +43,9 @@
    <根>/scripts/runbook_section.py <base>/runbook.md "9. push の前後に"
    <根>/scripts/runbook_section.py <base>/runbook.md "7. やらないこと"
 
+   # 繰り返すなら実害、と気づいた
+   <根>/scripts/runbook_section.py <base>/runbook.md "10. 観察を記録する"
+
    # 相手が来ない・チェックインを使い切った
    <根>/scripts/runbook_section.py <base>/runbook.md "相手が来ないとき"
    <根>/scripts/runbook_section.py <base>/runbook.md "6. チェックインを使い切っても thread が 0 なら人へ渡す"
