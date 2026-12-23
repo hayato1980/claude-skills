@@ -21,7 +21,7 @@ GitHub の読み書きには GH_TOKEN（または GITHUB_TOKEN）を使う。リ
   - 対象は判断 0021 の「対象」（instruction_scope.py）。
   - 手順書は全バイト。
   - スクリプトは、コメントと docstring を除いた行のうち非 ASCII を含むものの、行頭の空白を除いたバイト（差し込み文の近似）。
-    シェルのヒアドキュメントの中は出力する文なので、`#` 以降も数える。
+    文字列とシェルのヒアドキュメントの中は出力する文なので、そこの `#` はコメントにしない。
 
 終了コード: 0 = 予算内（`record` は投稿した） / 1 = 超過、または予算ファイルが認められる値でない / 3 = 入力が読めない・壊れている・GitHub に届かない。
 """
@@ -30,14 +30,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tokenize
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from collections.abc import Iterator
 from pathlib import Path
 
 from instruction_scope import scope_of
@@ -49,7 +51,6 @@ from session_closeout.github import RestGitHub, from_env
 
 BUDGET_FILE = ".github/context-budget.json"
 LABEL = "budget-raise"
-INLINE_COMMENT = re.compile(r"\s#")
 AMOUNT_LINE = re.compile(r"budget-raise:[ \t]*\+([0-9]+)[ \t]*")
 AMOUNT_FORM = f"{LABEL}: +<バイト>"
 RECORD_MARK = re.compile(r"<!-- context-budget-record: (\{.*?\}) -->")
@@ -72,17 +73,6 @@ class Budget:
 # --- 数える ---
 
 
-def _without_comment(line: str) -> str:
-    """行のコメントを落とす。`#` の前の引用符が閉じていれば、そこからがコメント。"""
-    if line.lstrip().startswith("#"):
-        return ""
-    for match in INLINE_COMMENT.finditer(line):
-        head = line[: match.start()]
-        if head.count('"') % 2 == 0 and head.count("'") % 2 == 0:
-            return head
-    return line
-
-
 def _docstring_lines(text: str) -> set[int]:
     lines: set[int] = set()
     for node in ast.walk(ast.parse(text)):
@@ -92,10 +82,11 @@ def _docstring_lines(text: str) -> set[int]:
     return lines
 
 
-def _shell_lines(lines: list[str]) -> Iterator[str]:
-    """コメントを落とした行の列。ヒアドキュメントの中の行は、そのまま返す。"""
+def _shell_lines(text: str) -> Iterator[str]:
+    """各行のコメントを落とした列。引用符とヒアドキュメントの中の `#` は残す。"""
+    nest: list[str] = []  # 閉じていない `'`・`$'`・`"`・`(`（`$(` を含む）。行をまたぐ
     pending: list[tuple[str, bool]] = []  # 閉じていないヒアドキュメントの (区切りの語, `<<-` か)
-    for line in lines:
+    for line in text.split("\n"):
         if pending:
             word, strips_tabs = pending[0]
             if (line.lstrip("\t") if strips_tabs else line) == word:
@@ -103,15 +94,49 @@ def _shell_lines(lines: list[str]) -> Iterator[str]:
             else:
                 yield line
             continue
-        code = _without_comment(line)
-        pending = [(m.group(3), m.group(1) == "-") for m in HEREDOC.finditer(code)]
-        yield code
+        end, i = len(line), 0
+        while i < len(line):
+            char, top = line[i], nest[-1] if nest else ""
+            if top == "'":
+                if char == "'":
+                    nest.pop()
+            elif char == "\\":
+                i += 1
+            elif top == "$'":
+                if char == "'":
+                    nest.pop()
+            elif line.startswith("$(", i):
+                nest.append("(")
+                i += 1
+            elif top == '"':
+                if char == '"':
+                    nest.pop()
+            elif char == "#" and (i == 0 or line[i - 1] in " \t;&|()"):
+                end = i
+                break
+            elif line.startswith("$'", i):
+                nest.append("$'")
+                i += 1
+            elif char in ("'", '"', "("):
+                nest.append(char)
+            elif char == ")" and top == "(":
+                nest.pop()
+            elif heredoc := HEREDOC.match(line, i):
+                pending.append((heredoc.group(3), heredoc.group(1) == "-"))
+                i = heredoc.end() - 1
+            i += 1
+        yield line[:end]
 
 
 def _python_lines(text: str) -> Iterator[str]:
-    """コメントと docstring を落とした行の列。"""
-    skipped = _docstring_lines(text)
-    return (_without_comment(line) for number, line in enumerate(text.split("\n"), 1) if number not in skipped)
+    """コメントと docstring を落とした行の列。文字列の中の `#` は残す。"""
+    skipped = _docstring_lines(text)  # 構文が壊れていれば、ここで SyntaxError
+    lines = text.split("\n")
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            row, column = token.start
+            lines[row - 1] = lines[row - 1][:column]
+    return (line for number, line in enumerate(lines, 1) if number not in skipped)
 
 
 def size_of(rel: str, data: bytes) -> int:
@@ -122,7 +147,7 @@ def size_of(rel: str, data: bytes) -> int:
     if not scope.is_script:
         return len(data)
     text = data.decode("utf-8")
-    lines = _python_lines(text) if rel.endswith(".py") else _shell_lines(text.split("\n"))
+    lines = _python_lines(text) if rel.endswith(".py") else _shell_lines(text)
     return sum(len(code.encode()) for line in lines if not (code := line.strip()).isascii())
 
 
