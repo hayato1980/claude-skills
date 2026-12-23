@@ -17,18 +17,18 @@ def default_self_id() -> str | None:
     return normalize_session_id(raw) if raw else None
 
 
-def git_in_repo(*args: str) -> str:
-    """対象リポで `git <args>` を流した標準出力。失敗は `ValueError`（標準エラーつき）。
+def git_in_repo(*args: str, ok_codes: tuple[int, ...] = (0,)) -> str:
+    """対象リポで `git <args>` を流した標準出力。`ok_codes` に無い終了コードは `ValueError`（標準エラーつき）。UTF-8 でないバイトは置換文字にする。
 
     中継が SESSION_CLOSEOUT_REPO_ROOT で対象リポを渡す（cwd は変えない: 引数の相対パスを保つため）。
     """
     root = os.environ.get("SESSION_CLOSEOUT_REPO_ROOT")
     cmd = ["git", *(["-C", root] if root else []), *args]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     except OSError as e:
         raise ValueError(f"git {' '.join(args)} を流せない: {e}") from e
-    if result.returncode != 0:
+    if result.returncode not in ok_codes:
         raise ValueError(f"git {' '.join(args)} が失敗: {result.stderr.strip()}")
     return result.stdout
 
