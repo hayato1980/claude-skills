@@ -597,6 +597,16 @@ def test_the_fixers_first_close_on_a_pr_does_not_poke_a_reviewer_that_has_only_j
     assert not any(line.startswith(("call ", "do create_trigger")) for line in out)
 
 
+def test_the_fixers_first_close_says_why_nobody_is_poked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """最初の `close` の `none` は仕様。相手を引けなかった `none` と読み分けられる `次:` 行を出す（#399）。"""
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
+    assert (rc, out[0]) == (0, "none")
+    step = next_steps(err)[0]
+    assert "最初の `close`" in step and "相手を探さず" in step and "R1 の投稿後" in step and "相手はいない" not in step
+
+
 def test_a_first_close_on_another_pr_does_not_count_as_this_prs_earlier_round(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_other", pr=9), START])
@@ -676,9 +686,9 @@ def test_close_says_to_call_the_do_lines_in_order_unchanged(tmp_path: Path, monk
 
 def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                      capsys: pytest.CaptureFixture[str]) -> None:
-    write_transcript(tmp_path, monkeypatch, _no_counterpart([], {}))
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_old"), *_no_counterpart([], {})])  # 前のラウンドがあるので相手を引く
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
-    assert rc == 0 and out[0] == "none"
+    assert rc == 0 and out[1] == "none"
     steps = next_steps(err)
     assert len(steps) == 3 and "ポークは飛ばす" in steps[0] and "引数のまま" in steps[1] and "next-checkin" in steps[2]
 
