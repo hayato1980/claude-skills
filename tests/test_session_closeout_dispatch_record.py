@@ -5,12 +5,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from call_answerer import Detail, answer_calls
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 from stub_github import StubGitHub, gate_github
@@ -18,6 +18,8 @@ from stub_github import StubGitHub, gate_github
 from session_closeout.__main__ import main
 from session_closeout.bundles import issue_branch
 from session_closeout.dispatch_record import DispatchRecord, parse
+
+pytestmark = pytest.mark.usefixtures("record")
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -45,10 +47,8 @@ def _session_body(sid: str, *, archived: bool = False, revision: str | None = No
             "session_context": {"sources": [{"git_repository": repo}]}}
 
 
-def _detail(tmp_path: Path, sid: str, *, archived: bool = False, revision: str | None = None) -> Path:
-    p = tmp_path / f"{sid}.json"
-    p.write_text(json.dumps(_session_body(sid, archived=archived, revision=revision)), encoding="utf-8")
-    return p
+def _detail(sid: str, *, archived: bool = False, revision: str | None = None) -> Detail:
+    return Detail(_session_body(sid, archived=archived, revision=revision))
 
 
 def _recorded(*records: DispatchRecord) -> StubGitHub:
@@ -59,24 +59,21 @@ def _gate_args(flow: str) -> list[str]:
     return ["gate", "--repo", REPO, "--issue", str(ISSUE), "--flow", flow, "--since", "2026-12-01T00:00:00Z"]
 
 
-def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Path) -> tuple[int, list[str]]:
-    args = _gate_args(flow)
-    for d in details:
-        args += ["--session", str(d)]
-    rc = main(args, github=github)
+def _gate(capsys: pytest.CaptureFixture[str], flow: str, github: StubGitHub, *details: Detail) -> tuple[int, list[str]]:
+    rc = answer_calls(capsys, [*_gate_args(flow), *details], github=github)
     return rc, capsys.readouterr().out.splitlines()
 
 
-def test_recorded_running_session_stops_without_asking_for_the_session_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_recorded_running_session_stops_without_asking_for_the_session_list(capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("session_A", "tdd", "2026-12-14T00:00:00Z"))
-    rc, out = _gate(capsys, "tdd", github, _detail(tmp_path, "session_A"))
+    rc, out = _gate(capsys, "tdd", github, _detail("session_A"))
     assert rc == EXIT_STOP
     assert out[0].startswith("stop duplicate-session ") and "session_A" in out[0]
 
 
-def test_recorded_session_that_is_archived_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_recorded_session_that_is_archived_passes(capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("session_A", "tdd", "2026-12-14T00:00:00Z"))
-    assert _gate(capsys, "tdd", github, _detail(tmp_path, "session_A", archived=True)) == (0, ["pass"])
+    assert _gate(capsys, "tdd", github, _detail("session_A", archived=True)) == (0, ["pass"])
 
 
 def test_only_the_recorded_ids_are_checked_with_get_session(
@@ -129,9 +126,9 @@ def test_without_records_the_session_list_is_read_as_before(
     assert out[0].startswith("call list_sessions ")
 
 
-def test_recorded_session_of_this_very_session_is_not_a_duplicate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_recorded_session_of_this_very_session_is_not_a_duplicate(capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("cse_me", "tdd", "t"))
-    assert _gate(capsys, "tdd", github, _detail(tmp_path, "cse_me")) == (0, ["pass"])
+    assert _gate(capsys, "tdd", github, _detail("cse_me")) == (0, ["pass"])
 
 
 @pytest.mark.parametrize(("recorded", "revision", "dispatching", "stops"), [
@@ -145,17 +142,17 @@ def test_recorded_session_of_this_very_session_is_not_a_duplicate(tmp_path: Path
     ("review-dialogue", "main", "tdd", True),  # 記録はレビューのフロー語だが、revision は別＝push する側
     ("tdd", ISSUE_BRANCH, "tdd", True),  # 同じフロー語なら、revision がレビュー側でも重複
 ])
-def test_which_recorded_session_blocks_which_dispatch(tmp_path: Path, capsys: pytest.CaptureFixture[str], recorded: str,
+def test_which_recorded_session_blocks_which_dispatch(capsys: pytest.CaptureFixture[str], recorded: str,
                                                       revision: str | None, dispatching: str, stops: bool) -> None:
     github = _recorded(DispatchRecord("session_A", recorded, "t"))
-    rc, out = _gate(capsys, dispatching, github, _detail(tmp_path, "session_A", revision=revision))
+    rc, out = _gate(capsys, dispatching, github, _detail("session_A", revision=revision))
     assert (rc == EXIT_STOP) is stops
     assert stops or out == ["pass"]
 
 
-def test_allow_duplicate_still_lets_a_recorded_duplicate_through(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_allow_duplicate_still_lets_a_recorded_duplicate_through(capsys: pytest.CaptureFixture[str]) -> None:
     github = _recorded(DispatchRecord("session_A", "tdd", "t"))
-    rc = main([*_gate_args("tdd"), "--allow-duplicate", "--session", str(_detail(tmp_path, "session_unrelated"))], github=github)  # 記録の id を確かめる呼び足しも頼まない
+    rc = answer_calls(capsys, [*_gate_args("tdd"), "--allow-duplicate", _detail("session_unrelated")], github=github)  # 記録の id を確かめる呼び足しも頼まない
     assert (rc, capsys.readouterr().out.splitlines()) == (0, ["pass"])
 
 

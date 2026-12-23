@@ -1,9 +1,8 @@
 """`self-archive`: retro-closeout が自分をアーカイブしてよいかを判定する。
 
-既定ではセッションの記録（jsonl）から `list_triggers` の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも同じ）。
-結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備（取得順。保存ファイルの `{"ccr":…}` の封筒つきでも素の JSON でも読む）。
+セッションの記録（jsonl）から `list_triggers` の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも同じ）。
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
-呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
+呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <uuid>`。
 残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `--pr` の往復の予約ではない（名前の規則は triggers.py）。
 終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自分をアーカイブ対象にしない）。
 """
@@ -11,16 +10,15 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 from . import results as results_mod
 from .bundles import LIST_TRIGGERS_LIMIT
 from .triggers import is_roundtrip
 from .launch import Env, declare_common, launch
-from .loop import Need, Results, Solve, Verdict, open_results, require
+from .loop import Need, Solve, TranscriptResults, Verdict, open_results, require
 
 
-def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
+def read_trigger_pages(results: TranscriptResults) -> list[results_mod.TriggersPage]:
     """`list_triggers` のページを、続きが無くなるまで先頭から順に読む。足りなければ `Ask`。"""
     pages: list[results_mod.TriggersPage] = []
     args: dict[str, object] = {"enabled": True, "limit": LIST_TRIGGERS_LIMIT}
@@ -34,7 +32,7 @@ def read_trigger_pages(results: Results) -> list[results_mod.TriggersPage]:
         args["cursor"] = body.next_cursor
 
 
-def solve(results: Results, pr: int, self_id: str) -> Verdict:
+def solve(results: TranscriptResults, pr: int, self_id: str) -> Verdict:
     kept: list[str] = []
     for page in read_trigger_pages(results):
         for trigger in page.data:
@@ -47,14 +45,13 @@ def solve(results: Results, pr: int, self_id: str) -> Verdict:
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="session_closeout.sh self-archive", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pages", nargs="*", type=Path, help="list_triggers の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--pr", type=int, required=True, help="いま締める PR の番号")
     declare_common(ap, repo=False)
     args = ap.parse_args(argv)
 
-    def setup(env: Env) -> tuple[Results, Solve]:
+    def setup(env: Env) -> tuple[TranscriptResults, Solve]:
         self_id = env.required_self_id  # 決まらないときの handoff に `note` が付くよう、`setup` の中で読む
-        results = open_results(pages=[], sessions=[], children=None, cursor=args.cursor, triggers=args.pages)
+        results = open_results(args.cursor)
         return results, lambda r: solve(r, args.pr, self_id)
 
     return launch(args, setup, note="。判定できないので、自分はアーカイブ対象にしない。")

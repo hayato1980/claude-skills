@@ -20,7 +20,7 @@ def default_self_id() -> str | None:
 def git_in_repo(*args: str) -> str:
     """対象リポで `git <args>` を流した標準出力。失敗は `ValueError`（標準エラーつき）。
 
-    中継が SESSION_CLOSEOUT_REPO_ROOT で対象リポを渡す（cwd は変えない: 結果ファイルの相対パスを保つため）。
+    中継が SESSION_CLOSEOUT_REPO_ROOT で対象リポを渡す（cwd は変えない: 引数の相対パスを保つため）。
     """
     root = os.environ.get("SESSION_CLOSEOUT_REPO_ROOT")
     cmd = ["git", *(["-C", root] if root else []), *args]
@@ -44,5 +44,5 @@ def default_repo() -> str:
 def current_session_id() -> str:
     session_id = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not session_id:
-        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ。結果ファイルを渡す予備の入口もある）")
+        raise ValueError("環境変数 CLAUDE_CODE_SESSION_ID が未設定（セッションの中で呼ぶ）")
     return session_id

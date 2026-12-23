@@ -1,4 +1,4 @@
-"""`session_closeout counterpart`（記録モード）: 記録（jsonl）から結果を読み、足りなければ `call` 行で呼び足しを頼む。
+"""`session_closeout counterpart` の呼び足し: 記録（jsonl）から結果を読み、足りなければ `call` 行で呼び足しを頼む。
 
 終了コード 2 = 呼び足しが要る / 0 = 判定 / 1 = 人へ渡す。stdout の行頭の語は `call` / `rerun` / `found` / `none` / `ambiguous`。
 """

@@ -1,4 +1,4 @@
-"""`list_sessions` の結果ファイルを読み、issue ごとの束に分ける。ネットワークには触らない。"""
+"""`list_sessions` の結果を読み、issue ごとの束に分ける。ネットワークには触らない。"""
 
 from __future__ import annotations
 

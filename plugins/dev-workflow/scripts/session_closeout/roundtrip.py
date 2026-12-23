@@ -33,7 +33,7 @@ from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
 from .round_facts import NoCheckin, RoundFacts
-from .loop import ROUNDTRIP_STEPS, Handoff, Need, Results, Solve, TranscriptResults, require, steps_for
+from .loop import ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 POKE_DELAY = timedelta(minutes=2)
@@ -77,7 +77,7 @@ def _poke_args(pr: int, role: str, partner_id: str, now: datetime, prompt: str) 
             "initiation": "own_followup", "prompt": prompt}
 
 
-def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
+def _poke_line(results: TranscriptResults, o: Options, pr: int, role: str, now: datetime, prompt: str) -> str:
     """相手を引いてポークの `do` 行を返す（相手が居なければ `none`）。`close` と `end --merged` が共有する（相手の規則は counterpart.py）。"""
     verdict = solve_counterpart(results, o)
     if verdict.kind == "ambiguous":
@@ -85,7 +85,7 @@ def _poke_line(results: Results, o: Options, pr: int, role: str, now: datetime, 
     return "none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now, prompt))
 
 
-def close(results: Results, facts: RoundFacts, o: Options | None, role: str, now: datetime) -> Plan:
+def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, role: str, now: datetime) -> Plan:
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     pr = facts.pr
     if o is None:
@@ -115,7 +115,7 @@ def end(facts: RoundFacts, now: datetime) -> Plan:
     return Plan((*head, *_outside_rule(facts, now)))
 
 
-def end_merged(results: Results, facts: RoundFacts, o: Options, now: datetime) -> Plan:
+def end_merged(results: TranscriptResults, facts: RoundFacts, o: Options, now: datetime) -> Plan:
     """マージ後の閉じ方（レビュー側）: 修正側を retro-closeout でポークし、自分のチェックインを消す。"""
     pr = facts.pr
     prompt = MERGED_PROMPT.format(pr=pr)
@@ -129,7 +129,7 @@ def _hold(facts: RoundFacts, line: str) -> Plan:
     return Plan((*_delete_own_checkin(facts), line))
 
 
-def wait(results: Results, facts: RoundFacts, role: str, now: datetime, owner_hold: Callable[[], str | None],
+def wait(results: TranscriptResults, facts: RoundFacts, role: str, now: datetime, owner_hold: Callable[[], str | None],
          count_open_threads: Callable[[], int]) -> Plan:
     """オーナー待ちなら hold、でなければ相手を待つ判定。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。"""
     try:
@@ -143,7 +143,7 @@ def wait(results: Results, facts: RoundFacts, role: str, now: datetime, owner_ho
     return _hold(facts, hold) if hold else _wait_partner(results, facts, role, now, count_open_threads)
 
 
-def _wait_partner(results: Results, facts: RoundFacts, role: str, now: datetime, count_open_threads: Callable[[], int]) -> Plan:
+def _wait_partner(results: TranscriptResults, facts: RoundFacts, role: str, now: datetime, count_open_threads: Callable[[], int]) -> Plan:
     pr = facts.pr
     step = facts.last_step()
     last = facts.last_poke
@@ -199,7 +199,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     declare_common(ap)
     args = ap.parse_args(argv)
 
-    def setup(env: Env) -> tuple[Results, Solve]:
+    def setup(env: Env) -> tuple[TranscriptResults, Solve]:
         self_id = env.required_self_id
         now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(timezone.utc)
         record = transcript.Record.read(current_session_id())
@@ -212,7 +212,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         if args.merged and (args.action != "end" or args.role != "reviewer"):
             raise ValueError("--merged は `end` をレビュー側（--role reviewer）で呼ぶときだけ付ける")
         def options(want: str) -> Options:  # 相手を引く側（`close` と `end --merged`）だけが組む。対象の指定が足りなければここで ValueError
-            return Options(want=want, target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id, auto=True)
+            return Options(want=want, target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id)
 
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, facts, None, args.role, now)

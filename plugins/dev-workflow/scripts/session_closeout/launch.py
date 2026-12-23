@@ -1,6 +1,6 @@
 """サブコマンド共通の起動: `--self-id` / `--repo` / `--cursor` の宣言、自分の id とリポの決め方、handoff の出し方。
 
-各サブコマンドは自分の引数と `setup`（結果の出どころと `solve` を返す）だけを持つ（issue #282）。
+各サブコマンドは自分の引数と `setup`（記録の読みと `solve` を返す）だけを持つ（issue #282）。
 入力・通信の失敗は標準エラーに出して終了コード 1（`EXIT_HANDOFF`）。`call` / `rerun` / 終了コードの interface は loop.py のまま（判断 0018）。
 """
 
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .environment import default_repo, default_self_id
-from .loop import HANDOFF_ERRORS, Results, Solve, drive, hand_off, require_self_id
+from .loop import HANDOFF_ERRORS, Solve, TranscriptResults, drive, hand_off, require_self_id
 
 CURSOR_HELP = "記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）"
 
@@ -40,8 +40,8 @@ def declare_common(ap: argparse.ArgumentParser, *, repo: bool = True, self_id_he
     ap.add_argument("--cursor", help=CURSOR_HELP)
 
 
-def launch(args: argparse.Namespace, setup: Callable[[Env], tuple[Results, Solve]], *, note: str = "", with_verdict_steps: bool = False) -> int:
-    """`setup` で結果の出どころと `solve` を得て `drive` する。失敗は、`setup` でも `solve` でも handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。"""
+def launch(args: argparse.Namespace, setup: Callable[[Env], tuple[TranscriptResults, Solve]], *, note: str = "", with_verdict_steps: bool = False) -> int:
+    """`setup` で記録の読みと `solve` を得て `drive` する。失敗は、`setup` でも `solve` でも handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。"""
     try:
         results, solve = setup(Env(args.self_id, getattr(args, "repo", None)))
     except HANDOFF_ERRORS as e:

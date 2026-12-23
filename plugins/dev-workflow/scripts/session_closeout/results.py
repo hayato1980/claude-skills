@@ -152,10 +152,6 @@ class SessionsPage:
     has_more: bool
     last_id: str | None
 
-    @property
-    def continues(self) -> bool:
-        return self.has_more
-
 
 @dataclass(frozen=True)
 class SessionDetail:
@@ -182,7 +178,7 @@ class TriggersPage:
 
 def read_sessions(text: str, *, children: bool = False) -> SessionsPage:
     """`list_sessions` の結果。`data` の無い結果は、子の無いセッションからの `children=true` のときだけ空として読む（#127 / #141）。
-    それ以外で読まないのは、取り違えたファイルや壊れた一覧を「空の最終ページ」と読まないため。行の `id` も、ファイル名が付くようにここで確かめる。"""
+    それ以外で読まないのは、取り違えた結果や壊れた一覧を「空の最終ページ」と読まないため。行の `id` もここで確かめる。"""
     body = _body(text, "list_sessions")
     if "data" not in body and not children:
         raise ValueError(f"list_sessions の結果として読めない: data キーが無い (keys={sorted(body)})")
@@ -216,10 +212,6 @@ def read_triggers(text: str) -> TriggersPage:
     if not isinstance(body.get("data"), list):
         raise ValueError("list_triggers の結果として読めない: data の配列が無い")
     return TriggersPage(data=body["data"], has_more=bool(body.get("has_more")), next_cursor=body.get("next_cursor"))
-
-
-# ページを持つ型。足すときはここに加え、その型に `continues`（続きがあるか）を持たせる。
-PagedBody = SessionsPage | TriggersPage
 
 
 @dataclass(frozen=True)

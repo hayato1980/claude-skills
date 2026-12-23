@@ -1,8 +1,7 @@
 """`gate`: issue を子のセッションへ dispatch してよいかを判定する（create-ccw-session の dispatch する前の門）。
 
-既定ではセッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも `get_session` も同じ）。
-結果ファイルを渡す入口は、記録を読めないとき（サブエージェントの中など）の予備。
-標準出力: 通るなら `pass`。止まるなら 1 行ずつ `stop <コード> <理由>`（複数の理由が重なれば全部出す）。呼び足しは `call <tool> <json>` と `rerun --cursor <uuid>`（ファイル渡しは `append-file`）。
+セッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも `get_session` も同じ）。
+標準出力: 通るなら `pass`。止まるなら 1 行ずつ `stop <コード> <理由>`（複数の理由が重なれば全部出す）。呼び足しは `call <tool> <json>` と `rerun --cursor <uuid>`。
 終了コード: 0 = 通る / 4 = 止まる / 2 = 呼び足しが要る / 1 = 入力・通信の失敗・人へ渡す。
 `--since` を渡さなければ、対象の issue（PR 番号でも同じ）の `created_at` を GitHub の REST から取る。
 """
@@ -22,7 +21,7 @@ from .dispatch_record import DispatchRecord
 from .judge import IssueState
 from .port import GitHub
 from .launch import Env, declare_common, launch
-from .loop import Results, Solve, Stop, Verdict, open_results
+from .loop import Solve, Stop, TranscriptResults, Verdict, open_results
 
 # 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
@@ -71,7 +70,7 @@ class Options:
     records: tuple[DispatchRecord, ...] = ()  # issue に残された dispatch の記録。あれば一覧の代わりに読む
 
 
-def solve(results: Results, o: Options) -> Verdict | Stop:
+def solve(results: TranscriptResults, o: Options) -> Verdict | Stop:
     if o.allow_duplicate:
         # 重複は通すと決まっているので、セッションを確かめる呼び足しも頼まない。
         return _verdict(_stops(o, []))
@@ -108,7 +107,7 @@ def _listed_duplicates(sessions: list[Session], o: Options) -> list[str]:
     return [_duplicate_line(o, s.id, bucket_short(s.bucket)) for s in sessions if _blocks(o, o.flow in s.tags, _pushes(o, s))]
 
 
-def _recorded_duplicates(results: Results, o: Options) -> list[str]:
+def _recorded_duplicates(results: TranscriptResults, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
     sessions = read_session_details(results, [r.session_id for r in recorded])
     return [_duplicate_line(o, r.session_id, "記録あり") for r in recorded
@@ -135,20 +134,18 @@ def _stops(o: Options, duplicates: list[str]) -> list[str]:
 def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     """`make_github` は対象リポ（owner/repo）に束縛した GitHub の port を作る（入口が渡す。GitHub に触るのは入口側）。"""
     ap = argparse.ArgumentParser(prog="session_closeout.sh gate", description=__doc__)
-    ap.add_argument("pages", nargs="*", type=Path, help="list_sessions の結果ファイル（取得順）。記録を読めないときの予備。渡さなければ記録から読む")
     ap.add_argument("--issue", type=int, required=True, help="dispatch する issue 番号")
     ap.add_argument("--flow", required=True, help="フロー語（プラグイン名の接頭辞なし）")
     ap.add_argument("--allow-spec", action="store_true",
                     help="マージ済み PR を持つ open な issue（spec の形）をオーナーが「このまま dispatch する」と明示したとき")
     ap.add_argument("--allow-duplicate", action="store_true",
                     help="同じ issue の重複セッション（修正側＝push する側、またはレビューの同じフロー）が走っていると聞いたうえで、オーナーが「そのまま進める」と明示したとき")
-    ap.add_argument("--session", action="append", type=Path, default=[], help="get_session の結果ファイル（予備）")
     ap.add_argument("--since", help="dispatch する issue の作成時刻（ISO 8601）の上書き。無ければ GitHub の issue の `created_at` を使う。"
                     "読んだ最も古い行がこれより前に届いたら、続きのページを読まずに判定する（重複セッションは issue より前には作られない）")
     declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)
 
-    def setup(env: Env) -> tuple[Results, Solve]:
+    def setup(env: Env) -> tuple[TranscriptResults, Solve]:
         since = parse_timestamp(args.since) if args.since else None
         # dispatch の記録（コメント）は、`--since` があっても読む（記録を読むのは `gate` だけ）。
         self_id, repo = env.required_self_id, env.repo
@@ -156,7 +153,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         state = github.issue(args.issue)
         if since is None and state.created_at:
             since = parse_timestamp(state.created_at)
-        results = open_results(args.pages, args.session, None, args.cursor)
+        results = open_results(args.cursor)
         # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
         spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
         o = Options(args.issue, args.flow, repo, self_id, since, args.allow_duplicate, spec_state, github.dispatch_records(args.issue))

@@ -1,4 +1,4 @@
-"""bundles: list_sessions の結果ファイルの読み取りと束ね。"""
+"""bundles: list_sessions の結果の読み取りと束ね。"""
 
 from __future__ import annotations
 
