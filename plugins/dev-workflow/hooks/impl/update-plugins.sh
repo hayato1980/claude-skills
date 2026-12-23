@@ -5,8 +5,8 @@
 #
 # クラウド環境の Setup script の結果はキャッシュされるので、セッションは古い版で起動しうる（#234）。
 # 起動時に `marketplace update` → `plugin update` を走らせ、終わるのを待ってから、このプロセスが
-# 読み込んだ版（CLAUDE_PLUGIN_ROOT）と installed_plugins.json の installPath を比べる。違えば、
-# 新しい版の置き場所を SessionStart の additionalContext で渡す。
+# 読み込んだ版（CLAUDE_PLUGIN_ROOT）と installed_plugins.json の installPath を比べる。installPath の版が
+# 後に取り込まれたものなら、その置き場所を SessionStart の additionalContext で渡す。
 #
 # - 更新だけを行う。`marketplace add` / `install` はしない（入っているから hook が動いている）。
 # - 更新対象は、対象リポの docs/agents/plugin-update.md の見出し `## 更新するプラグイン` の下の
