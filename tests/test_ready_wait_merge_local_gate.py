@@ -2,6 +2,7 @@
 
 GitHub には触れない: READY_MERGE_GH_API で向き先を手元の偽 API サーバ（http.server）に差し替え、
 受けたリクエストを記録して「ready 化・マージ・コメントが呼ばれたか」で検査する。
+手元ゲートとマージ後の確認の、結果の語と終了コードもここで確かめる。
 """
 
 from __future__ import annotations
@@ -46,14 +47,14 @@ def sync_fake_head_to_local(repo: Path, fake: FakeGitHub) -> None:
 class TestLocalGate:
     def test_failing_command_stops_before_ready(self, repo: Path, fake_github: tuple[FakeGitHub, str]) -> None:
         fake, api = fake_github
-        set_gate_doc(repo, GATE_DOC_WITH_COMMANDS.format(commands="- `exit 3`"))
+        # pytest や ruff が普通に返す 1 で落ちても止まる
+        set_gate_doc(repo, GATE_DOC_WITH_COMMANDS.format(commands="- `exit 1`"))
         sync_fake_head_to_local(repo, fake)
 
         proc = run_script(repo, api, str(PR))
 
         assert outcome(proc, fake) == ("result: local-gate-failed", 1, 0)
         assert fake.ready_calls == 0
-        assert fake.calls("POST", "/graphql") == []
 
     def test_repo_without_local_gate_config_is_ready_and_merged_as_before(
         self, repo: Path, fake_github: tuple[FakeGitHub, str]

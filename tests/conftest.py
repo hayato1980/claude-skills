@@ -41,9 +41,10 @@ UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
 # 利用側（`agent_doc.sh`・`agent_doc.py`・`check_agent_headings.py`）が `runbook_section.lines` の規則でフェンスを読むことを確かめる代表。
 # 開き・閉じの組の細部は test_runbook_section.py が持つ。
 # 閉じる組: 開きと閉じの後ろの行はフェンスの外に戻る。
-CLOSING_FENCES = (pytest.param("~~~", "~~~", id="tilde"),)
+CLOSING_FENCES = (pytest.param("   ~~~", "   ~~~~~", id="tilde-indent-3-close-longer"),)
 # 閉じない・開かない組: (開き, 閉じのつもりの行, その後ろの行がフェンスの中に隠れるか)。
 NON_CLOSING_FENCES = (
+    pytest.param("```", "~~~", True, id="other-char-does-not-close"),
     pytest.param("````", "```", True, id="shorter-does-not-close"),
     pytest.param("    ```", "    ```", False, id="indent-4-is-not-a-fence"),
 )

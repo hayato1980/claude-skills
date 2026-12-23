@@ -293,12 +293,7 @@ def test_while_another_update_holds_the_lock_it_waits_for_it_and_then_notifies(t
 def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
     # 別の更新が installPath を新しい版にしたあと、ロックを握ったまま終わらない。時間切れを「更新完了」と
     # 扱うと版の食い違いの通知が出るので、通知が出ないことで見分ける。
-    cfg = tmp_path / "cfg"
-    cache = cfg / "plugins" / "cache" / "hayato" / "dev-workflow"
-    (cache / NEW_ROOT_NAME / "skills").mkdir(parents=True)
-    (cfg / "plugins" / "installed_plugins.json").write_text(
-        json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(cache / NEW_ROOT_NAME)}]}}),
-    )
+    install(tmp_path, NEW_ROOT_NAME)
     # 親が完了印を見る間隔（`sleep 0.1`）だけを伸ばし、子のロック待ち（1 秒）より親の待ちを確実に長くする。
     (tmp_path / "bin").mkdir()
     slow_sleep = tmp_path / "bin" / "sleep"
@@ -313,7 +308,7 @@ def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
         time.sleep(0.2)
         proc, _ = run(
             tmp_path, foreground=False,
-            extra_env={"CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PLUGIN_ROOT": str(cache / OLD_ROOT_NAME),
+            extra_env={"CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"), "CLAUDE_PLUGIN_ROOT": str(version_root(tmp_path, OLD_ROOT_NAME)),
                        "DEV_WORKFLOW_PLUGIN_UPDATE_WAIT": "1"},
         )
     finally:

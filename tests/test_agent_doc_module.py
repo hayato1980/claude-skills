@@ -105,8 +105,8 @@ def test_a_value_key_for_a_heading_the_spec_does_not_declare_is_a_spec_error(tmp
 
 
 # `missing`: spec と根から、足りない見出しを数える。
-def missing(tmp_path: Path, files: list[dict[str, object]], *extra: str) -> subprocess.CompletedProcess[str]:
-    return call("missing", "--spec", spec_of(tmp_path, files), "--root", tmp_path, *extra)
+def missing(tmp_path: Path, files: list[dict[str, object]]) -> subprocess.CompletedProcess[str]:
+    return call("missing", "--spec", spec_of(tmp_path, files), "--root", tmp_path)
 
 
 def test_missing_names_the_file_and_the_absent_heading(tmp_path: Path) -> None:

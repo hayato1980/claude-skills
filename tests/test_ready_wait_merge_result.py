@@ -1,7 +1,7 @@
 """ready_wait_merge.sh の結果語彙: stdout の最後の `result:` 行・終了コード・PUT merge の回数を一緒に確かめる。
 
 GitHub には触れない: READY_MERGE_GH_API を tests/fake_github.py の偽サーバへ向ける。
-手元ゲートとマージ後の確認の語は test_ready_wait_merge_local_gate.py で確かめる。
+手元ゲートとマージ後の確認（405 の後を除く）の語は test_ready_wait_merge_local_gate.py で確かめる。
 """
 
 from __future__ import annotations
