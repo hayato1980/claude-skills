@@ -85,8 +85,8 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 ### 6. OK が出た行だけを、この順で実行する
 
-1. **コメント**（**記録**の再発コメントを含む。書き方は [`landing.md`](./landing.md)「4. 書き込む」）
-2. **起票**（**記録**の新規観察 issue を含む。書き方は同上）。採番された番号を、その issue を指す dispatch 行に入れる
+1. **コメント**（書き方は [`landing.md`](./landing.md)「4. 書き込む」）
+2. **起票**（書き方は同上）。採番された番号を、その issue を指す dispatch 行に入れる
 3. **dispatch**（`mcp__claude-code-remote__create_session`）。issue の番号が決まってから [`dispatch-args`](../create-ccw-session/create-session-args.md#create_session-の引数) を流し、`do` 行の引数のまま呼ぶ
 4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
