@@ -24,7 +24,7 @@ from .port import GitHub
 from .launch import Env, declare_common, launch
 from .loop import Solve, Stop, TranscriptResults, Verdict, open_results
 
-# 実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
+# REVIEW_FLOW（レビュー側）は、実装の PR が出たあとに dispatch するので、マージ済み PR があっても spec とはみなさない。
 # 重複の判定も別規則: レビュー側は push しない（`claude/issue-<番号>` へ push するのは修正側だけ）ので、同じフローの重複だけを見る。
 
 
