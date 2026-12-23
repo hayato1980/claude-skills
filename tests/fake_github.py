@@ -227,3 +227,13 @@ def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str | None
     env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_PRECHECK_DELAY": "0", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}
     env = {name: value for name, value in env.items() if value is not None}
     return subprocess.run(["bash", str(script), *args], capture_output=True, text=True, check=False, env=env, cwd=repo, timeout=60)
+
+
+def last_result(proc: subprocess.CompletedProcess[str]) -> str | None:
+    lines = [line for line in proc.stdout.splitlines() if line.startswith("result:")]
+    return lines[-1] if lines else None
+
+
+def outcome(proc: subprocess.CompletedProcess[str], github: FakeGitHub) -> tuple[str | None, int, int]:
+    """ready_wait_merge.sh の結果で一緒に確かめる 3 つ: 最後の result: 行・終了コード・PUT merge の回数。"""
+    return last_result(proc), proc.returncode, github.merge_calls

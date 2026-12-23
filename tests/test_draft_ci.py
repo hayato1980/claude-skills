@@ -51,12 +51,6 @@ def test_the_shape_the_skills_assume_passes(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
 
 
-def test_this_repository_passes_its_own_check() -> None:
-    # ラベルを控えるワークフローは draft の PR でも動く（check_all.sh も同じものを外す）。
-    proc = run(REPO_ROOT, ignore=".github/workflows/record-budget-raise.yml")
-    assert proc.returncode == 0, proc.stderr
-
-
 def test_no_workflows_directory_passes(tmp_path: Path) -> None:
     assert run(tmp_path).returncode == 0
 

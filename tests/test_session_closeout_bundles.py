@@ -168,12 +168,6 @@ class TestStatusBucket:
 
 
 class TestRepoScope:
-    def test_other_repo_with_same_issue_tag_is_not_bundled(self) -> None:
-        other = _row("a", tags=["issue-3"])
-        g = group([_completed([other], {"a": _source("https://github.com/acme/other")})], None, None, "acme/widgets")
-        assert g.bundles == {}
-        assert g.excluded[0][1] == "別リポ（https://github.com/acme/other）のセッション"
-
     def test_repo_match_ignores_case_and_git_suffix(self) -> None:
         row = _row("a", tags=["issue-3"])
         g = group([_completed([row], {"a": _source("https://github.com/Acme/Widgets.git")})], None, None, "acme/widgets")

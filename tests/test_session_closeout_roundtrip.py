@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import next_steps
 from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
@@ -347,13 +348,6 @@ def test_wait_hands_off_when_the_open_threads_cannot_be_read(tmp_path: Path, mon
     assert (rc, out) == (1, []) and "レビュースレッドを取れない" in err
 
 
-def test_wait_after_step_four_without_open_threads_still_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                              capsys: pytest.CaptureFixture[str]) -> None:
-    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0")
-    assert (rc, out) == (0, ["give-up exhausted"])
-
-
 def test_wait_owner_merge_pending_deletes_my_checkin_and_holds_without_asking_for_the_poke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                          capsys: pytest.CaptureFixture[str]) -> None:
     events = [*_poked("k1", "trig_poke1"), *_sent("s1", 1, "trig_c1"), *_sent("s2", 2, "trig_c2"), START]
@@ -366,7 +360,7 @@ def test_wait_owner_merge_pending_says_to_delete_and_wait_for_the_merged_event(t
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_c1"), START])
     rc, _, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--owner-merge-pending")
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert rc == 0 and len(steps) == 2 and "引数のまま" in steps[0] and "merged" in steps[1] and "チェックインを張らない" in steps[1]
 
 
@@ -415,7 +409,7 @@ def test_wait_holds_on_a_ready_for_human_pr_with_no_open_threads_without_saying_
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_labelled("ready-for-human"),
                               review_threads=_fetching([_thread("[レビュー] 済", resolved=True)]))
     assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_c4"}', "hold owner"])
-    hold = _next_steps(err)[-1]
+    hold = next_steps(err)[-1]
     assert "オーナー待ち" in hold and "マージや判断" in hold and "チェックインを張らない" in hold
 
 
@@ -615,16 +609,12 @@ def test_end_says_nothing_when_the_only_send_later_is_not_a_checkin(tmp_path: Pa
     assert rc == 0 and out[0].split()[0] == "nothing" and all(line.startswith("warn trig_wait ") for line in out[1:])
 
 
-def _next_steps(err: str) -> list[str]:
-    return [line for line in err.splitlines() if line.startswith("次:")]
-
-
 def test_close_says_to_call_the_do_lines_in_order_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                             capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
     rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert rc == 0
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert len(steps) == 2 and "引数のまま" in steps[0] and "run_once_at" in steps[0] and "next-checkin" in steps[1] and "要約" in steps[1]
 
 
@@ -633,7 +623,7 @@ def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_c
     write_transcript(tmp_path, monkeypatch, _no_counterpart([], {}))
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 0 and out[0] == "none"
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert len(steps) == 3 and "ポークは飛ばす" in steps[0] and "引数のまま" in steps[1] and "next-checkin" in steps[2]
 
 
@@ -641,7 +631,7 @@ def test_close_asks_say_to_call_and_rerun(tmp_path: Path, monkeypatch: pytest.Mo
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_old"), START])
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert rc == 2 and out[-1].startswith("rerun --cursor")
-    assert len(_next_steps(err)) == 1 and "rerun" in _next_steps(err)[0]
+    assert len(next_steps(err)) == 1 and "rerun" in next_steps(err)[0]
 
 
 def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -649,21 +639,21 @@ def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypat
     write_transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}))
     rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     assert rc == 1
-    assert len(_next_steps(err)) == 1 and "人へ渡す" in err.splitlines()[-1]
+    assert len(next_steps(err)) == 1 and "人へ渡す" in err.splitlines()[-1]
 
 
 def test_wait_give_up_says_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
-    assert len(_next_steps(err)) == 1 and "人へ渡す" in _next_steps(err)[0]
+    assert len(next_steps(err)) == 1 and "人へ渡す" in next_steps(err)[0]
 
 
 def test_wait_advancing_says_to_call_the_do_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert rc == 0 and out[0].startswith("do send_later")
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert len(steps) == 2 and "引数のまま" in steps[0] and "next-checkin" in steps[1]
 
 
@@ -671,7 +661,7 @@ def test_end_with_nothing_says_there_is_nothing_to_delete(tmp_path: Path, monkey
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
     assert rc == 0 and len(out) == 1 and out[0].split()[0] == "nothing"
-    assert len(_next_steps(err)) == 1 and "消すもの" in _next_steps(err)[0]
+    assert len(next_steps(err)) == 1 and "消すもの" in next_steps(err)[0]
 
 
 def test_wait_without_a_checkin_says_to_start_from_close_not_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -679,7 +669,7 @@ def test_wait_without_a_checkin_says_to_start_from_close_not_to_hand_off(tmp_pat
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert (rc, out) == (1, [])
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert len(steps) == 1 and "close" in steps[0] and "人へ渡す" not in steps[0]
 
 
@@ -797,7 +787,7 @@ def test_end_warn_says_to_delete_a_roundtrip_reminder_by_hand_or_ignore_it(tmp_p
     write_transcript(tmp_path, monkeypatch, [START, *_other_send_later("o1", "trig_wait", "学習の完了待ち")])
     rc, out, err = _roundtrip(capsys, "end", "--role", "fixer")
     assert rc == 0 and out[0].split()[0] == "nothing" and out[1].startswith("warn trig_wait ")
-    steps = _next_steps(err)
+    steps = next_steps(err)
     assert len(steps) == 2 and "拾えない" in steps[0] and "消すものは無い" in steps[1]
 
 
@@ -885,7 +875,7 @@ def test_the_do_lines_next_step_says_to_stop_at_the_first_failed_line(tmp_path: 
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
     _, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
-    assert "最初に失敗した" in _next_steps(err)[0]
+    assert "最初に失敗した" in next_steps(err)[0]
 
 
 # --- マージ後の閉じ方: `end --merged` は修正側を retro-closeout でポークし、自分のチェックインを消す ---

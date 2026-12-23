@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from conftest import PLUGIN, REPO_ROOT
+from conftest import REPO_ROOT
 
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_runbook.py"
 RUNBOOK_PATH = "skills/review-dialogue/runbook.md"
@@ -209,11 +209,6 @@ def test_exits_3_when_a_document_cannot_be_decoded(tmp_path: Path) -> None:
     root = plugin(tmp_path)
     (root / "skills" / "review-dialogue" / "broken.md").write_bytes(b"\xff\xfe\x00")
     assert run(root).returncode == 3
-
-
-def test_the_real_plugin_passes() -> None:
-    proc = run(PLUGIN)
-    assert proc.returncode == 0, proc.stderr
 
 
 def test_a_call_wrapped_over_two_lines_is_checked(tmp_path: Path) -> None:

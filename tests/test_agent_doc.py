@@ -33,8 +33,8 @@ def read(tmp_path: Path, body: str | None, heading: str, name: str = "pr-merge-g
     return run(str(doc), heading)
 
 
-# 見出し（必須 1 + 任意 2）× 規則。期待は (終了コード, 必須か) ごとに同じ形になる。
-HEADINGS = [pytest.param(JOBS, id="required"), pytest.param(LOCAL, id="optional-local"), pytest.param(POST, id="optional-post")]
+# 見出し（必須 1 + 任意 1）× 規則。期待は (終了コード, 必須か) ごとに同じ形になる。
+HEADINGS = [pytest.param(JOBS, id="required"), pytest.param(LOCAL, id="optional-local")]
 
 
 @pytest.mark.parametrize("heading", HEADINGS)

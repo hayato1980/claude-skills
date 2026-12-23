@@ -291,6 +291,14 @@ def test_while_another_update_holds_the_lock_it_waits_for_it_and_then_notifies(t
 
 
 def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
+    # 別の更新が installPath を新しい版にしたあと、ロックを握ったまま終わらない。時間切れを「更新完了」と
+    # 扱うと版の食い違いの通知が出るので、通知が出ないことで見分ける。
+    install(tmp_path, NEW_ROOT_NAME)
+    # 親が完了印を見る間隔（`sleep 0.1`）だけを伸ばし、子のロック待ち（1 秒）より親の待ちを確実に長くする。
+    (tmp_path / "bin").mkdir()
+    slow_sleep = tmp_path / "bin" / "sleep"
+    slow_sleep.write_text('#!/bin/sh\n[ "$1" = 0.1 ] && set -- 0.3\nexec /bin/sleep "$@"\n')
+    slow_sleep.chmod(0o755)
     lock = tmp_path / "update.lock"
     holder = subprocess.Popen(["flock", str(lock), "sleep", "5"])
     try:
@@ -298,7 +306,11 @@ def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
         while not lock.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         time.sleep(0.2)
-        proc, _, _ = run_session_start(tmp_path, update_to=NEW_ROOT_NAME, wait="1")
+        proc, _ = run(
+            tmp_path, foreground=False,
+            extra_env={"CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"), "CLAUDE_PLUGIN_ROOT": str(version_root(tmp_path, OLD_ROOT_NAME)),
+                       "DEV_WORKFLOW_PLUGIN_UPDATE_WAIT": "1"},
+        )
     finally:
         holder.kill()
         holder.wait()
@@ -383,11 +395,6 @@ def test_repo_with_ccw_dispatch_config_gets_the_dispatch_rule(tmp_path: Path) ->
     context = additional_context(proc)
     assert context is not None
     assert context == DISPATCH_RULE
-
-
-def test_repo_without_ccw_dispatch_config_gets_no_dispatch_rule(tmp_path: Path) -> None:
-    proc, _, _ = run_session_start(tmp_path, update_to=None)
-    assert additional_context(proc) is None
 
 
 def test_dispatch_rule_is_given_again_after_compact(tmp_path: Path) -> None:

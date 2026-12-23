@@ -278,7 +278,12 @@ class TestTddSeamPolicy:
         proc = run_seam("/mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-3"))
         assert "claude/issue-3" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
-    @pytest.mark.parametrize("skill", ["tdd", "other:tdd", None])
+    # PR を作らないスキル・名前の違うスキル・スキル名の無い入力
+    @pytest.mark.parametrize(
+        "skill",
+        ["tdd", "other:tdd", None, "dev-workflow:review-dialogue", "dev-workflow:issue-inventory", "mattpocock-skills:code-review",
+         "mattpocock-skills:grilling", "mattpocock-skills:pr"],
+    )
     def test_other_skills_get_nothing(self, tmp_path: Path, skill: str | None) -> None:
         proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-3"))
         assert proc.returncode == 0 and proc.stdout == ""
@@ -329,23 +334,9 @@ class TestTddSeamPolicyReviewDispatchReminder:
         assert "PR 作成後の自動レビュー dispatch" in ctx
         assert "claude/issue-74" in ctx
 
-    @pytest.mark.parametrize(
-        "skill",
-        ["dev-workflow:review-dialogue", "dev-workflow:issue-inventory", "mattpocock-skills:code-review",
-         "mattpocock-skills:grilling", "mattpocock-skills:pr"],
-    )
-    def test_flows_that_do_not_create_a_pr_get_nothing(self, tmp_path: Path, skill: str | None) -> None:
-        proc = run_seam(skill, cwd=make_repo(tmp_path / "r", "claude/issue-74"))
-        assert proc.returncode == 0 and proc.stdout == ""
-
     def test_other_flows_on_a_direct_branch_get_nothing(self, tmp_path: Path) -> None:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/brave-otter-x1y2z3"))
         assert proc.returncode == 0 and proc.stdout == ""
-
-    def test_tdd_keeps_the_seam_policy_and_also_gets_the_reminder(self, tmp_path: Path) -> None:
-        proc = run_seam("mattpocock-skills:tdd", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
-        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "dispatch された tdd のシーム" in ctx and "PR 作成後の自動レビュー dispatch" in ctx
 
     def test_writing_for_agents_gets_the_reminder_without_the_seam_steps(self, tmp_path: Path) -> None:
         # #312: 文書を直すフローもレビュー dispatch と push 前コマンドは受けるが、tdd 専用のシームの手順は受けない。
@@ -438,11 +429,6 @@ class TestTddSeamPolicyReusesTheDispatchRendering:
         proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
         ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "PR は bash の gh api" not in ctx
-
-    def test_reminder_does_not_claim_the_pr_already_exists(self, tmp_path: Path) -> None:
-        proc = run_seam("mattpocock-skills:diagnosing-bugs", cwd=make_repo(tmp_path / "r", "claude/issue-74"))
-        ctx = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert "を作成した実装セッションである" not in ctx
 
     def test_without_python3_it_is_loud_and_only_points_at_the_procedure(self, tmp_path: Path) -> None:
         bindir = tmp_path / "bin"

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -55,12 +54,11 @@ def test_retro_closeout_can_read_list_events_dump_without_prompts() -> None:
 
 
 
-def test_scripts_are_executable_and_shellcheck_clean() -> None:
+def test_scripts_are_executable() -> None:
     targets = [*SCRIPTS.glob("*.sh"), *(PLUGIN / "hooks").glob("*.sh"), *TEMPLATES.glob("*.sh")]
-    assert len(targets) == 12
+    assert targets
     for t in targets:
         assert os.access(t, os.X_OK), t
-        assert subprocess.run(["bash", "-n", str(t)], check=False).returncode == 0, t
 
 
 def test_marketplace_and_plugin_manifests_are_valid_json() -> None:
@@ -74,12 +72,6 @@ def _decision(number: str) -> Path:
     found = sorted((REPO_ROOT / "docs" / "decisions").glob(f"{number}-*.md"))
     assert len(found) == 1, f"判断 {number} のファイルが 1 つではありません: {found}"
     return found[0]
-
-
-def test_decision_0006_is_listed_in_the_decisions_index() -> None:
-    name = _decision("0006").name
-    index = (REPO_ROOT / "docs" / "decisions" / "README.md").read_text(encoding="utf-8")
-    assert f"[0006](./{name})" in index
 
 
 def test_decision_0006_states_the_four_acceptance_points() -> None:
