@@ -3,7 +3,7 @@
 #
 # ready_wait_merge.sh がポーリングで取得した check-runs レスポンス（GitHub REST
 # `GET /repos/{owner}/{repo}/commits/{ref}/check-runs`）をファイルで受け取り、
-# マージしてよいかを判定する（`--baseline` では、判定に渡す baseline_id を計算する）。
+# マージしてよいかを判定する（`--baseline`・`--newest-id` では、判定に渡す baseline_id を計算する）。
 # ネットワークには一切アクセスしない。
 #
 # ブロッキングジョブ名は環境変数 GATE_BLOCKING_JOBS（改行区切り。ジョブ名は空白を含みうる）で受ける。各リポの
@@ -12,6 +12,7 @@
 #
 # 使い方: GATE_BLOCKING_JOBS="gate" judge_gate_checks.sh [--presence] <check-runs.json> [baseline_id]
 #         judge_gate_checks.sh --baseline <check-runs.json> <events.json>...
+#         judge_gate_checks.sh --newest-id <check-runs.json>
 #   baseline_id（省略時 0）: この id 以下の check run は無視する。ready 化の直前に
 #   控えた「その時点の最大 id」を渡すと、同一 head SHA で再 ready したときに前サイクルの
 #   結果（stale）を今回の結果として読まない。
@@ -21,10 +22,12 @@
 #   値は、最後の `ready_for_review` イベントより前に始まった（`started_at`）run の最大 id。
 #   そのイベントが無ければ 0。events.json は `GET /repos/{owner}/{repo}/issues/{n}/events` の応答
 #   （ページごとに 1 ファイル）。GATE_BLOCKING_JOBS は読まない。
+#   --newest-id: 判定はせず、今ある run の最大 id を標準出力に 1 行で返す（run が無ければ 0）。draft の PR が
+#   ready 化の直前に使う。ジョブ名では絞らない。GATE_BLOCKING_JOBS は読まない。
 #
 # 終了コード: 0=OK / 1=NG（マージしない）/ 2=PENDING（まだ判定できない）/ 3=用法エラー
 #   --presence では、ジョブの run がある=0 / まだ 1 件も無い=2。1 は返さない。
-#   --baseline では、値を出した=0 / 用法エラー=3。1・2 は返さない。
+#   --baseline・--newest-id では、値を出した=0 / 用法エラー=3。1・2 は返さない。
 set -euo pipefail
 
 readonly EXIT_OK=0
@@ -77,6 +80,17 @@ if [ "${1:-}" = "--baseline" ]; then
       else [$runs[0].check_runs[] | select(.started_at != null and .started_at < $ready) | .id] | max // 0
       end
   ' "$@"
+  exit "$EXIT_OK"
+fi
+
+if [ "${1:-}" = "--newest-id" ]; then
+  shift
+  if [ $# -ne 1 ]; then
+    echo "usage: $0 --newest-id <check-runs.json>" >&2
+    exit "$EXIT_USAGE"
+  fi
+  require_check_runs "$1"
+  jq '[.check_runs[].id] | max // 0' "$1"
   exit "$EXIT_OK"
 fi
 
