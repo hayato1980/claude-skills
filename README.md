@@ -142,6 +142,10 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 調査の結果（手順や判断を変える前に数字で確かめたこと。集計に使ったコマンドつき）は [`docs/research/`](./docs/research/)。
 
+## 観察の記録
+
+`dev-workflow` を使うリポでは、修正側のセッションが、作業の PR に `docs/observations/issue-<番号>.md`（issue を持たない PR は `pr-<PR 番号>.md`）を足すことがある。「1 回では弱いが、繰り返すなら実害」という気づきの記録で、`issue-inventory` の棚卸しが数えて、格上げ（起票）か削除をする。設定は要らない（→ [判断 0025](./docs/decisions/0025-observations-are-files-in-the-repo-being-worked-on.md)）。
+
 ## 検証
 
 ```bash
