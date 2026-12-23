@@ -144,7 +144,7 @@ GitHub への書き込み（返信・resolve・レビュー投稿・コメント
 ### 2. 指摘を 1 件 1 スレッドで投稿する
 
 ```
-gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # event=COMMENT、comments[]（path・line・side・body）
+gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # comments[]（path・line・side・body）
 gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subject_type=file -f commit_id=... -f body=...
 ```
 
@@ -277,7 +277,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 7-2a・7-2b の次にやること行が `judge` のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときに引く。ここには判断の基準だけを置く。
 
-表の「**人へ渡す**」は、内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けて人へ渡すこと。行に書く文言があれば、それを書く。
+表の「**人へ渡す**」は、内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けること。行に書く文言があれば、それを書く。
 
 | `result:` の語（と補足の文言） | 判断の基準 |
 |---|---|
