@@ -245,9 +245,11 @@ def test_ci_passes_the_calling_repo_in_its_own_env_var_and_keeps_cwd(tmp_path: P
     path, project = ci_relay.install(tmp_path, "-")
     cfg = tmp_path / "cfg"
     version = ci_relay.make_version(cache_version(cfg, "dev-workflow", "v1"), "v1", stub=ENV_STUB)
-    args = ["--plugin-root", str(version)] if via == "plugin-root" else []
     if via == "installed":
         write_installed(cfg, [{"scope": "user", "installPath": str(version)}])
+        args = []
+    else:
+        args = ["--plugin-root", str(version)]
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     proc = ci_relay.call(path, project, cfg, "", *args, "x", cwd=elsewhere)
