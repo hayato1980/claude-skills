@@ -5,7 +5,7 @@
 # hooks.json には登録せず、hook の本体が呼ぶ。
 #
 #   startup <セッション ID>   update-plugins.sh（SessionStart の startup）が呼ぶ。知らせる文を標準出力へ（知らせなければ何も出さない）
-#   compact   同じく compact が呼ぶ
+#   compact <セッション ID>   同じく compact が呼ぶ
 #   skill     tdd-seam-policy.sh（PostToolUse の Skill）が dev-workflow:* の発動で呼ぶ。stdin は hook の入力
 set -u
 
@@ -75,22 +75,25 @@ differ_text() {
 # 知らせるべき版があれば、その文を標準出力へ。$1 は前に知らせた版（無ければ空）、$2 は知らせた版を書くファイル（空なら書かない）。
 # このセッションがいま正としているのは、前に知らせた版（無ければ読み込んだ版）。installPath の版と読み込んだ版の
 # うち後に取り込まれたほうが、それより後（前に知らせた版の置き場所が消えていて比べられないときを含む）なら知らせる。
-# installPath の版に `.orphaned_at`（別の版に置き換えた印）があれば知らせない。
+# installPath の版に `.orphaned_at`（別の版に置き換えた印）があれば、その版は正とする候補から外す。
 stale_notice() {
   local told="$1" record="$2" loaded="${CLAUDE_PLUGIN_ROOT:-}" root order current target
   loaded="${loaded%/}"
   [ -n "${loaded}" ] || return 0
   root="$(installed_root)"
-  [ -n "${root}" ] && [ ! -e "${root}/.orphaned_at" ] || return 0
+  [ -n "${root}" ] || return 0
   current="${told:-${loaded}}"
   target="${root}"
-  if [ "${root}" != "${loaded}" ]; then
+  if [ -e "${root}/.orphaned_at" ]; then
+    target="${loaded}"
+  elif [ "${root}" != "${loaded}" ]; then
     order="$(import_order "${root}" "${loaded}")"
     if [ "${order}" = "older" ]; then
       target="${loaded}"
     elif [ "${order}" = "unknown" ]; then
-      # 正とした版には数えない。同じ版の「分からない」を繰り返さないために、別のファイルに控える。
+      # installPath の版がいま正としている版なら、何も言わない。
       [ "${root}" != "${current}" ] || return 0
+      # 正とした版には数えない。同じ版の「分からない」を繰り返さないために、別のファイルに控える。
       [ -z "${record}" ] || [ "$(cat "${record}.unknown" 2>/dev/null)" != "${root}" ] || return 0
       differ_text "${loaded}" "${root}"
       [ -z "${record}" ] || printf '%s' "${root}" >"${record}.unknown"
@@ -102,20 +105,38 @@ stale_notice() {
   [ -z "${record}" ] || printf '%s' "${target}" >"${record}"
 }
 
+# compact で消えた知らせを戻す。$1 は前に知らせた版（無ければ空）。記録はしない。
+# 前に知らせた版が読み込んだ版より後で、installPath の版がそれより後でなければ、前に知らせた版を知らせ直す。
+compact_notice() {
+  local told="$1" loaded="${CLAUDE_PLUGIN_ROOT:-}" root
+  loaded="${loaded%/}"
+  if [ -n "${loaded}" ] && [ -n "${told}" ] && [ "$(import_order "${told}" "${loaded}")" = "newer" ]; then
+    root="$(installed_root)"
+    if [ -z "${root}" ] || [ -e "${root}/.orphaned_at" ] || [ "$(import_order "${root}" "${told}")" != "newer" ]; then
+      notice_text "${loaded}" "${told}" ""
+      return 0
+    fi
+  fi
+  stale_notice "" ""
+}
+
+# 状態ファイル $1 に控えた、前に知らせた版（無ければ何も出さない）。
+told_version() {
+  [ -z "$1" ] || [ ! -f "$1" ] || cat "$1"
+}
+
 case "${1:-}" in
   startup)
     stale_notice "" "$(state_file "${2:-}")"
     ;;
   compact)
     # compact の知らせ直しは 1 回に縛られず、知らせた版にも数えない。
-    stale_notice "" ""
+    compact_notice "$(told_version "$(state_file "${2:-}")")"
     ;;
   skill)
     [ "${DEV_WORKFLOW_SKIP_PLUGIN_UPDATE:-0}" != "1" ] || exit 0
     state="$(state_file "$(jq -r '.session_id? // empty' 2>/dev/null)")"
-    told=""
-    [ -n "${state}" ] && [ -f "${state}" ] && told="$(cat "${state}")"
-    text="$(stale_notice "${told}" "${state}")"
+    text="$(stale_notice "$(told_version "${state}")" "${state}")"
     # 比べたあとで更新を背景で走らせる（待たない）。新しい版が入れば、次の発動で知らせる。
     bash "$(dirname "${BASH_SOURCE[0]}")/update-plugins.sh" --detach
     [ -n "${text}" ] || exit 0

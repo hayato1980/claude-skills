@@ -693,3 +693,34 @@ def test_a_loaded_version_newer_than_the_told_one_takes_back_the_notice(tmp_path
     assert f"今回の版（{newer}）を正とする" in context
     assert f"{newer}/skills/" in context
     assert fire_skill(tmp_path, loaded="newer-version") is None
+
+
+def test_an_orphaned_installed_version_still_lets_a_newer_loaded_one_take_back_the_notice(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    (told / ".orphaned_at").write_text("0")
+    context = fire_skill(tmp_path, loaded="newer-version")
+    assert context is not None
+    newer = version_root(tmp_path, "newer-version")
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+def test_a_newer_installed_version_is_told_even_if_the_told_one_is_gone(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    shutil.rmtree(told)
+    newer = install(tmp_path, "newer-version")
+    context = fire_skill(tmp_path)
+    assert context is not None
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+def test_compact_renotifies_the_told_version_when_the_installed_one_went_back(tmp_path: Path) -> None:
+    told = install(tmp_path, "newer-version")
+    assert session_start(tmp_path, "startup") is not None
+    back = install(tmp_path, NEW_ROOT_NAME)
+    context = session_start(tmp_path, "compact")
+    assert context is not None
+    assert f"{told}/skills/" in context
+    assert str(back) not in context
