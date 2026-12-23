@@ -25,7 +25,10 @@
 
 `.github/workflows/ci.yml` の `test` ジョブと同じ 1 本を手元で流す（Python 3.13、`jq`・`shellcheck`・`pytest`・`pyyaml`・`ruff`（`ci.yml` と同じ版。`pip install ruff==0.16.9`）・`npx` が要る）。検査の一覧は `scripts/ci/check_all.sh` にだけある。1 つ失敗しても残りを流し、最後に失敗した検査の名前を出して非 0 で終わる。
 
+Bash ツールの `timeout` を 600000（600 秒）にして、前景で流す。全体は既定の 120 秒を超えることがあり、超えるとバックグラウンドへ回って結果を待ち直すことになる。`pytest-xdist` は `check_all.sh` が見つけて pytest を並列にするので、先に入れる（セッションの環境には入っていないことが多い）。
+
 ```bash
+python -m pip install -q pytest-xdist
 bash scripts/ci/check_all.sh
 ```
 
