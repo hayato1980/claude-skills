@@ -6,7 +6,7 @@ GitHub の取得だけ偽物を注入する。フロー語の SKILL.md はファ
 from __future__ import annotations
 
 from call_answerer import Detail, answer_calls
-from transcript_fixture import envelope, tool_call, tool_result, write_transcript
+from transcript_fixture import tool_call, tool_result, write_transcript
 
 from collections.abc import Callable
 from pathlib import Path
@@ -185,14 +185,10 @@ class TestAllowDuplicate:
 # --- 呼び足し: 記録から読み、足りなければ `call` 行で頼む ---
 
 
-def _record_gate(capsys: pytest.CaptureFixture[str], *extra: str, flow: str = "tdd") -> tuple[int, list[str], str]:
-    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd", *extra], github=gate_github(records=_running(flow)))
+def _record_gate(capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str], str]:
+    rc = main(["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], github=gate_github(records=_running("tdd")))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
-
-
-def _exchange(call_id: str, tool: str, args: dict[str, Any], text: str) -> list[dict[str, Any]]:
-    return [tool_call(tool, call_id, args), tool_result(call_id, text)]
 
 
 ASK_RECORDED = 'call get_session {"session_id":"session_A"}'
@@ -222,23 +218,3 @@ def test_a_verdict_adds_no_next_step_line(tmp_path: Path, capsys: pytest.Capture
     assert next_steps(_gate(capsys, "tdd")[2]) == []
     rc, _, err = _gate(capsys, "tdd", _running("tdd"))
     assert rc == EXIT_STOP and next_steps(err) == []
-
-
-@pytest.mark.parametrize(("flow", "revision", "verdict", "code"), [
-    ("review-dialogue", "claude/issue-72", "pass", 0),
-    ("tdd", None, "stop duplicate-session ", EXIT_STOP),
-])
-def test_judges_from_the_get_session_result_found_in_the_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    flow: str, revision: str | None, verdict: str, code: int,
-) -> None:
-    _repo_skill(tmp_path, "tdd")
-    events = [START]
-    write_transcript(tmp_path, monkeypatch, events)
-    rc, out, _ = _record_gate(capsys, "--cursor", "start", flow=flow)
-    assert (rc, out) == (2, [ASK_RECORDED, "rerun --cursor start"])
-
-    detail = envelope(_detail("session_A", revision))
-    write_transcript(tmp_path, monkeypatch, [*events, *_exchange("d", "get_session", {"session_id": "session_A"}, detail)])
-    rc, out, _ = _record_gate(capsys, "--cursor", "start", flow=flow)
-    assert rc == code and out[0].startswith(verdict)

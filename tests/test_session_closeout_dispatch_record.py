@@ -132,6 +132,7 @@ def test_recorded_session_of_this_very_session_is_not_a_duplicate(capsys: pytest
     ("writing-for-agents", None, "tdd", True),  # 修正側は、フロー語が違っても同じブランチへ push する
     ("review-dialogue", ISSUE_BRANCH, "tdd", False),  # レビュー側は push しない
     ("tdd", ISSUE_BRANCH, "review-dialogue", False),
+    ("tdd", None, "review-dialogue", False),  # 修正側が動いていても、レビューの dispatch は止めない
     ("review-dialogue", ISSUE_BRANCH, "review-dialogue", True),
     # 記録のフロー語と revision が食い違うとき、push する側かどうかは revision で決める（フロー語は同じフローかどうかにだけ使う）
     ("tdd", ISSUE_BRANCH, "writing-for-agents", False),  # 記録は修正側のフロー語だが、revision は対象ブランチ＝レビュー側

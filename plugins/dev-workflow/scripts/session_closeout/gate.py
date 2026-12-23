@@ -64,7 +64,7 @@ class Options:
     self_id: str
     allow_duplicate: bool
     state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは使わない）
-    records: tuple[DispatchRecord, ...] = ()  # issue に残された dispatch の記録
+    records: tuple[DispatchRecord, ...]  # issue に残された dispatch の記録
 
 
 def solve(results: TranscriptResults, o: Options) -> Verdict | Stop:
@@ -84,7 +84,7 @@ def _blocks(o: Options, same_flow: bool, other_pusher: bool) -> bool:
 
 def _duplicate_line(o: Options, sid: str) -> str:
     what = "同じ issue・同じフローのセッション" if o.flow == REVIEW_FLOW else "同じ issue の修正側（push する側）または同じフローのセッション"
-    return (f"stop duplicate-session {what} {sid}（記録あり）が残っている"
+    return (f"stop duplicate-session {what} {sid} が残っている"
             "（引き継ぐ・止めて新しく立てる・そのまま進める、をオーナーに聞く）")
 
 

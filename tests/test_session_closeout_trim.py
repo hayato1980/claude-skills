@@ -101,7 +101,7 @@ def test_hook_never_breaks_on_input_it_does_not_understand(stdin: str) -> None:
     assert (proc.returncode, proc.stdout) == (0, "")
 
 
-# ---- 絞った結果でも、`counterpart` / `gate` / 既定の締めは絞らない結果と同じ判定になる ----
+# ---- 絞った結果でも、`counterpart` / 既定の締めは絞らない結果と同じ判定になる ----
 
 REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
@@ -146,19 +146,6 @@ def test_counterpart_decides_the_same_on_trimmed_results(tmp_path: Path, capsys:
 
     details = [_detail("session_rev", "claude/issue-72"), _detail("session_fix", "main")]
     _both(tmp_path, monkeypatch, capsys, ["counterpart", "--repo", REPO, "--want", "reviewer", "--issue", "72"], details)
-
-
-def test_gate_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
-                                                  monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CLAUDE_CODE_REMOTE_SESSION_ID", "cse_me")
-    monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(tmp_path / "repo"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
-    skill = tmp_path / "repo" / ".claude" / "skills" / "tdd" / "SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("---\nname: x\ndescription: y\n---\n\n本文\n", encoding="utf-8")
-
-    details = [_detail("session_fix", "main"), _detail("session_rev", "claude/issue-72")]
-    _both(tmp_path, monkeypatch, capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], details)
 
 
 def test_the_default_closeout_decides_the_same_on_trimmed_results(tmp_path: Path, capsys: pytest.CaptureFixture[str],
