@@ -72,6 +72,63 @@ def test_qualified_name_is_found_when_the_diff_holds_its_parts_separately(work: 
     assert (code, out) == (1, _missing("Env.gone_method"))
 
 
+def _seed_main(repo: Path, files: dict[str, str]) -> None:
+    """main（差分の基準）に files を足して、`feature` をそこへ進める。"""
+    git(repo, "switch", "-q", "main")
+    _change(repo, files)
+    git(repo, "switch", "-q", "feature")
+    git(repo, "merge", "-q", "--ff-only", "main")
+
+
+def test_passes_when_the_body_names_things_the_pull_request_left_untouched(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"scripts/check_all.sh": "#!/bin/sh\n", "tests/test_old.py": "class Env:\n    def test_stays_green(self):\n        pass\n"})
+    _change(work, {"app.py": "x = 1\n"})
+    body = "`scripts/check_all.sh` を流し、`tests/test_old.py` の `Env.test_stays_green()` は未変更で通る。`check_all.sh` も `tests/` も触っていない。"
+
+    assert _check(work, body, monkeypatch, capsys) == (0, "")
+
+
+def test_directory_name_with_a_trailing_slash_matches_the_files_under_it_in_the_diff(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"gone/old.md": "old\n"})
+    git(work, "rm", "-q", "-r", "gone")
+    _change(work, {"foo/bar/x.md": "x\n"})
+
+    code, out = _check(work, "`foo/bar/` を足し、`gone/` を消した。`bar/baz/` も足した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("bar/baz/"))
+
+
+def test_warns_about_a_name_the_pull_request_added_and_then_renamed_even_though_head_has_it_elsewhere(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"util.py": "count = 0\n"})  # 旧名と同じ語が、PR が触らないファイルに在る
+    _change(work, {"app.py": "def count():\n    return 0\n"})
+    _change(work, {"app.py": "def count_open_threads():\n    return 0\n"})
+
+    code, out = _check(work, "`count` を足した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("count"))
+
+
+def test_warns_about_a_file_whose_change_was_reverted_within_the_pull_request(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"docs/a.md": "before\n"})
+    _change(work, {"docs/a.md": "after\n", "app.py": "x = 1\n"})
+    _change(work, {"docs/a.md": "before\n"})
+
+    code, out = _check(work, "`docs/a.md` を直した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("docs/a.md"))
+
+
+def test_an_untouched_file_that_is_not_utf8_does_not_stop_the_check(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    git(work, "switch", "-q", "main")
+    (work / "legacy.txt").write_bytes("legacy_name は古い\n".encode("cp932"))
+    commit(work, "add legacy")
+    git(work, "switch", "-q", "feature")
+    git(work, "merge", "-q", "--ff-only", "main")
+    _change(work, {"app.py": "x = 1\n"})
+
+    assert _check(work, "`legacy_name` は未変更。", monkeypatch, capsys) == (0, "")
+
+
 def test_passes_when_every_identifier_and_number_matches_the_diff(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _change(work, {"app.py": "def count_open_threads():\n    return 0\n", "tests/test_app.py": "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"})
     body = "`count_open_threads` を `app.py` に足した。2 ファイル。テストを 2 件追加。`app.py` は 39 文字。\n\n```\n`ghost_name` はコードブロックの中\n```\n"
