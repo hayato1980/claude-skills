@@ -6,16 +6,12 @@ argument-hint: "#NNN"
 
 対象: $ARGUMENTS
 
-引数 `#NNN` は issue 番号でも PR 番号でもよい（issue を持たない PR のレビュー dispatch。手順 2 で見分ける）。
-
 このスキルは**レビュー側**として動く。往復の作法はすべて [`runbook.md`](./runbook.md) が正準。**runbook は通して読まず、手順ごとに該当節だけを `runbook_section.py` で引く**（`<base>` はこのスキルの base directory、`<根>` はその `../..`）。相手が来ないとき（`roundtrip wait`）と、GitHub への書き込みが 403 `secondary rate limit` で拒否されたときも同様:
 
 ```bash
 <根>/scripts/runbook_section.py <base>/runbook.md "相手が来ないとき"
 <根>/scripts/runbook_section.py <base>/runbook.md "二次レート制限で拒否されたとき（両側共通）"
 ```
-
-リポ固有の設定（オーナーマージの基準表・CI が走る条件・push 前に流すコマンド）は対象リポの `docs/agents/review-dialogue.md` が持つ。**無ければ、基準表を推測せず、マージに進む前に止まってユーザーに聞く。**
 
 ## 前提
 
@@ -71,11 +67,6 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 
 手順 4 のファイルを読み、指摘ごとに 1 thread を作る。
 
-```
-gh api repos/{owner}/{repo}/pulls/<番号>/reviews --input review.json   # 行に紐づく指摘: event=COMMENT、comments[]（path・line・side・body）を並べて 1 回で投稿する
-gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subject_type=file -f commit_id=... -f body=...   # ファイル単位の指摘: 1 件ずつ
-```
-
 作法（`subject_type` の使い分け・`event` は `COMMENT` のみ・PR 本体コメントを指摘に使わない）は runbook の次の節に従う:
 
 ```bash
@@ -104,7 +95,3 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
 全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、`<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b を含む。結果の判断の基準は独立の節で、`"7-2c. 結果が merged 以外のとき —— 結果の対応表"` を同じ形で引く。`"7-1a. 判断の新設・変更の承認依頼を出す"` も独立の節で、引く条件は 7-1 にある）。
-
-- `needs-owner-merge` を付けるのは、基準表の行と差分の該当箇所を名指しできるときだけ。外すのはオーナーだけ。表に無い中身の判断待ちは、ラベルにせず人へ渡す（runbook 7-1）。
-- `ready_wait_merge.sh` の起動の形（単独・バックグラウンド）は、runbook 7-2b の「起動の形」に従う。
-- チェックインを消すのは、マージ（または ready 化後の CI green）を確認してから。

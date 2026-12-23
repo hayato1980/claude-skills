@@ -25,18 +25,15 @@ allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__
 scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
-- 終了コード 2 の間は標準エラーの `次:` 行に従って再実行する（`list_sessions` の続きのページも `get_session` の補完も同じ。初回は `--cursor` を付けない）
 - 終了コード 0 で判定の表が出る。1 は人へ渡す（stderr に理由）
 - 全ページを読む。ただし**アーカイブ済みの行が末尾から 200 件続いたら打ち切る**（一覧は新しい順）。打ち切りは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定
 - 役割（レビュー側 / 修正側）は、`get_session` の `revision` が `claude/issue-<番号>` そのものかで決める（`list_sessions` の行には無いので、スクリプトが `call` 行で頼む）。フロー語のタグでは決めない
 - 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（どちらかを渡したら、渡していない側の種類は対象にしない）。対象のリポは `git remote origin` から読む（`--repo` で上書き）。自分自身は `CLAUDE_CODE_REMOTE_SESSION_ID` から除外する（`--self-id` で上書き）
 - 出力は束ごとの 1 行（判定・理由・issue と PR の状態・セッションの役割と `status_bucket`）と、対象外にしたセッションの理由。この行を承認表（手順 5）の下書きにする
 - GitHub は `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で REST を直接読む。許可ルール `Bash(scripts/ci/session_closeout.sh*)` が無いと止まる（導入は README「各リポに置く中継スクリプト」）
-- `status_bucket` が欠けている・既知の 5 値以外のセッションがあれば、その id と値を出して終了コード 1 で止まる
 
 束ね方:
 
-- archive 済み・自分自身・別リポのセッション・`issue-<番号>` / `pr-<番号>` のどちらのタグも持たないセッションは対象外
 - `issue-<番号>` タグで束ねる。同じ番号の修正側とレビュー側は**1 つの束**
 - `pr-<番号>` タグ（issue を持たない PR のレビュー dispatch）は **PR 束**として別に束ねる。判定は PR の state だけで行う（open / draft は未了、merged と未マージの closed は終了。「残作業の候補」は出さない）。レビュー側は `revision` が PR の head ブランチ名のもの
 - PR は head `claude/issue-<番号>`（`state=all`）で引き、下の 2 つの表を当てる
@@ -59,7 +56,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN .
 | 無し | closed | **終了** | 手順 3 へ（grilling・research などで閉じたもの） |
 | 無し | open | スクリプトは **会話で判定** を返す。最後のターンで成果（結論・調査結果）を出し切っていれば **終了**、読み取れなければ **要確認** | 終了なら手順 3 へ。issue は手順 4 の候補に入れる |
 
-「オーナーへの質問に答えが付いていない」だけは会話を読まないと分からないので、スクリプトは見ない。手順 3 で見つけたら、その束を**未了**に戻す。
+「オーナーへの質問に答えが付いていない」だけは会話を読まないと分からないので、スクリプトは見ない（手順 3）。
 
 完了条件: スクリプトが終了コード 0 で返り、対象の全セッションが、どれかの束に入っているか「対象外（理由つき）」になっている。
 
@@ -102,10 +99,6 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 
 | やること | ツール |
 |---|---|
-| 対象を引く・判定する | `scripts/ci/session_closeout.sh --plugin-root <根>` が `call` 行で頼む `list_sessions` / `get_session` |
-| 会話を読む | `list_events`（`kinds` で絞る） |
 | issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
-| 重複を確かめる | → [`landing.md`](./landing.md)「重複の確認」 |
 | 着地させる | `gh api repos/{owner}/{repo}/issues/<番号>/comments`（コメント）、`issues`（起票）、`issues/<番号>/labels`（ラベル） |
-| dispatch する | `create_session`（引数は `session_closeout.sh dispatch-args` の出力） |
 | 片付ける | `archive_session`（戻すときは `unarchive_session`） |

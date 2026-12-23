@@ -18,27 +18,6 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 
 ---
 
-## 全体の流れ
-
-```
-レビュー側  指摘をスレッドで投稿 → ラウンドを閉じる
-                  ↓ ポークで起床（1〜2 分）
-修正側      直して push、または反論 → スレッドに返信 → ラウンドを閉じる
-            （CI 赤・コンフリクトは通知で自分で起きて直す。ただし PR が ready の間は push せず、draft に戻ってから）
-                  ↓ ポークで起床（1〜2 分）
-レビュー側  直ったスレッドは返信せず resolve、反論には取り下げ（→ resolve）or 維持を明示
-                  ↓
-            全件 resolved → ready_wait_merge.sh で CI 待ち → green ならマージ → `roundtrip end --merged`（修正側をポークし、チェックインを消す）→ 終了
-                            （needs-owner-merge なら --no-merge で ready 化して CI を見届けて止める / CI 赤・コンフリクトなら draft に戻して往復へ。直すのは修正側）
-            割れたまま 3 往復 → 決裂として人へ渡す → `roundtrip end` → 終了
-            相手が来ない      → 打ち切りとして人へ渡す → `roundtrip end` → 終了
-            表に無い中身の判断が要る → オーナー判断待ちとして人へ渡す → `roundtrip end` → 終了（判断後はレビューを dispatch し直す）
-                  ↓ マージ後、ポーク（オーナーマージなら merged イベント）で起床
-修正側      retro-closeout（retro → 承認表 → 着地 → レビュー側と自分をアーカイブ）
-```
-
----
-
 ## ラウンドの閉じ方（両側共通）
 
 **自分の番を終えるたびに、次の手順を行ってからターンを終える。レビュー側は 1〜3 の 3 手、修正側は 1〜4 の 4 手**（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)、[判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。
@@ -64,7 +43,6 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 `close` の最後の `do send_later …` が張り直し。
 
 - 間隔は段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）。
-- `next-checkin` の時刻は、そのターンの最後の要約（`post_turn_summary` の `status_detail`）に書く。無いと「正常に待っている」と「止まっている」が外から区別できない。
 - 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。マージ後は `--merged` を足し、修正側へのポークも出す（レビュー側だけ）。
 
 ### 4. 購読してターンを終える
@@ -89,7 +67,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番�
 
 - オーナー待ちかは、修正側の `wait` が自分で判定する（引数は足さない）。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。
-- 修正側の `do send_message`（段 4）とレビュー側の返答への対応は [6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる) に従う。
+- 修正側が `do send_message` で確かめたあとの、レビュー側の返答への対応は [6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる) に従う。
 
 ---
 
@@ -107,7 +85,7 @@ GitHub への書き込み（返信・resolve・レビュー投稿・コメント
    | どちらでもない | 15 分 |
 
 3. **相手に 1 回だけ知らせる。** 知らせ済みなら送り直さない。相手がまだいない PR 作成では飛ばす。
-   - 相手は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <fixer|reviewer> (--issue <番号> | --pr <issue を持たない PR の番号>) [--head <head が claude/issue-<番号> でないときの head ブランチ>]` で引き、`call` 行が出たら標準エラーの `次:` 行に従って再実行する。
+   - 相手は `scripts/ci/session_closeout.sh --plugin-root <根> counterpart --want <fixer|reviewer> (--issue <番号> | --pr <issue を持たない PR の番号>) [--head <head が claude/issue-<番号> でないときの head ブランチ>]` で引く。
    - `found` なら `mcp__claude-code-remote__send_message` で送る（GitHub を通らないので届く）: `PR #<番号>: GitHub の二次レート制限で投稿が止まっている。再試行は <2 で決めた時刻の HH:MM> UTC。runbook「二次レート制限で拒否されたとき（両側共通）」の「知らせを受けた側」に従ってほしい。返信は不要。`
    - `none` なら知らせずに 4 へ進む。それ以外で引けないときは、1 本を選ばず、「相手を引けなかった」とセッションの応答に明示して 4 へ進む（再試行は相手を引けなくても続けられる）。
 4. **再試行を予約し、ターンを終える。** `mcp__claude-code-remote__send_later` を `delay_minutes=<2 で決めた分数>` で呼び、`message` に、残っている書き込み（宛先と本文）・中断した手順・相手に知らせ済みか・控えた記録の行（全部）・この節の見出しを書く。
@@ -209,13 +187,13 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 - **基準表が無い・読めないときは、推測せず、ユーザーに聞いて止まる。**
 - **当たった行が判断の新設・変更なら、[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の承認依頼を出してから 7-2a へ進む。** 基準表の他の行は上の 1 行コメントだけでよい。7-1a は独立の節なので、このときと、`[レビュー] 判断の変更の承認依頼` スレッドが既にあるときに引く: `<根>/scripts/runbook_section.py <base>/runbook.md "7-1a. 判断の新設・変更の承認依頼を出す"`
 - **ラベルの付与に失敗したら**（リポジトリにラベルが未作成。CCW からは作れない）、PR 本体に `[レビュー] needs-owner-merge 該当（ラベル未作成のため付与できず）: <該当した基準>` と書き、**ラベルが付いているものとして 7-2a へ進む**。
-- **表に無い「オーナーの判断待ち」はこのラベルに乗せない。** issue が「意図した変化はオーナー判断」としている差分、受け入れ条件の未達、証拠を省いた据え置きなど、**中身の判断**が要るものは [8](#8-決裂--打ち切り--人へ渡す) の形で人へ渡す（PR 本体に `[レビュー] オーナー判断待ち` として何を判断してほしいかを書き、`ready-for-human` を付け、**draft のまま**、保留中のチェックインを消して終わる）。**判断は待たない。** オーナーは PR 上で判断を返し、`ready-for-human` を外して `/create-ccw-session #<番号> review-dialogue` でレビューを dispatch し直す。
+- **表に無い「オーナーの判断待ち」はこのラベルに乗せない。** issue が「意図した変化はオーナー判断」としている差分、受け入れ条件の未達、証拠を省いた据え置きなど、**中身の判断**が要るものは [8](#8-決裂--打ち切り--人へ渡す) の形で人へ渡す。**判断は待たない。** オーナーは PR 上で判断を返し、`ready-for-human` を外して `/create-ccw-session #<番号> review-dialogue` でレビューを dispatch し直す。
 - **ラベルは誰が付けてもよい**が、どの役割でも同じ基準表で判定する。**外せるのはオーナーだけ**で、Claude はどの役割でも外さない。
 
 #### 7-2a. オーナーマージ対象 —— ready 化し、CI を見届けて止める
 
 ```bash
-scripts/ci/ready_wait_merge.sh --plugin-root <根> --no-merge <PR番号>   # Bash の run_in_background で起動する。先頭に bash を付けない
+scripts/ci/ready_wait_merge.sh --plugin-root <根> --no-merge <PR番号>
 ```
 
 ready 化 → CI 完了待ち → green でも**マージせずに止める**（終了コード 0。最後の `result:` 行は `green-no-merge`）。マージはオーナーが行う（マージ＝オーナーの承認の記録）。起動の形と結果の読み方は 7-2b と同じ。
@@ -274,8 +252,6 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 - 7-2a の `green-no-merge` で終わるときは、**セッションの応答にも同じビフォーアフターを書く。**
 
 ### 7-2c. 結果が merged 以外のとき —— 結果の対応表
-
-7-2a・7-2b の次にやること行が `judge` のとき、`result:` の行が無いとき、ツール結果が権限判定の拒否のときに引く。ここには判断の基準だけを置く。
 
 表の「**人へ渡す**」は、内容を PR 本体に `[レビュー]` で書き、`ready-for-human` を付けること。行に書く文言があれば、それを書く。
 
@@ -343,7 +319,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 ### 2. PR を作ったら必ず自己チェックインを張る
 
-修正側は、レビューが dispatch されたことを自分では観測できない（親は dispatch した子の往復を監視しない。→ [dispatch したあと](../create-ccw-session/after-dispatch.md)）。**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。レビュー側が居なければ `roundtrip close` は `none` を出すので、ポークは飛ばして自己チェックインと購読だけ張る。
+修正側は、レビューが dispatch されたことを自分では観測できない（親は dispatch した子の往復を監視しない。→ [dispatch したあと](../create-ccw-session/after-dispatch.md)）。**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。
 
 ### 3. 指摘に応える
 
@@ -369,7 +345,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies 
 
 `commentId` は `threads` の出力の `thread_id`（**数値の comment ID**）。resolve も同じ数値 ID で呼ぶ。
 
-push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前後に)）、本文を直したら確かめてからスレッドに返信する。返信と push が済んだら、[手順 5 ラウンドを閉じる](#5-ラウンドを閉じる)へ進む。**修正側は resolve しない**（[手順 7](#7-やらないこと)）。
+push の前後は [手順 9](#9-push-の前後に) に従う。返信と push が済んだら、[手順 5 ラウンドを閉じる](#5-ラウンドを閉じる)へ進む。
 
 ### 4. CI 赤・マージコンフリクトを自分で直す
 
@@ -402,7 +378,7 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 **直したら（両方共通）:**
 
-- push の前に、CI と同じコマンドを手元で全部流す。push の後に、PR 本文を差分に合わせる（→ [手順 9](#9-push-の前後に)）。
+- push の前後は [手順 9](#9-push-の前後に) に従う。
 - レビュー側の CI 赤／コンフリクトのスレッドがあればそこへ `[修正] <区分>: <何をどう直したか（commit）>` と返信し、無ければ PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` と書く。そのうえでラウンドを閉じる。
 - レビュー側がいない PR（オーナーの直接セッションでレビューを dispatch していない）なら、セッションの応答でオーナーに「直して push した。CI を回し直すには draft → ready が要る」と伝える。修正側は ready にしない。
 - CI を回すためだけの空 commit や、PR の close → reopen はしない。
@@ -417,7 +393,7 @@ push のたびに PR 本文を差分に合わせ（→ [手順 9](#9-push-の前
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
-段を使い切ると、`wait` が未対応のスレッドを数え、残っていればレビュー側に確かめる `do send_message …` を出す。そのまま呼ぶ。`give-up exhausted`（未対応のスレッド 0 件、または確認の宛先が分からない。`--no-poke` で張り直したあとは、残っていてもこれになる）なら、6 と同じ形で人へ渡す。
+`give-up exhausted`（未対応のスレッド 0 件、または確認の宛先が分からない。`--no-poke` で張り直したあとは、残っていてもこれになる）なら、6 と同じ形で人へ渡す。
 
 レビュー側の返答（ピアメッセージ）が来たら、`wait` を呼ぶ前に返答に従う。
 

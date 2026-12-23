@@ -10,7 +10,7 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 
 `scripts/ci/ready_wait_merge.sh --plugin-root <根> …` を実行する（`<根>` はこのスキルの base directory の `../..`＝プラグインの根の絶対パス）。`--plugin-root <根>` は常に先頭。続けて PR 番号（必須）と、指定されていれば `--no-merge`・`--skip-local-gate "<理由>"` を順不同で渡す。PR 番号が指定されていなければスクリプトを実行せず、番号を付けて打ち直すようユーザーに伝える。
 
-**起動の形（単独・バックグラウンド・先頭に `bash` を付けない）は、[runbook](../review-dialogue/runbook.md) 7-2b「起動の形」が正本。** 許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはその形だけ。
+**起動の形（単独・バックグラウンド・先頭に `bash` を付けない）は、[runbook](../review-dialogue/runbook.md) 7-2b「起動の形」が正本。**
 
 標準出力・標準エラーはそのままユーザーに見せる。結果は stdout の最後の `^result: ` で始まる行の語で読む（無ければ runbook 7-2c の表の「`result:` で始まる行が stdout に無い」の行に従う）。非ゼロ終了なら「マージしていない」ことと、出力の失敗ジョブ・ログ URL（またはエラー内容）をそのまま伝える。
 
