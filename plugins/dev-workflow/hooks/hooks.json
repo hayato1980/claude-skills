@@ -59,6 +59,15 @@
         ]
       },
       {
+        "matcher": "mcp__claude-code-remote__list_events",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh"
+          }
+        ]
+      },
+      {
         "matcher": "mcp__claude-code-remote__create_session",
         "hooks": [
           {
