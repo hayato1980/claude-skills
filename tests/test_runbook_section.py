@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from conftest import PLUGIN
 
-from runbook_section import calls, duplicate_headings, lines, read_section, sections, span
+from runbook_section import calls, duplicate_headings, lines, main, read_section, sections, span
 
 RUNBOOK = PLUGIN / "skills" / "review-dialogue" / "runbook.md"
 
@@ -48,6 +49,22 @@ def test_フェンス内の見出し風の行では終わらない(tmp_path: Pat
 
 def test_見出しが無ければ空(tmp_path: Path) -> None:
     assert read_section(doc(tmp_path, "## A\n本文\n"), "無い") == ""
+
+
+def test_見出しが見つからないときは標準エラーにその旨と文書の見出しの一覧を出して_1_で終わる(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = doc(tmp_path, "# T\n## A —— 甲\n```\n## 偽\n```\n### A-1\n下位\n## B\n別\n")
+    assert main(["runbook_section.py", str(path), "A — 甲"]) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    first, *headings = err.splitlines()
+    assert "見つからない" in first and "A — 甲" in first and str(path) in first
+    assert headings == ["T", "A —— 甲", "A-1", "B"]
+
+
+def test_見出しはあるが本文が空の節は_見つからないとは言わず_1_で終わる(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = doc(tmp_path, "## A\n## B\n別\n")
+    assert main(["runbook_section.py", str(path), "A"]) == 1
+    assert capsys.readouterr() == ("", "")
 
 
 def test_実物のrunbookに最低限の節があり空でない() -> None:

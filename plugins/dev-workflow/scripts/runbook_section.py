@@ -3,7 +3,8 @@
 `agent_doc.py`（利用側 `docs/agents/*.md` の `##` 節の値用）とは別の規則で、runbook の任意階層の節を本文ごと返す。
 フェンスの開閉は `lines` が持ち、`agent_doc.py` も同じ規則で読む。
 
-使い方: runbook_section.py <markdown> <見出しの文言>   （節の本文を標準出力へ。見つからなければ何も出さず 1 で終わる）
+使い方: runbook_section.py <markdown> <見出しの文言>   （節の本文を標準出力へ。見出しが見つからなければ、標準出力には何も出さず、
+標準エラーにその旨と文書の見出しの一覧を出して 1 で終わる。節の本文が空でも 1）
 """
 
 from __future__ import annotations
@@ -86,7 +87,12 @@ def main(argv: list[str]) -> int:
     if len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
-    text = read_section(Path(argv[1]), argv[2])
+    path, heading = Path(argv[1]), argv[2]
+    titles = [title for _level, title, _line, _body in sections(path)]
+    if heading not in titles:
+        print(f"runbook_section.py: 見出し「{heading}」が {path} に見つからない。この文書の見出し:", *titles, sep="\n", file=sys.stderr)
+        return 1
+    text = read_section(path, heading)
     sys.stdout.write(text)
     return 0 if text.strip() else 1
 
