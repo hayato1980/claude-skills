@@ -1,5 +1,5 @@
 name: check-agent-headings
-description: 共有スキルが読む docs/agents/*.md の見出しが呼び出し側のリポにあるか、呼び出し側の CI が draft の PR で回らない構成かを確かめる（呼び出し側で checkout 済みであること）
+description: 共有スキルが読む docs/agents/*.md の見出しが呼び出し側のリポにあるか、ccw-dispatch.md のモデル表・effort 表の行が読めるか、呼び出し側の CI が draft の PR で回らない構成かを確かめる（呼び出し側で checkout 済みであること）
 inputs:
   root:
     description: 呼び出し側リポの作業ディレクトリ
@@ -16,7 +16,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Check docs/agents headings
+    - name: Check docs/agents headings and dispatch table rows
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}

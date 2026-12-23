@@ -232,6 +232,19 @@ def missing_headings(spec: Path, root: Path, ignore: Collection[str] = ()) -> li
     return problems
 
 
+def add_missing_arguments(parser: argparse.ArgumentParser) -> None:
+    """`missing` の引数。同じ引数を受ける checker も使う。"""
+    parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
+    parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--ignore", action="append", default=[])
+    parser.add_argument("--ignore-list", default="", help="空白区切りの除外ファイル。glob としては展開しない（そのまま文字列で照合する）")
+
+
+def ignored(args: argparse.Namespace) -> set[str]:
+    """`add_missing_arguments` の引数から、検査から外すファイル。"""
+    return {*args.ignore, *args.ignore_list.split()}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -239,18 +252,14 @@ def main(argv: list[str]) -> int:
     read.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
     read.add_argument("doc", type=Path)
     read.add_argument("heading")
-    missing = sub.add_parser("missing")
-    missing.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
-    missing.add_argument("--root", type=Path, default=Path("."))
-    missing.add_argument("--ignore", action="append", default=[])
-    missing.add_argument("--ignore-list", default="", help="空白区切りの除外ファイル。glob としては展開しない（そのまま文字列で照合する）")
+    add_missing_arguments(sub.add_parser("missing"))
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return 3 if exc.code else 0
     if args.command == "missing":
         try:
-            problems = missing_headings(args.spec, args.root, {*args.ignore, *args.ignore_list.split()})
+            problems = missing_headings(args.spec, args.root, ignored(args))
         except SpecError as exc:
             print(exc, file=sys.stderr)
             return 3

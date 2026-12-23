@@ -411,3 +411,9 @@ def test_a_source_url_that_is_not_a_github_repository_url_is_refused(project: Pa
 def test_a_github_repository_url_is_passed_as_written(project: Path, capsys: pytest.CaptureFixture[str], url: str) -> None:
     _doc(project, source_url=f"`{url}`")
     assert _call(capsys, "--issue", "683", "--flow", "tdd")["source_url"] == url
+
+
+def test_a_model_table_with_no_readable_row_is_noted(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _doc(project, model_rows="| フロー語 | モデル |\n|---|---|\n| `run-experiment` | sonnet |")
+    notes = _assigned(capsys, "tdd")[2]
+    assert len(notes) == 1 and "書き損じ" in notes[0] and "モデル表に足す行" in notes[0]

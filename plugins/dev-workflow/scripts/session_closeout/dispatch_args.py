@@ -2,7 +2,7 @@
 
 親・レビューを出す子・締めが使う。dispatch してよいかは判定しない（それは `gate`）。
 コードが決めるのは `title`・`tags` の順・`prompt`・`model`・`effort`・`source_url`・`outcome_branch`・`source_revision`（判断 0014）。
-リポ固有の行は `docs/agents/ccw-dispatch.md` から読む。
+リポ固有の行は `docs/agents/ccw-dispatch.md` から読む。`model_table`・`effort_table` は `check-agent-headings` も使う（書き損じの判定は同じもの）。
 
 標準出力: 承認表の下に添える `note <文>`（あれば）の後に、`do create_session <json>`（引数のまま呼ぶ）。
 `--issue` も `--pr` も渡さなければ、`do` 行の代わりに `values <json>`（`flow`・`model`・`effort`。起票前の承認表の行を埋める）。
@@ -43,6 +43,8 @@ _URL = re.compile(r"(?:https?://|ssh://|git@)[^\s`<>()（）「」、。]+")
 # 相手を引く側（`bundles.Session.in_repo`）が同じリポと認める形。
 _REPO_URL = re.compile(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/?")
 _FLOW_WORD = re.compile(r"[A-Za-z0-9_-]+")
+# 「行は無い」と書いた行（`なし`・`- なし`・``- `なし` ``・`なし（理由）`）。
+_NONE_LINE = re.compile(r"(?:- )?`?なし")
 # 共通のフロー語の割り当て（モデル, effort）。モデルは「誤りが即座に可視化されるか」で選ぶ（判断 0005）。
 COMMON_FLOWS = {
     "tdd": ("sonnet", "high"),
@@ -61,10 +63,10 @@ def _repo_root() -> Path:
     return Path(os.environ.get("SESSION_CLOSEOUT_REPO_ROOT") or ".")
 
 
-def _read(reader: Callable[[Path, str], T], heading: str) -> T:
+def _read(reader: Callable[..., T], *args: str) -> T:
     """`ccw-dispatch.md` の見出しを `agent_doc` で読む。読めなければ、呼び手が聞き返せる形の ValueError。"""
     try:
-        return reader(_repo_root() / DISPATCH_DOC, heading)
+        return reader(_repo_root() / DISPATCH_DOC, *args)
     except ReadError as e:
         raise ValueError(f"{e}（推測せず、ユーザーに聞く）") from e
 
@@ -95,6 +97,29 @@ def _repo_rows(heading: str, rows: list[tuple[str, str | None]], values: Collect
             assigned[words[0]] = words[1]
         else:
             notes.append(_slip(heading, line))
+    return assigned, notes
+
+
+def model_table(doc: Path) -> tuple[dict[str, str], list[str]]:
+    """モデル表の行。(フロー語→モデル, 書き損じの note)。読めなければ ReadError。
+
+    この見出しは消せないので、足す行が無いリポは「なし」と書く。行も「なし」も無い節は書き損じ。
+    """
+    # 「なし」と書いた箇条書きは行に数えない。
+    rows = [(line, value) for line, value in read_rows(doc, MODEL_HEADING) or []
+            if value != "なし" and line != "- なし"]
+    assigned, notes = _repo_rows(MODEL_HEADING, rows, MODEL_IDS, flows=COMMON_FLOWS)
+    if not assigned and not notes and not any(_NONE_LINE.match(line) for line in section_lines(doc, MODEL_HEADING) or []):
+        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {MODEL_HEADING}』の見出しに箇条書きの行も「なし」も無い")
+    return assigned, notes
+
+
+def effort_table(doc: Path) -> tuple[dict[str, str], list[str]]:
+    """effort 表の行。(フロー語→effort, 書き損じの note)。読めなければ ReadError。見出しは任意で、有るのに行が無ければ書き損じ。"""
+    rows = read_rows(doc, EFFORT_HEADING)
+    assigned, notes = _repo_rows(EFFORT_HEADING, rows or [], EFFORTS)
+    if rows == []:
+        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
     return assigned, notes
 
 
@@ -132,16 +157,10 @@ def _target(number: int, pr: bool, github: GitHub) -> Target:
 def _assignment(flow: str) -> tuple[str, str | None, list[str]]:
     """(モデル ID, effort, 承認表の下に添える行)。effort が None なら `create_session` に渡さない。"""
     model, effort = COMMON_FLOWS.get(flow, (DEFAULT_MODEL, None))
-    # モデル表は「なし」と書いた行を持てる（見出しを消せないので）。
-    model_table = [(line, value) for line, value in _read(read_rows, MODEL_HEADING) or []
-                   if value != "なし" and line != "- なし"]
-    model_rows, notes = _repo_rows(MODEL_HEADING, model_table, MODEL_IDS, flows=COMMON_FLOWS)
+    model_rows, notes = _read(model_table)
     model = model_rows.get(flow, model)
-    effort_table = _read(read_rows, EFFORT_HEADING)
-    effort_rows, effort_notes = _repo_rows(EFFORT_HEADING, effort_table or [], EFFORTS)
+    effort_rows, effort_notes = _read(effort_table)
     notes += effort_notes
-    if effort_table == []:
-        notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
     effort = effort_rows.get(flow, effort)
     if effort is None:
         notes.append(f"effort: `{flow}` は表に無いので既定（`effort` を渡さない。承認表の effort は `—`）")

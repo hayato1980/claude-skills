@@ -268,3 +268,58 @@ def test_a_document_with_invalid_utf8_gets_the_same_answer_as_the_skill_side_rea
     assert "Traceback" not in proc.stderr
     assert skill_reads.returncode == 0 and skill_reads.stdout == b"g\n"
     assert proc.returncode == 0
+
+
+# --- ccw-dispatch.md の表の行 -----------------------------------------------------
+
+DISPATCH = [{"path": "docs/agents/ccw-dispatch.md", "headings": ["モデル表に足す行"]}]
+
+
+def run_dispatch_doc(tmp_path: Path, model: str, effort: str | None = None, *ignore: str) -> subprocess.CompletedProcess[str]:
+    body = f"## モデル表に足す行\n\n{model}\n"
+    if effort is not None:
+        body += f"\n## effort 表に足す行\n\n{effort}\n"
+    make_doc(tmp_path, "ccw-dispatch.md", body)
+    return run(make_spec(tmp_path, DISPATCH), tmp_path, *ignore)
+
+
+def test_a_model_table_left_as_a_markdown_table_fails_and_names_the_heading(tmp_path: Path) -> None:
+    proc = run_dispatch_doc(tmp_path, "| フロー語 | モデル |\n|---|---|\n| `run-experiment` | sonnet |")
+    assert proc.returncode == 1
+    assert "docs/agents/ccw-dispatch.md" in proc.stderr
+    assert "## モデル表に足す行" in proc.stderr
+
+
+@pytest.mark.parametrize(("model", "effort", "shown"), [
+    ("- `run-experiment haiku`", None, "- `run-experiment haiku`"),
+    ("`run-experiment` は opus のまま。", None, "`run-experiment` は opus のまま。"),
+    ("なし", "- `tdd huge`", "- `tdd huge`"),
+    ("なし", "- tdd: low", "- tdd: low"),
+    ("なし", "`tdd` は common の値。\n\n- `tdd low`", "`tdd` は common の値。"),
+], ids=["model-value", "model-paragraph", "effort-value", "effort-shape", "effort-paragraph"])
+def test_a_row_dispatch_would_not_use_fails_and_is_shown(tmp_path: Path, model: str, effort: str | None, shown: str) -> None:
+    proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 1
+    assert shown in proc.stderr
+
+
+@pytest.mark.parametrize("effort", ["", "なし", "| フロー語 | effort |\n|---|---|\n| `tdd` | low |"], ids=["empty", "none", "table"])
+def test_an_effort_heading_with_no_rows_fails_and_names_the_heading(tmp_path: Path, effort: str) -> None:
+    proc = run_dispatch_doc(tmp_path, "なし", effort)
+    assert proc.returncode == 1
+    assert "## effort 表に足す行" in proc.stderr
+
+
+@pytest.mark.parametrize(("model", "effort"), [
+    ("- `run-experiment sonnet`", "- `run-experiment medium`\n- `tdd xhigh`"),
+    ("なし", None),
+    ("- なし", None),
+    ("なし（このリポに `.claude/skills/` のリポ固有スキルは無い）。", None),
+], ids=["bullets", "none", "none-bullet", "none-with-reason"])
+def test_readable_tables_pass(tmp_path: Path, model: str, effort: str | None) -> None:
+    proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_the_rows_of_an_ignored_dispatch_doc_are_not_checked(tmp_path: Path) -> None:
+    assert run_dispatch_doc(tmp_path, "- `run-experiment haiku`", None, "docs/agents/ccw-dispatch.md").returncode == 0
