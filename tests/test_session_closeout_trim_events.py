@@ -141,5 +141,5 @@ def test_events_prints_the_same_lines_from_the_trimmed_result(tmp_path: Path, ca
         (tmp_path / name).write_text(dumped, encoding="utf-8")
         assert main(["events", str(tmp_path / name)]) == 0
         outs.append(capsys.readouterr().out.splitlines())
-    assert outs[0] == outs[1] == ["直しました", "[result success is_error=false] 完了",
+    assert outs[0] == outs[1] == ["[user] issue に取り組む", "直しました", "[result success is_error=false] 完了",
                                   "[result error_during_execution is_error=true] None"]
