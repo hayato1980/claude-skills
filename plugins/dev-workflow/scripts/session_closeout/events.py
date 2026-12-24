@@ -11,18 +11,15 @@ from pathlib import Path
 
 from . import results
 
-_CATCHALL_KEY = "internal_anthropic_catchall"
-
-
 def render(text: str) -> list[str]:
     lines: list[str] = []
     for ev in results.read_events(text).data:
-        message = ((ev.get("assistant") or {}).get(_CATCHALL_KEY) or {}).get("message") or {}
+        message = ((ev.get("assistant") or {}).get(results.CATCHALL_KEY) or {}).get("message") or {}
         content = message.get("content")
         for part in content if isinstance(content, list) else []:
             if part.get("type") == "text":
                 lines.append(part["text"])
-        result = (ev.get("result") or {}).get(_CATCHALL_KEY)
+        result = (ev.get("result") or {}).get(results.CATCHALL_KEY)
         if result:
             lines.append(f"[result {result.get('subtype')} is_error={str(result.get('is_error')).lower()}] {result.get('result')}")
     return lines

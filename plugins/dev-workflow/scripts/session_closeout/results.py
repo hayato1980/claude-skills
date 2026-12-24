@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -121,10 +122,11 @@ def payload(text: str) -> dict[str, Any]:
 SESSION_ROW_KEYS = ("id", "title", "session_status", "status_bucket", "tags", "created_at", "parent_session_id")
 
 
-def trim_sessions(text: str) -> str:
-    """`list_sessions` の結果を、`SESSION_ROW_KEYS` の項目だけにした同じ形の文字列にする。封筒と外側の `has_more` / `last_id` は残す。
+def _trim_data(text: str, row: Callable[[Any], list[Any]]) -> str:
+    """`ccr` の行の `data` だけを `row` で作り直した同じ形の文字列にする。封筒と `data` 以外の項目は残す。
 
-    絞れない結果（読めない・`data` の無い・`ccr` の行が無い）は、情報を落とさないよう変えずに返す。
+    `row` は 1 件を、残す 0 件か 1 件のリストにする。想定外の形なら ValueError。
+    絞れない結果（読めない・`data` の無い・`ccr` の行が無い・`row` が ValueError）は、情報を落とさないよう変えずに返す。
     """
     out: list[str] = []
     trimmed = False
@@ -132,18 +134,88 @@ def trim_sessions(text: str) -> str:
         if not trimmed and _is_ccr_line(line):
             try:
                 found = json.loads(line)
-            except json.JSONDecodeError:
+                body = found.get("ccr") if isinstance(found, dict) else None
+                if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+                    return text
+                data = [kept for item in body["data"] for kept in row(item)]
+            except ValueError:
                 return text
-            body = found.get("ccr") if isinstance(found, dict) else None
-            if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-                return text
-            rows = [{k: r[k] for k in SESSION_ROW_KEYS if k in r} if isinstance(r, dict) else r for r in body["data"]]
             indent = line[: len(line) - len(line.lstrip())]
             ending = line[len(line.rstrip("\r")):]
-            line = indent + json.dumps({"ccr": {**body, "data": rows}}, ensure_ascii=False) + ending
+            line = indent + json.dumps({"ccr": {**body, "data": data}}, ensure_ascii=False) + ending
             trimmed = True
         out.append(line)
     return "\n".join(out) if trimmed else text
+
+
+def trim_sessions(text: str) -> str:
+    """`list_sessions` の結果を、`SESSION_ROW_KEYS` の項目だけにする。"""
+    return _trim_data(text, lambda r: [{k: r[k] for k in SESSION_ROW_KEYS if k in r} if isinstance(r, dict) else r])
+
+
+# `list_events` の結果に残すものの正本（#609）。振り返りに使う文とターンの終わり方だけを残し、ツールの入出力と計測値は落とす。
+RESULT_EVENT_KEYS = ("subtype", "is_error", "result", "stop_reason", "terminal_reason", "api_error_status", "errors")
+# イベントの中身を載せるキー。`events` も読む。
+CATCHALL_KEY = "internal_anthropic_catchall"
+# 1 件のイベントは、`created_at` と、この中の 1 つのキー（種類）を持つ。`other` の種類だけは `CATCHALL_KEY` が直に載る。
+EVENT_KINDS = frozenset({"user", "assistant", "result", "system", "env_manager_log", "control_request", "control_response",
+                         "keep_alive", "stream_event", "tool_progress", "tool_use_summary", "rate_limit_event",
+                         CATCHALL_KEY})
+
+
+def _text_content(content: Any) -> str | list[dict[str, Any]]:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list) and all(isinstance(part, dict) for part in content):
+        return [{"type": "text", "text": part["text"]} for part in content if part.get("type") == "text"]
+    raise ValueError("message の content の形が想定と違う")
+
+
+def _trim_inner(kind: str, inner: dict[str, Any]) -> dict[str, Any] | None:
+    """残すものが無ければ None。"""
+    if kind == "result":
+        return {k: inner[k] for k in RESULT_EVENT_KEYS if inner.get(k) is not None}
+    message = inner.get("message")
+    if not isinstance(message, dict):
+        raise ValueError(f"{kind} のイベントに message が無い")
+    content = _text_content(message.get("content"))
+    # user のうち、`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示で、どちらも人の文ではない。
+    if not content or (kind == "user" and (inner.get("isSynthetic") or inner.get("parent_tool_use_id"))):
+        return None
+    origin = {"inbound_origin": inner["inbound_origin"]} if "inbound_origin" in inner else {}
+    return {**origin, "message": {"content": content}}
+
+
+def _trim_event(event: Any) -> list[Any]:
+    kinds = sorted(set(event) - {"created_at"}) if isinstance(event, dict) else []
+    if len(kinds) != 1 or kinds[0] not in EVENT_KINDS:
+        raise ValueError(f"イベントの形が想定と違う: {kinds}")
+    kind = kinds[0]
+    if kind not in ("user", "assistant", "result"):
+        return []
+    body = event[kind]
+    inner = body.get(CATCHALL_KEY) if isinstance(body, dict) else None
+    if not isinstance(inner, dict):
+        raise ValueError(f"{kind} のイベントに {CATCHALL_KEY} が無い")
+    kept = _trim_inner(kind, inner)
+    if kept is None:
+        return []
+    ident = {"uuid": body["uuid"]} if "uuid" in body else {}
+    when = {"created_at": event["created_at"]} if "created_at" in event else {}
+    return [{**when, kind: {**ident, CATCHALL_KEY: kept}}]
+
+
+def measures_usage(tool_input: Any) -> bool:
+    """`result` だけを頼む `list_events` は、トークン使用量の測定の読み方なので絞らない（`docs/research/review-token-remeasure-2026-12.md`）。"""
+    return isinstance(tool_input, dict) and tool_input.get("kinds") == ["result"]
+
+
+def trim_events(text: str) -> str:
+    """`list_events` の結果を、ユーザーとアシスタントの文・`result` の終わり方と最終テキスト・イベントの id と時刻だけにする。
+
+    残すものが無いイベントは丸ごと落とす。`first_id` / `last_id` / `has_more` は残すので、ページ送りは変わらない。
+    """
+    return _trim_data(text, _trim_event)
 
 
 @dataclass(frozen=True)

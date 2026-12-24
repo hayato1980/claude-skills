@@ -227,7 +227,7 @@ A0〜A2 と B0〜B5 の間でプロセスが再起動した（`process_turn_inde
 [#100 の「再実行の手順」](./issue-100-token-cost.md)に従う。違いだけを書く。
 
 1. `get_session(session_id)` で合計と費用を取る。review-dialogue のセッションは `list_sessions(mine=true, limit=30)` の題名と `tags`（`issue-<番号>` または `pr-<番号>`、`review-dialogue`）で探せた。`limit` を大きくしない（1 件が約 0.5k トークン）。
-2. `list_events(session_id, kinds=["result"], limit=100)` を、`has_more` が真のあいだ `before_id=<first_id>` で続ける。**`data` が無い空ページでも続ける。** 最も古い `result` は `process_turn_index` が 0 で、`first_request_input_tokens` がある。
+2. `list_events(session_id, kinds=["result"], limit=100)` を、`has_more` が真のあいだ `before_id=<first_id>` で続ける。**`data` が無い空ページでも続ける。** 最も古い `result` は `process_turn_index` が 0 で、`first_request_input_tokens` がある。`kinds` は `["result"]` だけにする（他の種類を混ぜると、プラグインの hook が手順 3 の項目を落とす）。
 3. 各 `result` から、`usage`（cache_read_input_tokens + cache_creation_input_tokens + input_tokens）、`output_tokens`、`begun_message_ids` の件数、`modelUsage`（累計）、`result` の冒頭、`origin.kind` を控える。
 4. 差の内訳は、ターンごとに「`modelUsage` の 3 項目の和 − `usage` の累計」を出し、**増えなくなったターン**の値をサブエージェントの上限にする。5 分側の cache_write（`cacheCreationEphemeral5mInputTokens`）はサブエージェントの起動の目安になる。再起動（`process_turn_index` が戻る）をまたいでも `modelUsage` は累計のまま。`subagent_stats` は戻る。
 5. 費用は、`model_usage_since_last_result` の複数点から最小二乗で単価を求めて計算する（上の「費用で見たサブエージェント分」）。
