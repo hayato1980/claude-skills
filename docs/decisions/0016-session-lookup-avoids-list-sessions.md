@@ -1,6 +1,6 @@
 # 0016: 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む
 
-> 一覧を読む場所のうち、dispatch 前の門（`gate`）の部分は [判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で変えた。`gate` の効かせ方は 0019 を正とする。
+> 一覧を読む場所のうち、dispatch 前の門（`gate`）の部分は [判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で変えた。`gate` は一覧を読まない（決めたこと 1・2 と「なぜか」の A から `gate` を外した）。`gate` の効かせ方は 0019 を正とする。
 
 ## 背景
 
@@ -19,8 +19,8 @@
 
 オーナーが 2026-12-08 に決めた 5 点。
 
-1. **C を最後まで通す。** 往復・`retro-closeout`・レビュー dispatch 前の確認は、`list_sessions(children=true)` と `get_session` で相手を引く。`--child` の id を会話の記憶に頼らない。`list_sessions(mine=true)` の一覧を読むのは、`session-closeout` の棚卸しと、dispatch 前の門（`gate`）が dispatch の記録の無い issue を判定するとき（[0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) で、記録のある issue は一覧を読まない）、それと自分が dispatch していないレビュー側を探すときだけにする（#127、#128）。
-2. **A は `session-closeout`（スキル）と `gate`（スクリプト `session_closeout` のサブコマンド）の 2 か所に限り、本物の `claude-code-remote` で効くことを確かめてから入れる**（#129 が通ったら #130）。効かなければ A を閉じる。hook は項目を落とすだけにし、残す項目の一覧はスクリプトが持つ（規則を hook に写さない）。
+1. **C を最後まで通す。** 往復・`retro-closeout`・レビュー dispatch 前の確認は、`list_sessions(children=true)` と `get_session` で相手を引く。`--child` の id を会話の記憶に頼らない。`list_sessions(mine=true)` の一覧を読むのは、`session-closeout` の棚卸しと、自分が dispatch していないレビュー側を探すときだけにする（#127、#128）。
+2. **A は `session-closeout`（スキル）の棚卸しのために限り、本物の `claude-code-remote` で効くことを確かめてから入れる**（#129 が通ったら #130）。効かなければ A を閉じる。hook は項目を落とすだけにし、残す項目の一覧はスクリプトが持つ（規則を hook に写さない）。
 3. **D は採らない。** 固定費（約 4 万トークン）が節約量と同じ桁。
 4. **B は保留する。** MCP 以外の認証の口ができたら見直す。
 5. **判断 0008 / 0010（規則はスクリプト 1 か所）は変えない。** 関係は「変えないもの」に書く。
@@ -28,7 +28,7 @@
 ## なぜか
 
 - **C:** 一覧は「知らないセッション」を探すためのもので、自分が作った相手を探すのには要らない。`get_session` 1 件は約 1.2k トークンで、一覧の約 5 分の 1。`get_session` の結果は `session_context` を持つので、終了コード 3（`session_context` が無いので `get_session` を呼び足す）も起きない見込み（#148 で 3 は 2 に統合された。→ [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md)）。ただし `children=true` で返る行の形（`session_context`・`has_more` が載るか）は調査の時点で未検証で、#127 / #128 で確かめる。`--child` の id を PR 本文やタグに書く案より、書く手順も読み出す手順も、古い記録の扱いも要らない。
-- **A を 2 か所に限る:** 門と棚卸しは、知らないセッションを探すので一覧を消せない。ただ、絞っても効果は約半分（20 件で 6.5k → 3.0k）にとどまり、子の `claude -p` と自作の MCP でしか確かめていない。調査の結論では、hook は行も落とさず、残す項目の一覧を `session_closeout` から呼ぶだけにする。行を落とすと hook が判定の一部を持ち、規則が 2 か所に割れる（0008 / 0010 に反する）。
+- **A を棚卸しに限る:** 棚卸しは、知らないセッションを探すので一覧を消せない。ただ、絞っても効果は約半分（20 件で 6.5k → 3.0k）にとどまり、子の `claude -p` と自作の MCP でしか確かめていない。調査の結論では、hook は行も落とさず、残す項目の一覧を `session_closeout` から呼ぶだけにする。行を落とすと hook が判定の一部を持ち、規則が 2 か所に割れる（0008 / 0010 に反する）。
 - **D を採らない:** サブエージェント 1 本の固定費（約 4 万トークン）が、節約できる量と同じ桁で得にならない。`pull` はサブエージェントの記録を読まないので、予備の手作業も残る。
 - **B を保留する:** セッションの API は認証なしで 401 で、コンテナに使える認証の口が無い。唯一のセッション用トークンは権限ルールで読むのを禁じられており、迂回しない。
 
