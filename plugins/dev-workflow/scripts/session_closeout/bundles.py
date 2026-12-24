@@ -10,6 +10,8 @@ from typing import Any
 from . import results
 
 ARCHIVED = "SESSION_STATUS_ARCHIVED"
+PENDING = "SESSION_STATUS_PENDING"  # 上限などでまだ起動していない
+RUNNING = "SESSION_STATUS_RUNNING"
 _ISSUE_TAG = re.compile(r"^issue-(\d+)$")
 _PR_TAG = re.compile(r"^pr-(\d+)$")
 _ISSUE_BRANCH = re.compile(r"claude/issue-(\d+)")
