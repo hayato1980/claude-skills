@@ -19,6 +19,7 @@ from stub_github import StubGitHub
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
+from session_closeout.judge import PullRequest
 from session_closeout.threads import APPROVAL_REQUEST_MARK, ReviewThread, ThreadComment
 
 REPO = "acme/widgets"
@@ -28,6 +29,8 @@ NOW = "2026-12-12T10:00:00Z"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
 ROUND_PROMPT = "PR #95 のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"
 MERGED_PROMPT = "PR #95 がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
+START_REQUEST = "PR #95 のレビューを始めてほしい。"
+QUESTION = "PR #95 に未対応のスレッドが 3 件残ったまま、チェックインを使い切った。まだ待つべきか返答がほしい。"
 
 
 @pytest.fixture(autouse=True)
@@ -86,10 +89,11 @@ def _labelled(*labels: str) -> Callable[[int], frozenset[str]]:
 
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
                review_threads: Callable[[int], list[ReviewThread]] | None = None,
-               pull_labels: Callable[[int], frozenset[str]] = _labelled()) -> tuple[int, list[str], str]:
+               pull_labels: Callable[[int], frozenset[str]] = _labelled(),
+               pull: Callable[[int], PullRequest] | None = None) -> tuple[int, list[str], str]:
     """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。`pull_labels` は既定でラベル無しを返す。"""
     rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra],
-              github=StubGitHub(pull_labels=pull_labels, review_threads=review_threads))
+              github=StubGitHub(pull_labels=pull_labels, review_threads=review_threads, pull=pull))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -330,7 +334,7 @@ def test_wait_reads_a_trigger_result_that_the_record_wrote_before_its_call(tmp_p
 
 
 def test_wait_after_step_four_gives_up_as_exhausted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
 
@@ -347,7 +351,7 @@ def test_wait_after_step_four_with_open_threads_asks_the_partner_instead_of_givi
 
 def test_wait_after_asking_the_partner_with_threads_still_open_gives_up_as_unanswered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                      capsys: pytest.CaptureFixture[str]) -> None:
-    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": "m"}, "ok"), *_sent("s5", 4)]
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": QUESTION}, "ok"), *_sent("s5", 4)]
     events = [*_waiting(4, None)[:-1], *asked, START, *_x("gt", "get_trigger", {"trigger_id": "trig_poke1"}, _trigger_state("SUCCEEDED"))]
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "2")
@@ -379,7 +383,7 @@ def test_wait_counts_the_open_threads_itself_including_the_reviewers_turn_and_as
 def test_wait_uses_the_given_open_threads_and_never_reads_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                 capsys: pytest.CaptureFixture[str]) -> None:
     boom = _never_fetch("--open-threads があるのに GitHub を読んだ")
-    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", "--open-threads", "0", review_threads=boom)
     assert (rc, out) == (0, ["give-up exhausted"])
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
@@ -500,7 +504,7 @@ def test_wait_keeps_climbing_the_ladder_when_the_labels_cannot_be_read(tmp_path:
 
 def test_wait_hands_off_instead_of_giving_up_when_the_labels_cannot_be_read_at_the_last_step(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable, review_threads=_fetching([]))
     assert (rc, out) == (1, []) and "PR #95 のラベルを取れない" in err
 
@@ -545,6 +549,182 @@ def test_wait_without_any_checkin_in_the_record_hands_off(tmp_path: Path, monkey
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
     assert (rc, out) == (1, []) and "close" in err
+
+
+# --- 段を使い切ったら、打ち切る前にレビュー側の状態を見る（判断 0002 の 8、#499）---
+
+def _reviewers(*reviewers: tuple[str, str]) -> list[dict[str, Any]]:
+    """dispatch した子（レビュー側）を `counterpart` の規則で引く呼び足し一式。引数は (session id, session_status) の列。"""
+    events = [*_x("g", "get_session", {}, _self_detail()),
+              *_x("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT},
+                  envelope({"data": [_row(sid, ["issue-49"]) for sid, _ in reviewers], "has_more": False} if reviewers else {"has_more": False})),
+              *_x("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, envelope({"data": [], "has_more": False, "last_id": "z"}))]
+    for sid, status in reviewers:
+        detail = {"id": sid, "session_status": status, "parent_session_id": "session_me", "tags": ["issue-49"],
+                  "session_context": {"sources": [{"git_repository": {"url": REPO_URL, "revision": BRANCH}}]}}
+        events += _x(f"d-{sid}", "get_session", {"session_id": sid}, envelope(detail))
+    return events
+
+
+def _used_up(status: str, *before_cursor: dict[str, Any]) -> list[dict[str, Any]]:
+    """ポーク済みで 4/4 まで使い切った記録。`before_cursor` は起点より前に足す呼び出し。"""
+    waiting = _waiting(4, _trigger_state("SUCCEEDED"))
+    cut = waiting.index(START)
+    return [*waiting[:cut], *before_cursor, *waiting[cut:], *_reviewers(("session_rev", status))]
+
+
+def _exhaust(capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[int, list[str], str]:
+    return _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", *extra, review_threads=_fetching([]))
+
+
+def test_wait_gives_up_on_a_pending_reviewer_that_was_already_asked_to_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": START_REQUEST}, "ok"), *_sent("s5", 4)]
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_PENDING", *asked))
+    rc, out, _ = _exhaust(capsys)
+    assert (rc, out) == (0, ["give-up exhausted"])
+
+
+def test_wait_asks_a_pending_reviewer_to_start_instead_of_giving_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_PENDING"))
+    rc, out, _ = _exhaust(capsys)
+    assert rc == 0
+    tool, ask = _do(out[0])
+    assert (tool, ask) == ("send_message", {"session_id": "session_rev", "message": START_REQUEST})
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4" and out[2:] == ["next-checkin 2026-12-12T10:40:00Z"]
+
+
+def test_wait_rerun_after_the_checkin_failed_following_the_start_request_only_sets_the_checkin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": START_REQUEST}, "ok"), *_failed_send_later("s5", 4)]
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_PENDING", *asked))
+    rc, out, _ = _exhaust(capsys)
+    assert rc == 0
+    assert [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"] and out[-1].startswith("next-checkin ")
+
+
+def test_wait_does_not_take_the_start_request_for_the_question_about_open_threads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    asked = [*_x("ask", "send_message", {"session_id": "session_rev", "message": START_REQUEST}, "ok"), *_sent("s5", 4)]
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE", *asked))
+    rc, out, _ = _exhaust(capsys, "--open-threads", "2")
+    assert rc == 0 and _do(out[0])[0] == "send_message" and "2 件" in _do(out[0])[1]["message"]
+
+
+def test_wait_keeps_waiting_for_a_running_reviewer_at_the_same_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_RUNNING"))
+    rc, out, _ = _exhaust(capsys)
+    assert rc == 0
+    assert [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"]
+    assert _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 4/4" and out[1:] == ["next-checkin 2026-12-12T10:40:00Z"]
+
+
+def _rechecks_until_give_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                            *before_cursor: dict[str, Any]) -> tuple[int, list[str]]:
+    """`wait` が出したチェックインを、そのまま呼んだことにして記録に足し、`give-up` が出るまで呼び直す。待ち直した回数と最後の出力を返す。"""
+    called = list(before_cursor)
+    for count in range(10):
+        write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_RUNNING", *called))
+        rc, out, _ = _exhaust(capsys)
+        assert rc == 0, out
+        if not out[0].startswith("do "):
+            return count, out
+        called += _x(f"re{count}-{len(called)}", "send_later", _do(out[0])[1], "ok")
+    pytest.fail("RUNNING の相手を打ち切らずに待ち続ける")
+
+
+def test_wait_gives_up_on_a_reviewer_that_stays_running_past_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    assert _rechecks_until_give_up(tmp_path, monkeypatch, capsys) == (2, ["give-up exhausted"])
+
+
+def test_wait_counts_the_running_rechecks_from_the_last_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_RUNNING"))
+    recheck = _do(_exhaust(capsys)[1][0])[1]
+    earlier_round = [*_x("o1", "send_later", recheck, "ok"), *_x("o2", "send_later", recheck, "ok"),
+                     *_poked("k9", "trig_poke1"), *_sent("c1", 1), *_sent("c2", 2), *_sent("c3", 3), *_sent("c4", 4)]
+    assert _rechecks_until_give_up(tmp_path, monkeypatch, capsys, *earlier_round)[0] == 2
+
+
+def _never_poked(*reviewers: tuple[str, str]) -> list[dict[str, Any]]:
+    """最初の `close` から一度もポークしていない 4/4。"""
+    return [*_sent("s1", 1), *_sent("s2", 2), *_sent("s3", 3), *_sent("s4", 4), START, *_reviewers(*reviewers)]
+
+
+def _head(branch: str) -> Callable[[int], PullRequest]:
+    return lambda pr: PullRequest(number=pr, state="open", merged=False, draft=True, head=branch)
+
+
+def test_wait_looks_up_the_reviewer_it_has_never_poked_from_the_prs_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    # チェックインの文面どおり `--issue` を付けずに呼ぶ。
+    write_transcript(tmp_path, monkeypatch, _never_poked(("session_rev", "SESSION_STATUS_PENDING")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", review_threads=_fetching([]), pull=_head(BRANCH))
+    assert rc == 0
+    assert _do(out[0]) == ("send_message", {"session_id": "session_rev", "message": START_REQUEST})
+
+
+def test_wait_gives_up_when_no_reviewer_can_be_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _never_poked())
+    rc, out, _ = _exhaust(capsys)
+    assert (rc, out) == (0, ["give-up exhausted"])
+
+
+@pytest.mark.parametrize("step", [1, 2, 3])
+def test_wait_never_asks_a_pending_reviewer_to_start_before_the_ladder_is_used_up(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], step: int) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_waiting(step, _trigger_state("SUCCEEDED")), *_reviewers(("session_rev", "SESSION_STATUS_PENDING"))])
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
+    assert rc == 0 and [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"]
+
+
+@pytest.mark.parametrize("status", ["SESSION_STATUS_IDLE", "SESSION_STATUS_ARCHIVED"])
+def test_wait_gives_up_on_a_reviewer_that_is_neither_pending_nor_running(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: str) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up(status))
+    assert _exhaust(capsys)[:2] == (0, ["give-up exhausted"])
+
+
+def test_the_reviewers_wait_does_not_look_at_the_fixers_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_PENDING"))
+    assert _roundtrip(capsys, "wait", "--role", "reviewer", "--issue", "49")[:2] == (0, ["give-up exhausted"])
+
+
+def test_wait_looks_at_the_reviewer_counterpart_finds_not_the_one_it_last_poked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # ポークした相手がアーカイブされ、代わりのレビュー側が未起動。
+    waiting = _waiting(4, _trigger_state("SUCCEEDED"))
+    write_transcript(tmp_path, monkeypatch, [*waiting, *_reviewers(("session_rev", "SESSION_STATUS_ARCHIVED"), ("session_new", "SESSION_STATUS_PENDING"))])
+    rc, out, _ = _exhaust(capsys)
+    assert rc == 0 and _do(out[0]) == ("send_message", {"session_id": "session_new", "message": START_REQUEST})
+
+
+def test_wait_names_the_candidates_when_the_reviewer_is_ambiguous(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
+    details = [_x(f"d-{sid}", "get_session", {"session_id": sid}, _detail(sid, BRANCH, ["issue-49"])) for sid in ("session_a", "session_b")]
+    events = [*_sent("s1", 4), START, *_x("g", "get_session", {}, _self_detail()),
+              *_x("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, envelope({"has_more": False})),
+              *_x("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, envelope({"data": listing, "has_more": False, "last_id": "z"})),
+              *details[0], *details[1]]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _exhaust(capsys)
+    assert (rc, out) == (0, ["give-up exhausted"])
+    assert "ambiguous" in err and "session_a,session_b" in err
+
+
+def test_wait_does_not_take_another_message_to_the_reviewer_for_the_question_about_open_threads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 二次レート制限の知らせも、修正側が相手へ送る `send_message`。
+    notice = [*_x("n", "send_message", {"session_id": "session_rev", "message": "PR #95: GitHub の二次レート制限で投稿が止まっている。"}, "ok"), *_sent("s5", 4)]
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE", *notice))
+    rc, out, _ = _exhaust(capsys, "--open-threads", "2")
+    assert rc == 0 and _do(out[0])[0] == "send_message"
 
 
 # --- end ---
@@ -709,7 +889,7 @@ def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypat
 
 
 def test_wait_give_up_says_to_hand_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]))
     assert (rc, out) == (0, ["give-up exhausted"])
     assert len(next_steps(err)) == 1 and "人へ渡す" in next_steps(err)[0]
