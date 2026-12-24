@@ -43,13 +43,13 @@ def read_bundles(results: TranscriptResults, since: datetime | None, *, check_bu
     truncated_after = STOP_AFTER_ARCHIVED_SESSIONS if truncated else None
     grouping = group(pages, self_id, issues, repo, truncated_after=truncated_after, prs=prs)
     if grouping.needs_context:
-        pages = fill_session_context(pages, _read_source_refs(results, grouping.needs_context, repo))
+        pages = fill_session_context(pages, _read_source_refs(results, grouping.needs_context))
         grouping = group(pages, self_id, issues, repo, truncated_after=truncated_after, prs=prs)
     return grouping
 
 
-def read_session_details(results: TranscriptResults, ids: list[str], repo: str) -> dict[str, Session]:
-    """id ごとに `get_session` の結果を引く（頼んだ id がキー。source は対象の `repo` のものを読む。`status`・`revision` を持つので、役割は束と同じく revision で決められる。束の絞り込みは掛けない）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
+def read_session_details(results: TranscriptResults, ids: list[str], linked_repo: str | None) -> dict[str, Session]:
+    """id ごとに `get_session` の結果を引く（頼んだ id がキー。どの source を読むかは `session_from` の `linked_repo`。`status`・`revision` を持つので、役割は束と同じく revision で決められる。束の絞り込みは掛けない）。1 件でも足りなければ、足りない分をまとめて `Ask`。"""
     found: dict[str, Session] = {}
     missing: list[Need] = []
     for sid in ids:
@@ -59,12 +59,12 @@ def read_session_details(results: TranscriptResults, ids: list[str], repo: str) 
             missing.append(need)
             continue
         assert isinstance(body, results_mod.SessionDetail)
-        found[sid] = session_from(body, repo)
+        found[sid] = session_from(body, linked_repo)
     if missing:
         raise Ask(missing)
     return found
 
 
-def _read_source_refs(results: TranscriptResults, sessions: list[Session], repo: str) -> dict[str, SourceRef]:
+def _read_source_refs(results: TranscriptResults, sessions: list[Session]) -> dict[str, SourceRef]:
     """候補ごとに `get_session` の結果から（repo, revision）を引く。"""
-    return {sid: SourceRef(d.repo_url, d.revision) for sid, d in read_session_details(results, [s.id for s in sessions], repo).items()}
+    return {sid: SourceRef(d.repo_url, d.revision) for sid, d in read_session_details(results, [s.id for s in sessions], None).items()}

@@ -72,11 +72,11 @@ def _is_repo(url: str | None, repo: str) -> bool:
     return (url or "").rstrip("/").removesuffix(".git").lower() == f"https://github.com/{repo}".lower()
 
 
-def _source_ref(context: dict[str, Any] | None, repo: str) -> SourceRef:
-    """`repo` の source。`add_repo` で足したリポは起動時のリポの後ろに並ぶので、全要素を見る。無ければ先頭（除外の理由に出す）。"""
+def _source_ref(context: dict[str, Any] | None, linked_repo: str | None) -> SourceRef:
+    """`linked_repo` があれば、全要素からそのリポの source を選ぶ（`add_repo` で足したリポは起動時のリポの後ろに並ぶ）。無ければ先頭（除外の理由にも出る）。"""
     sources = (context or {}).get("sources") or [{}]
     repositories = [s.get("git_repository") or {} for s in sources]
-    found = next((r for r in repositories if _is_repo(r.get("url"), repo)), repositories[0])
+    found = next((r for r in repositories if linked_repo and _is_repo(r.get("url"), linked_repo)), repositories[0])
     return SourceRef(url=found.get("url"), revision=found.get("revision"))
 
 
@@ -224,10 +224,13 @@ def normalize_session_id(raw: str) -> str:
     return "session_" + raw.removeprefix("cse_").removeprefix("session_")
 
 
-def session_from(detail: results.SessionDetail, repo: str) -> Session:
-    """`repo_url` と `revision` は `repo` の source のもの（→ `_source_ref`）。"""
+def session_from(detail: results.SessionDetail, linked_repo: str | None) -> Session:
+    """`repo_url` と `revision` を読む source は `_source_ref` が選ぶ。
+
+    `linked_repo` は、対象との結びつきを id（親子・dispatch の記録）で確かめられる呼び手だけが渡す。`issue-<番号>` タグはリポを区別しないので、
+    一覧から引くときは None にする（先頭の source が別リポの、同じ番号のセッションを混ぜない）。"""
     body = detail.body
-    ref = _source_ref(detail.context, repo)
+    ref = _source_ref(detail.context, linked_repo)
     return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
