@@ -1,4 +1,4 @@
-"""GitHub REST の adapter（`port.GitHub` の本物）。リポに束縛して、issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
+"""GitHub REST の adapter（`port.GitHub` の本物）。リポに束縛して、issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントと commit status の書きを、ここ 1 か所で行う。
 
 このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。port ごと差し替える口は、`__main__.main(github=)` が持つ。
 通信・応答の読み違いは `ValueError`（対象の番号入り）に包んで投げる。終了コードにするのは呼び手の仕事で、ここは知らない。
@@ -152,6 +152,14 @@ class RestGitHub:
                     for row in rows]
 
         return _guarded(f"PR #{number} のレビュースレッドを取れない", read)
+
+    def open_pulls(self) -> list[dict[str, Any]]:
+        """open の PR の全件。応答の形のまま返す。"""
+        return _guarded("open の PR を取れない", lambda: self._pages("/pulls"))
+
+    def post_status(self, sha: str, data: dict[str, str]) -> None:
+        """コミット `sha` に commit status を 1 件書く。"""
+        _guarded(f"{sha} に status を書けない", lambda: self._send(f"/statuses/{sha}", data))
 
     def post_comment(self, issue: int, body: str) -> None:
         _guarded(f"#{issue} にコメントを書けない", lambda: self._send(f"/issues/{issue}/comments", {"body": body}))
