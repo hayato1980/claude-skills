@@ -58,6 +58,12 @@ def _detail(sid: str, revision: str | None, url: str = REPO_URL) -> Detail:
     return Detail({"id": sid, "session_context": {"sources": [{"git_repository": repo}]}})
 
 
+def _detail_with_sources(sid: str, *sources: tuple[str, str | None]) -> Detail:
+    # `add_repo` で足したリポは、起動時のリポの後ろに並ぶ。
+    repos = [{"git_repository": {"url": url} | ({"revision": rev} if rev else {})} for url, rev in sources]
+    return Detail({"id": sid, "session_context": {"sources": repos}})
+
+
 def _ask(capsys: pytest.CaptureFixture[str], rows: list[dict[str, Any]], revisions: dict[str, str | None],
          *argv: str, self_id: str | None = None) -> tuple[int, str, str]:
     details = [_detail(sid, rev) for sid, rev in revisions.items()]
@@ -559,3 +565,32 @@ def test_a_failure_says_to_hand_off_after_the_reason(capsys: pytest.CaptureFixtu
     assert (rc, out) == (1, "")
     lines = err.splitlines()
     assert "--head" in lines[0] and len(next_steps(err)) == 1 and "人へ渡す" in lines[-1]
+
+
+OTHER_URL = "https://github.com/acme/consumer"
+
+
+def test_fixer_whose_first_source_is_another_repo_is_found(capsys: pytest.CaptureFixture[str]) -> None:
+    page = _page([_row("session_fix", ["pr-12"])])
+    detail = _detail_with_sources("session_fix", (OTHER_URL, "main"), (REPO_URL, None))
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x"], capsys, [page, detail])
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+def test_another_repos_revision_does_not_make_the_fixer_a_reviewer(capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _detail_with_sources("session_fix", (OTHER_URL, ISSUE_BRANCH), (REPO_URL, None))
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49"], capsys, [_page([_row("session_fix", ["issue-49"])]), detail])
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+def test_reviewer_is_told_by_the_revision_of_this_repos_source(capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _detail_with_sources("session_rev", (OTHER_URL, "main"), (REPO_URL, ISSUE_BRANCH))
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49"], capsys, [_page([_row("session_rev", ["issue-49"])]), detail])
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+def test_parent_whose_first_source_is_another_repo_is_the_fixer_without_reading_any_page(capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _detail_with_sources("session_fix", (OTHER_URL, None), (REPO_URL, None))
+    body = detail.result | {"tags": ["pr-12"], "session_status": "SESSION_STATUS_IDLE"}
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_fix"], capsys, [Detail(body)])
+    assert (rc, out.strip()) == (0, "found session_fix")

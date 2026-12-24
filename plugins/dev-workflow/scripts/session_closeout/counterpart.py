@@ -53,8 +53,8 @@ class Options:
     child: str | None = None
 
 
-def _detail(results: TranscriptResults, session_id: str) -> Session:
-    return read_session_details(results, [session_id])[session_id]
+def _detail(results: TranscriptResults, session_id: str, repo: str) -> Session:
+    return read_session_details(results, [session_id], repo)[session_id]
 
 
 def _confirmed(candidate: Session, o: Options, issues: set[int] | None, prs: set[int] | None, is_counterpart: Callable[[Session], bool]) -> bool:
@@ -123,17 +123,17 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
     gather(results, _independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
-    if o.want == "fixer" and parent and _is_fixer_parent(_detail(results, parent), o, issues, prs):
+    if o.want == "fixer" and parent and _is_fixer_parent(_detail(results, parent, o.repo), o, issues, prs):
         return Verdict("found", (parent,))
     if o.want == "reviewer":
         if o.child:
-            if _is_own_reviewer(_detail(results, o.child), o, issues, prs):
+            if _is_own_reviewer(_detail(results, o.child, o.repo), o, issues, prs):
                 return Verdict("found", (o.child,))
         else:
             children = require(results, _children_need(), results_mod.SessionsPage)
             listed = [s.id for s in page_from(children).sessions]
             # 全候補の詳細が揃ってから決める（取りこぼした候補が 2 件目かもしれない）。
-            details = read_session_details(results, listed)
+            details = read_session_details(results, listed, o.repo)
             confirmed = [i for i in listed if _is_own_reviewer(details[i], o, issues, prs)]
             if len(confirmed) == 1:
                 return Verdict("found", (confirmed[0],))

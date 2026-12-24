@@ -77,7 +77,7 @@ class TestParsePage:
     def test_revision_missing_in_get_session_is_none(self) -> None:
         source = {"git_repository": {"url": "https://github.com/acme/widgets"}}
         detail = read_session(json.dumps({"ccr": {"id": "s1", "session_context": {"sources": [source]}}}))
-        assert session_from(detail).revision is None
+        assert session_from(detail, REPO).revision is None
 
 
 class TestGroup:

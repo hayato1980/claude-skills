@@ -61,16 +61,23 @@ def bucket_short(bucket: str) -> str:
 
 @dataclass(frozen=True)
 class SourceRef:
-    """`session_context.sources[0].git_repository` の url と revision。"""
+    """`session_context.sources[].git_repository` の 1 要素の url と revision。"""
 
     url: str | None
     revision: str | None
 
 
-def _source_ref(context: dict[str, Any] | None) -> SourceRef:
+def _is_repo(url: str | None, repo: str) -> bool:
+    """source の URL が `repo`（`owner/repo`）か。大文字小文字と `.git` は無視する。"""
+    return (url or "").rstrip("/").removesuffix(".git").lower() == f"https://github.com/{repo}".lower()
+
+
+def _source_ref(context: dict[str, Any] | None, repo: str) -> SourceRef:
+    """`repo` の source。`add_repo` で足したリポは起動時のリポの後ろに並ぶので、全要素を見る。無ければ先頭（除外の理由に出す）。"""
     sources = (context or {}).get("sources") or [{}]
-    git_repository = sources[0].get("git_repository") or {}
-    return SourceRef(url=git_repository.get("url"), revision=git_repository.get("revision"))
+    repositories = [s.get("git_repository") or {} for s in sources]
+    found = next((r for r in repositories if _is_repo(r.get("url"), repo)), repositories[0])
+    return SourceRef(url=found.get("url"), revision=found.get("revision"))
 
 
 @dataclass(frozen=True)
@@ -96,9 +103,7 @@ class Session:
         return [int(m.group(1)) for t in self.tags if (m := _PR_TAG.match(t))]
 
     def in_repo(self, repo: str) -> bool:
-        """source の URL が対象リポ（`owner/repo`）か。大文字小文字と `.git` は無視する。"""
-        url = (self.repo_url or "").rstrip("/").removesuffix(".git")
-        return url.lower() == f"https://github.com/{repo}".lower()
+        return _is_repo(self.repo_url, repo)
 
     def role(self, issue: int) -> str:
         """役割は revision で見る（tags のフロー語では見ない → dev-workflow の runbook「相手を引く」）。"""
@@ -219,9 +224,10 @@ def normalize_session_id(raw: str) -> str:
     return "session_" + raw.removeprefix("cse_").removeprefix("session_")
 
 
-def session_from(detail: results.SessionDetail) -> Session:
+def session_from(detail: results.SessionDetail, repo: str) -> Session:
+    """`repo_url` と `revision` は `repo` の source のもの（→ `_source_ref`）。"""
     body = detail.body
-    ref = _source_ref(detail.context)
+    ref = _source_ref(detail.context, repo)
     return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)

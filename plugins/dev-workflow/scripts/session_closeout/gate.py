@@ -63,6 +63,7 @@ class Options:
     flow: str
     self_id: str
     allow_duplicate: bool
+    repo: str
     state: IssueState | None  # spec の判定に使う（`--allow-spec` とレビューのフローでは使わない）
     records: tuple[DispatchRecord, ...]  # issue に残された dispatch の記録
 
@@ -95,7 +96,7 @@ def _pushes(o: Options, s: Session) -> bool:
 
 def _recorded_duplicates(results: TranscriptResults, o: Options) -> list[str]:
     recorded = [r for r in o.records if normalize_session_id(r.session_id) != o.self_id]
-    sessions = read_session_details(results, [r.session_id for r in recorded])
+    sessions = read_session_details(results, [r.session_id for r in recorded], o.repo)
     return [_duplicate_line(o, r.session_id) for r in recorded
             if (s := sessions[r.session_id]).status != ARCHIVED and _blocks(o, r.flow == o.flow, _pushes(o, s))]
 
@@ -135,7 +136,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         results = open_results(args.cursor)
         # spec の判定は dispatch するフローだけ（レビューは、実装の PR が出たあとに dispatch するのでマージ済み PR があっても spec ではない）。
         spec_state = None if args.allow_spec or args.flow == REVIEW_FLOW else state
-        o = Options(args.issue, args.flow, self_id, args.allow_duplicate, spec_state, github.dispatch_records(args.issue))
+        o = Options(args.issue, args.flow, self_id, args.allow_duplicate, env.repo, spec_state, github.dispatch_records(args.issue))
         return results, lambda r: solve(r, o)
 
     return launch(args, setup)
