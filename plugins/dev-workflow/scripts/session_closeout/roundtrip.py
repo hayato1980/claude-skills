@@ -190,7 +190,7 @@ def _before_giving_up(results: TranscriptResults, facts: RoundFacts, partner: st
     request = START_REQUEST.format(pr=pr)
     if facts.message_pending(request):  # 前の `wait` は依頼を送って止まった。待たずに打ち切らない
         return Plan(tuple(_checkin(pr, role, step, now)))
-    status = read_session_details(results, [partner])[partner].status
+    status = read_session_details(results, [partner], None)[partner].status  # 読むのは status だけで、source は使わない
     if status == PENDING and not facts.sent_message(request):
         return Plan((_do("send_message", {"session_id": partner, "message": request}), *_checkin(pr, role, step, now)))
     recheck = "、相手が動いているので待ち直し"
