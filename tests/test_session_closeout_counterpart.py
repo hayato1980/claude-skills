@@ -52,10 +52,13 @@ def _children(rows: list[dict[str, Any]]) -> Children:
 
 
 def _detail(sid: str, revision: str | None, url: str = REPO_URL) -> Detail:
-    repo: dict[str, Any] = {"url": url}
-    if revision:
-        repo["revision"] = revision
-    return Detail({"id": sid, "session_context": {"sources": [{"git_repository": repo}]}})
+    return _detail_with_sources(sid, (url, revision))
+
+
+def _detail_with_sources(sid: str, *sources: tuple[str, str | None]) -> Detail:
+    # `add_repo` で足したリポは、起動時のリポの後ろに並ぶ。
+    repos = [{"git_repository": {"url": url} | ({"revision": rev} if rev else {})} for url, rev in sources]
+    return Detail({"id": sid, "session_context": {"sources": repos}})
 
 
 def _ask(capsys: pytest.CaptureFixture[str], rows: list[dict[str, Any]], revisions: dict[str, str | None],
@@ -559,3 +562,35 @@ def test_a_failure_says_to_hand_off_after_the_reason(capsys: pytest.CaptureFixtu
     assert (rc, out) == (1, "")
     lines = err.splitlines()
     assert "--head" in lines[0] and len(next_steps(err)) == 1 and "人へ渡す" in lines[-1]
+
+
+OTHER_URL = "https://github.com/acme/consumer"
+
+
+def _linked_detail(sid: str, tags: list[str], *sources: tuple[str, str | None], parent: str | None = None) -> Detail:
+    # 親子の経路で引くセッション。tags・session_status（子は parent_session_id も）を持つ。
+    body = _detail_with_sources(sid, *sources).result
+    assert isinstance(body, dict)
+    linked = {"parent_session_id": parent} if parent else {}
+    return Detail(body | {"tags": tags, "session_status": "SESSION_STATUS_IDLE"} | linked)
+
+
+@pytest.mark.parametrize("other_revision", ["main", "feature/x"], ids=["other-repo-on-main", "other-repo-on-a-branch-named-like-the-head"])
+def test_parent_whose_first_source_is_another_repo_is_the_fixer(capsys: pytest.CaptureFixture[str], other_revision: str) -> None:
+    detail = _linked_detail("session_fix", ["pr-12"], (OTHER_URL, other_revision), (REPO_URL, None))
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_fix"], capsys, [detail])
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+def test_child_is_told_as_the_reviewer_by_the_revision_of_this_repos_source(capsys: pytest.CaptureFixture[str]) -> None:
+    detail = _linked_detail("session_rev", ["issue-49"], (OTHER_URL, "main"), (REPO_URL, ISSUE_BRANCH), parent="session_me")
+    rc, out, _ = _run(["--want", "reviewer", "--issue", "49", "--child", "session_rev", "--self-id", "session_me"], capsys, [detail])
+    assert (rc, out.strip()) == (0, "found session_rev")
+
+
+def test_a_session_that_added_this_repo_later_is_not_picked_up_from_the_listing(capsys: pytest.CaptureFixture[str]) -> None:
+    # タグの番号はリポを区別しない。利用側リポの同じ番号のセッションが、このリポを `add_repo` していても束に混ぜない。
+    page = _page([_row("session_fix", ["issue-49"]), _row("session_other", ["issue-49"])])
+    details = [_detail("session_fix", None), _detail_with_sources("session_other", (OTHER_URL, None), (REPO_URL, None))]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49"], capsys, [page, *details])
+    assert (rc, out.strip()) == (0, "found session_fix")

@@ -218,3 +218,16 @@ def test_a_verdict_adds_no_next_step_line(tmp_path: Path, capsys: pytest.Capture
     assert next_steps(_gate(capsys, "tdd")[2]) == []
     rc, _, err = _gate(capsys, "tdd", _running("tdd"))
     assert rc == EXIT_STOP and next_steps(err) == []
+
+
+def test_duplicate_check_reads_the_role_from_this_repos_source(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # 別リポの source の revision が対象ブランチと同じ名前でも、このリポでは push する側。
+    _repo_skill(tmp_path, "tdd")
+    other = {"git_repository": {"url": "https://github.com/acme/consumer", "revision": "claude/issue-72"}}
+    detail = _detail("session_A")
+    detail["session_context"]["sources"].insert(0, other)
+    records = _running("diagnosing-bugs")
+    rc = answer_calls(capsys, ["gate", "--repo", REPO, "--issue", "72", "--flow", "tdd"], [Detail(detail)],
+                      github=gate_github(_open_issue, records))
+    assert rc == EXIT_STOP
+    assert capsys.readouterr().out.startswith("stop duplicate-session ")

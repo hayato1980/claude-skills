@@ -63,16 +63,23 @@ def bucket_short(bucket: str) -> str:
 
 @dataclass(frozen=True)
 class SourceRef:
-    """`session_context.sources[0].git_repository` の url と revision。"""
+    """`session_context.sources[].git_repository` の 1 要素の url と revision。"""
 
     url: str | None
     revision: str | None
 
 
-def _source_ref(context: dict[str, Any] | None) -> SourceRef:
+def _is_repo(url: str | None, repo: str) -> bool:
+    """source の URL が `repo`（`owner/repo`）か。大文字小文字と `.git` は無視する。"""
+    return (url or "").rstrip("/").removesuffix(".git").lower() == f"https://github.com/{repo}".lower()
+
+
+def _source_ref(context: dict[str, Any] | None, linked_repo: str | None) -> SourceRef:
+    """`linked_repo` があれば、全要素からそのリポの source を選ぶ（`add_repo` で足したリポは起動時のリポの後ろに並ぶ）。無ければ先頭（除外の理由にも出る）。"""
     sources = (context or {}).get("sources") or [{}]
-    git_repository = sources[0].get("git_repository") or {}
-    return SourceRef(url=git_repository.get("url"), revision=git_repository.get("revision"))
+    repositories = [s.get("git_repository") or {} for s in sources]
+    found = next((r for r in repositories if linked_repo and _is_repo(r.get("url"), linked_repo)), repositories[0])
+    return SourceRef(url=found.get("url"), revision=found.get("revision"))
 
 
 @dataclass(frozen=True)
@@ -98,9 +105,7 @@ class Session:
         return [int(m.group(1)) for t in self.tags if (m := _PR_TAG.match(t))]
 
     def in_repo(self, repo: str) -> bool:
-        """source の URL が対象リポ（`owner/repo`）か。大文字小文字と `.git` は無視する。"""
-        url = (self.repo_url or "").rstrip("/").removesuffix(".git")
-        return url.lower() == f"https://github.com/{repo}".lower()
+        return _is_repo(self.repo_url, repo)
 
     def role(self, issue: int) -> str:
         """役割は revision で見る（tags のフロー語では見ない → dev-workflow の runbook「相手を引く」）。"""
@@ -221,9 +226,13 @@ def normalize_session_id(raw: str) -> str:
     return "session_" + raw.removeprefix("cse_").removeprefix("session_")
 
 
-def session_from(detail: results.SessionDetail) -> Session:
+def session_from(detail: results.SessionDetail, linked_repo: str | None) -> Session:
+    """`repo_url` と `revision` を読む source は `_source_ref` が選ぶ。
+
+    `linked_repo` は、対象との結びつきを id（親子・dispatch の記録）で確かめられる呼び手だけが渡す。`issue-<番号>` タグはリポを区別しないので、
+    一覧から引くときは None にする（先頭の source が別リポの、同じ番号のセッションを混ぜない）。"""
     body = detail.body
-    ref = _source_ref(detail.context)
+    ref = _source_ref(detail.context, linked_repo)
     return Session(id=detail.id, status=body.get("session_status", ""), bucket="", tags=tuple(body.get("tags") or ()),
                    revision=ref.revision, repo_url=ref.url, title=body.get("title", ""),
                    parent_id=normalize_session_id(body["parent_session_id"]) if body.get("parent_session_id") else None)
