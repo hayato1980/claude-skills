@@ -171,6 +171,11 @@ def _text_content(content: Any) -> str | list[dict[str, Any]]:
     raise ValueError("message の content の形が想定と違う")
 
 
+def is_injected(inner: dict[str, Any]) -> bool:
+    """`user` のイベントの中身が人の文でないか。`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示。"""
+    return bool(inner.get("isSynthetic") or inner.get("parent_tool_use_id"))
+
+
 def _trim_inner(kind: str, inner: dict[str, Any]) -> dict[str, Any] | None:
     """残すものが無ければ None。"""
     if kind == "result":
@@ -179,8 +184,7 @@ def _trim_inner(kind: str, inner: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(message, dict):
         raise ValueError(f"{kind} のイベントに message が無い")
     content = _text_content(message.get("content"))
-    # user のうち、`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示で、どちらも人の文ではない。
-    if not content or (kind == "user" and (inner.get("isSynthetic") or inner.get("parent_tool_use_id"))):
+    if not content or (kind == "user" and is_injected(inner)):
         return None
     origin = {"inbound_origin": inner["inbound_origin"]} if "inbound_origin" in inner else {}
     return {**origin, "message": {"content": content}}

@@ -18,7 +18,7 @@
 
 ### list_events の保存ファイルの読み方
 
-他セッションの会話を読む `list_events` は、`kinds=["assistant","result"]` に絞っても上限を超えるとファイルに落ちる。スクリプトが保存ファイルから JSON 行を取り出す。assistant のテキストが時系列に並び、`result` は `[result <subtype> is_error=<真偽>] <最終テキスト>` の 1 行で出る（`<根>` は呼び出し元のスキルが定義する）：
+他セッションの会話を読む `list_events` は、`kinds=["user","assistant","result"]` に絞っても上限を超えるとファイルに落ちる。スクリプトが保存ファイルから JSON 行を取り出す。人の文（`[user] <文>`）と assistant のテキストが時系列に並び、`result` は `[result <subtype> is_error=<真偽>] <最終テキスト>` の 1 行で出る（`<根>` は呼び出し元のスキルが定義する）：
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファイル>
