@@ -50,8 +50,8 @@
    <根>/scripts/runbook_section.py <base>/runbook.md "6. チェックインを使い切っても thread が 0 なら人へ渡す"
    <根>/scripts/runbook_section.py <base>/runbook.md "6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる"
 
-   # オーナー待ち（レビュー側が人へ渡した・`needs-owner-merge`。PR の通知で起きたときも）
-   <根>/scripts/runbook_section.py <base>/runbook.md "8-1. 人へ渡したあと"
+   # オーナー待ち（自分か相手が人へ渡す・渡した、`needs-owner-merge`。PR の通知で起きたときも）
+   <根>/scripts/runbook_section.py <base>/runbook.md "8-1. オーナー待ち"
 
    # GitHub への書き込み（PR 作成を含む）が 403 `secondary rate limit` で拒否された
    <根>/scripts/runbook_section.py <base>/runbook.md "二次レート制限で拒否されたとき（両側共通）"
