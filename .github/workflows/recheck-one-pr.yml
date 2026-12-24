@@ -1,0 +1,70 @@
+name: recheck-one-pr
+
+# PR 1 本を新しい main と合わせて検査し、結果を書く（呼び手は recheck-waiting-prs.yml）。
+# ⚠️ `check` は PR のコードを動かす。書き込みできる token・secrets・Actions のキャッシュを足さない。
+# status とコメントは `report` が、push されたコミット（main）のコードだけで書く。
+on:
+  workflow_call:
+    inputs:
+      number:
+        type: number
+        required: true
+      head:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read # 判断の番号検査と予算の検査が読む
+    outputs:
+      result: ${{ steps.check.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # PR を合わせるのと、経緯の検査の差分に要る
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install tools
+        run: |
+          # jq・shellcheck は ubuntu-latest に入っている（apt-get は要らない）。
+          python -m pip install pytest pytest-xdist pyyaml ruff==0.16.9
+      - name: Merge the PR into main and run all checks
+        id: check
+        run: python3 scripts/ci/recheck_waiting_prs.py check --root . --pr "$PR_NUMBER" --head "$PR_HEAD"
+        env:
+          PR_NUMBER: ${{ inputs.number }}
+          PR_HEAD: ${{ inputs.head }}
+          CHECK_DIFF_BASE: ${{ github.sha }}
+          CHECK_PR_NUMBER: ${{ inputs.number }}
+          CHECK_GITHUB_TOKEN: ${{ github.token }}
+
+  report:
+    needs: check
+    # 検査のジョブが落ちても書く。新しい main の run に取り消されたときは書かない。
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Write the status and the comment
+        run: python3 scripts/ci/recheck_waiting_prs.py report --pr "$PR_NUMBER" --head "$PR_HEAD" --result "$RESULT" --base-sha "$GITHUB_SHA" --run-url "$RUN_URL"
+        env:
+          PR_NUMBER: ${{ inputs.number }}
+          PR_HEAD: ${{ inputs.head }}
+          RESULT: ${{ needs.check.outputs.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

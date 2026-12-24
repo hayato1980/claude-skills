@@ -153,6 +153,14 @@ class RestGitHub:
 
         return _guarded(f"PR #{number} のレビュースレッドを取れない", read)
 
+    def open_pulls(self) -> list[dict[str, Any]]:
+        """open の PR の全件。応答の形のまま返す。"""
+        return _guarded("open の PR を取れない", lambda: self._pages("/pulls"))
+
+    def post_status(self, sha: str, data: dict[str, str]) -> None:
+        """コミット `sha` に commit status を 1 件書く。"""
+        _guarded(f"{sha} に status を書けない", lambda: self._send(f"/statuses/{sha}", data))
+
     def post_comment(self, issue: int, body: str) -> None:
         _guarded(f"#{issue} にコメントを書けない", lambda: self._send(f"/issues/{issue}/comments", {"body": body}))
 

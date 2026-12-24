@@ -16,6 +16,9 @@ COMMENT_ACTION = REPO_ROOT / ".github" / "actions" / "draft-return-comment" / "a
 
 SLIM_LIMIT = 15
 RECORD = WORKFLOWS / "record-budget-raise.yml"
+CI = WORKFLOWS / "ci.yml"
+RECHECK = WORKFLOWS / "recheck-waiting-prs.yml"
+RECHECK_ONE = WORKFLOWS / "recheck-one-pr.yml"
 
 
 def load(path: Path) -> dict[Any, Any]:
@@ -132,3 +135,64 @@ def test_the_budget_raise_is_recorded_from_the_default_branchs_code_only_when_th
     assert checkout["with"] == {"ref": "${{ github.event.repository.default_branch }}", "persist-credentials": False}
     assert run["run"] == "python3 scripts/ci/check_context_budget.py record"
     assert run["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
+
+
+def steps_by_name(job: dict[str, Any]) -> dict[str, Any]:
+    return {s["name"]: s for s in job["steps"] if "name" in s}
+
+
+def checkouts(job: dict[str, Any]) -> list[dict[str, Any]]:
+    return [s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+
+
+def test_waiting_prs_are_rechecked_when_main_moves_and_only_the_latest_main_reports() -> None:
+    doc = load(RECHECK)
+    assert triggers(doc) == {"push": {"branches": ["main"]}}
+    assert doc["concurrency"] == {"group": "recheck-waiting-prs", "cancel-in-progress": True}
+    jobs = doc["jobs"]
+    assert jobs["list"]["outputs"] == {"prs": "${{ steps.list.outputs.prs }}"}
+    recheck = jobs["recheck"]
+    assert recheck["needs"] == "list" and recheck["if"] == "needs.list.outputs.prs != '[]'"
+    assert recheck["strategy"] == {"fail-fast": False, "matrix": {"pr": "${{ fromJSON(needs.list.outputs.prs) }}"}}
+    assert recheck["uses"] == "./.github/workflows/recheck-one-pr.yml"
+    assert recheck["with"] == {"number": "${{ matrix.pr.number }}", "head": "${{ matrix.pr.head }}"}
+
+
+def test_the_job_that_runs_the_prs_code_gets_no_writable_token() -> None:
+    doc = load(RECHECK_ONE)
+    assert doc["permissions"] == {}
+    check = doc["jobs"]["check"]
+    assert check["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert [w["persist-credentials"] for w in checkouts(check)] == [False]
+    assert "secrets" not in str(check)
+    # main への push で PR のコードを動かすので、main の Actions のキャッシュは使わない。
+    assert all("cache" not in s.get("with", {}) for s in check["steps"])
+    for path in (RECHECK, RECHECK_ONE):
+        assert load(path)["permissions"] == {}
+
+
+def test_the_recheck_runs_the_same_tools_as_ci_on_the_pr_against_the_pushed_main() -> None:
+    check = load(RECHECK_ONE)["jobs"]["check"]
+    install = "Install tools"
+    assert steps_by_name(check)[install]["run"] == steps_by_name(load(CI)["jobs"]["test"])[install]["run"]
+    assert check["outputs"] == {"result": "${{ steps.check.outputs.result }}"}
+    last = check["steps"][-1]
+    assert last["id"] == "check" and "recheck_waiting_prs.py check" in last["run"]
+    assert last["env"]["CHECK_DIFF_BASE"] == "${{ github.sha }}"
+    assert last["env"]["CHECK_PR_NUMBER"] == "${{ inputs.number }}"
+    assert last["env"]["CHECK_GITHUB_TOKEN"] == "${{ github.token }}"
+
+
+def test_the_result_is_written_by_a_job_that_never_holds_the_prs_code() -> None:
+    report = load(RECHECK_ONE)["jobs"]["report"]
+    assert report["needs"] == "check"
+    assert report["if"] == "${{ !cancelled() }}", "検査が落ちても書き、新しい main の run に取り消されたら書かない"
+    assert report["permissions"] == {"contents": "read", "pull-requests": "write", "statuses": "write"}
+    assert checkouts(report) == [{"persist-credentials": False}], "push されたコミット（main）だけを checkout する"
+    assert report["steps"][-1]["env"]["RESULT"] == "${{ needs.check.outputs.result }}"
+
+
+def test_no_recheck_step_expands_an_expression_inside_run() -> None:
+    for path in (RECHECK, RECHECK_ONE):
+        for job in load(path)["jobs"].values():
+            assert all("${{" not in s.get("run", "") for s in job.get("steps", [])), path.name

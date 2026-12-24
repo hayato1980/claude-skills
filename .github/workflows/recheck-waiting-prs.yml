@@ -1,0 +1,53 @@
+name: recheck-waiting-prs
+
+# main が進んだら、オーナーマージ待ちの PR（ラベル `needs-owner-merge` の ready）を新しい main と合わせて検査し直す。
+# 結果は PR の head の commit status `recheck-with-main` に出し、通らなければ PR にコメントする。マージは止めない。
+# 対象の選び方と出し分けは scripts/ci/recheck_waiting_prs.py。
+on:
+  push:
+    branches: [main]
+
+# 続けて push されたら古い run は取り消す。古い main の結果が、後から新しい pending を上書きしないように。
+concurrency:
+  group: recheck-waiting-prs
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write # fork の PR には、ここからコメントする
+      statuses: write
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Mark waiting PRs as pending
+        id: list
+        run: python3 scripts/ci/recheck_waiting_prs.py list --base-sha "$GITHUB_SHA" --run-url "$RUN_URL"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  recheck:
+    needs: list
+    if: needs.list.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.list.outputs.prs) }}
+    # 呼ばれる側の各ジョブは、この中からさらに絞る。
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    uses: ./.github/workflows/recheck-one-pr.yml
+    with:
+      number: ${{ matrix.pr.number }}
+      head: ${{ matrix.pr.head }}
