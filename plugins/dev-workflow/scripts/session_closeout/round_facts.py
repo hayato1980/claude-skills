@@ -130,9 +130,24 @@ class RoundFacts:
         """この PR で最初の `close` か（記録に、この PR の段 1 のチェックインがまだ無い）。"""
         return self._start < 0
 
-    def sent_confirmation(self, partner: str) -> bool:
-        """最後の `close` 以後に、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。宛先だけで見る（この往復で修正側が相手へ送る `send_message` はこれだけ）。"""
-        return any(c.line > self._start and c.input.get("session_id") == partner for c in self._messages)
+    def sent_confirmation(self, partner: str, start_request: str) -> bool:
+        """最後の `close` 以後に、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。
+        この往復で修正側が相手へ送る `send_message` は、これと起動の依頼（本文が `start_request`）だけなので、宛先で見て依頼を除く。"""
+        return any(c.line > self._start and c.input.get("session_id") == partner and c.input.get("message") != start_request
+                   for c in self._messages)
+
+    def sent_message(self, message: str) -> bool:
+        """本文が `message` の `send_message` を、記録の中で送ったことがある（往復を通して見る。ラウンドや宛先では区切らない）。"""
+        return any(c.input.get("message") == message for c in self._messages)
+
+    def message_pending(self, message: str) -> bool:
+        """最後のチェックインより後に、本文が `message` の `send_message` がある（送ったあと、チェックインを張れずに止まった）。"""
+        last = self._checkins[-1].line if self._checkins else -1
+        return any(c.line > last and c.input.get("message") == message for c in self._messages)
+
+    def checkins_since_close(self, message: str) -> int:
+        """最後の `close`（段 1 のチェックイン）以後の、本文が `message` のチェックインの数。"""
+        return sum(1 for c in self._checkins if c.line >= self._start and c.input.get("message") == message)
 
     def own_checkin(self) -> str | NoCheckin:
         """消す自分のチェックインの予約 id。この PR の最後のチェックインだけを見る（`list_triggers` は引かない）。
