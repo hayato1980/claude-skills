@@ -37,7 +37,8 @@ jobs:
 
   recheck:
     needs: list
-    if: needs.list.outputs.prs != '[]'
+    # list が一部の PR への書き込みに失敗して赤でも、matrix に載った PR は検査する。
+    if: ${{ !cancelled() && needs.list.outputs.prs != '' && needs.list.outputs.prs != '[]' }}
     strategy:
       fail-fast: false
       matrix:

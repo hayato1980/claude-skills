@@ -19,7 +19,7 @@
 - **ready 化後の push でも再実行されない。** 回し直すには「draft に戻す → 再度 ready」。
 - draft → ready の遷移で走る（`ready_for_review`）。`ready_wait_merge.sh` はこの run を待つ。最初から ready で開いた PR は `opened` で走る。
 - 止めるジョブは `test` だけ（`docs/agents/pr-merge-gate.md`）。
-- **main への push で、オーナーマージ待ちの PR（`needs-owner-merge` の ready）は、新しい main と合わせて `check_all.sh` を流し直す**（`.github/workflows/recheck-waiting-prs.yml`）。結果は PR の head の commit status `recheck-with-main` に出し、通らなければ PR にコメントする。マージは止めないので、オーナーはこの status が緑なのを見てからマージする。fork の PR は流し直さず、そう知らせる。
+- **main への push で、オーナーマージ待ちの PR（`needs-owner-merge` の ready）は、新しい main と合わせて `check_all.sh` を流し直す**（`.github/workflows/recheck-waiting-prs.yml`）。結果は PR の head の commit status `recheck-with-main` に出し、通らなければ PR にコメントする。マージは止めないので、オーナーは、この status が出ていれば緑になってからマージする（出ていなければ、ready 化のあと main は進んでいない。main への push の直後は、出るまで少しかかる）。fork の PR は流し直さず `error` にするので、手元で合わせて確かめてからマージする。一時的な失敗で赤や `error` が残ったら、最新の main の run だけを Re-run all jobs する（古い run は、古い main での結果で上書きする）。
 - **ラベルを付けても CI は走り直さない。** `budget-raise` を使う PR は、下の「文脈サイズの予算」の順で進める。
 
 ## push 前に流すコマンド

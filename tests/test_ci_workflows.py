@@ -152,7 +152,9 @@ def test_waiting_prs_are_rechecked_when_main_moves_and_only_the_latest_main_repo
     jobs = doc["jobs"]
     assert jobs["list"]["outputs"] == {"prs": "${{ steps.list.outputs.prs }}"}
     recheck = jobs["recheck"]
-    assert recheck["needs"] == "list" and recheck["if"] == "needs.list.outputs.prs != '[]'"
+    assert recheck["needs"] == "list"
+    # list が一部の PR への書き込みに失敗して赤でも、matrix に載った PR は検査する。
+    assert recheck["if"] == "${{ !cancelled() && needs.list.outputs.prs != '' && needs.list.outputs.prs != '[]' }}"
     assert recheck["strategy"] == {"fail-fast": False, "matrix": {"pr": "${{ fromJSON(needs.list.outputs.prs) }}"}}
     assert recheck["uses"] == "./.github/workflows/recheck-one-pr.yml"
     assert recheck["with"] == {"number": "${{ matrix.pr.number }}", "head": "${{ matrix.pr.head }}"}

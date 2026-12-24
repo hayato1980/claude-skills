@@ -5,6 +5,7 @@
 
   list    対象の PR に pending を付け、matrix（`prs=[{"number": 7, "head": "<sha>"}]`）を GITHUB_OUTPUT に出す。
           fork の PR はコードを動かさないので matrix に載せず、status とコメントでそう知らせる。
+          1 本への書き込みに失敗しても残りを続け、matrix を出してから終了コード 3 で終わる。
   check   --root の HEAD（新しい main）に PR の head を合わせて `scripts/ci/check_all.sh` を流し、`result=success|failure|conflict` を GITHUB_OUTPUT に出す。
           GitHub の API は呼ばない。合わせられない理由がコンフリクトでなければ、何も出さずに落ちる。
   report  `check` の結果を status に出し、success でなければ PR にコメントする。結果が空なら、検査を完了できなかったとする。
@@ -33,11 +34,15 @@ CONTEXT = "recheck-with-main"
 CHECKS = "scripts/ci/check_all.sh"
 # PR のコードを動かす検査には渡さない。渡すと、検査の側からジョブの結果や後のステップを書き換えられる。
 RUNNER_FILES = ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE")
+# 直すのは draft で。ready のまま push した head には、CI も検査し直しも走らず、赤い status も付かない。
+FIX = "draft に戻してから main を取り込んで{}し、再度 ready にしてください（ready のまま push しても CI は走りません）。"
+# 検査のジョブは落ちた結果でも成功で終わるので「Re-run all jobs」。古い run は、古い main での結果で上書きする。
+RERUN = "一時的な失敗なら、`recheck-waiting-prs` の最新の main の run を Re-run all jobs してください。"
 # 通らなかった結果ごとの (status の state, status の説明の後半, コメントの 1 文)。
 NOT_PASSED = {
-    "failure": ("failure", "合わせた検査が落ちた", "合わせると検査が落ちます。マージせず、main を取り込んで直してください。"),
-    "conflict": ("failure", "コンフリクトする", "合わせるとコンフリクトします。main を取り込んで解消してください。"),
-    "": ("error", "合わせた検査を完了できなかった", "合わせた検査を完了できなかったので、結果は分かりません。ログを確かめてください。"),
+    "failure": ("failure", "合わせた検査が落ちた", f"合わせると検査が落ちます。マージしないでください。{FIX.format('修正')}{RERUN}"),
+    "conflict": ("failure", "コンフリクトする", f"合わせるとコンフリクトします。{FIX.format('解消')}"),
+    "": ("error", "合わせた検査を完了できなかった", f"合わせた検査を完了できなかったので、結果は分かりません。ログを確かめてください。{RERUN}"),
 }
 
 
@@ -64,19 +69,26 @@ def comment(github: RestGitHub, number: int, head: str, base_sha: str, what: str
 
 
 def list_waiting(github: RestGitHub, repo: str, base_sha: str, run_url: str) -> None:
-    waiting = []
+    waiting, failures = [], []
     for pull in github.open_pulls():
         if not waits_for_the_owner(pull):
             continue
         number, head = pull["number"], pull["head"]["sha"]
         # fork のコードは動かさない。main への push で動くジョブは、main の Actions のキャッシュに書けるため。
-        if (pull["head"]["repo"] or {}).get("full_name") != repo:
-            set_status(github, head, "error", "fork の PR は、main と合わせた検査をしない", run_url)
-            comment(github, number, head, base_sha, "fork の PR は合わせた検査をしないので、マージする前に手元で合わせて確かめてください。", run_url)
-            continue
-        set_status(github, head, "pending", f"main {base_sha[:7]} と合わせて検査中", run_url)
-        waiting.append({"number": number, "head": head})
+        fork = (pull["head"]["repo"] or {}).get("full_name") != repo
+        if not fork:
+            waiting.append({"number": number, "head": head})
+        try:
+            if fork:
+                set_status(github, head, "error", "fork の PR は、main と合わせた検査をしない", run_url)
+                comment(github, number, head, base_sha, "fork の PR は合わせた検査をしないので、マージする前に手元で合わせて確かめてください。", run_url)
+            else:
+                set_status(github, head, "pending", f"main {base_sha[:7]} と合わせて検査中", run_url)
+        except ValueError as e:
+            failures.append(f"PR #{number}: {e}")
     set_output("prs", json.dumps(waiting))
+    if failures:
+        raise ValueError(" / ".join(failures))
 
 
 def report(github: RestGitHub, number: int, head: str, result: str, base_sha: str, run_url: str) -> None:

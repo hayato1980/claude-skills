@@ -202,3 +202,33 @@ def test_a_write_github_refuses_fails_the_job(tmp_path: Path) -> None:
     args = ("report", "--pr", "7", "--head", "sha7", "--result", "success", "--base-sha", BASE_SHA, "--run-url", RUN_URL)
     proc, _, _ = with_github(routes, *args, tmp_path=tmp_path)
     assert proc.returncode == 3 and "status" in proc.stderr
+
+
+def test_one_pr_github_refuses_does_not_keep_the_others_from_being_rechecked(tmp_path: Path) -> None:
+    prs = [pr(1, repo="someone/widgets"), pr(2), pr(3)]
+    routes = {
+        ("GET", f"{API}/pulls"): (200, prs),
+        ("POST", f"{API}/statuses/sha1"): (502, {"message": "boom"}),
+        ("POST", f"{API}/statuses/sha2"): (502, {"message": "boom"}),
+        ("POST", f"{API}/statuses/sha3"): (201, {}),
+    }
+    proc, seen, output = with_github(routes, "list", "--base-sha", BASE_SHA, "--run-url", RUN_URL, tmp_path=tmp_path)
+    # pending を書けなかった PR も検査する（結果は report が書く）。run は赤で残す。
+    assert matrix(output) == [{"number": 2, "head": "sha2"}, {"number": 3, "head": "sha3"}]
+    assert f"{API}/statuses/sha3" in [path for path, _ in posted(seen)]
+    assert proc.returncode == 3 and "sha1" in proc.stderr and "sha2" in proc.stderr
+
+
+@pytest.mark.parametrize("result", ["failure", "conflict"])
+def test_the_comment_says_to_go_back_to_draft_before_fixing(tmp_path: Path, result: str) -> None:
+    """ready のまま push すると CI も検査し直しも走らず、status の無い head がそのままマージできる。"""
+    _, (_, comment) = report(result, tmp_path)
+    body = comment["body"]
+    assert body.index("draft に戻してから") < body.index("main を取り込んで") < body.index("再度 ready")
+
+
+@pytest.mark.parametrize("result", ["failure", ""])
+def test_the_comment_says_how_to_rerun_after_a_passing_fault(tmp_path: Path, result: str) -> None:
+    """検査のジョブは落ちた結果でも成功で終わるので、「失敗したジョブだけ」の Re-run では回し直せない。"""
+    _, (_, comment) = report(result, tmp_path)
+    assert "最新の main の run を Re-run all jobs" in comment["body"]

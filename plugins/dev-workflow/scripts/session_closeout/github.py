@@ -1,4 +1,4 @@
-"""GitHub REST の adapter（`port.GitHub` の本物）。リポに束縛して、issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントの書きを、ここ 1 か所で行う。
+"""GitHub REST の adapter（`port.GitHub` の本物）。リポに束縛して、issue / PR / コメント / PR のレビュースレッドの読みと、issue コメントと commit status の書きを、ここ 1 か所で行う。
 
 このモジュールの中で差し替えられるのは向き先 `api`（既定は本物の GitHub）だけ。port ごと差し替える口は、`__main__.main(github=)` が持つ。
 通信・応答の読み違いは `ValueError`（対象の番号入り）に包んで投げる。終了コードにするのは呼び手の仕事で、ここは知らない。
