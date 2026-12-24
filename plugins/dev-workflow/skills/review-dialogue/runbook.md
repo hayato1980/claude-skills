@@ -62,11 +62,12 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 チェックインで起きたら、`roundtrip wait` で次を決め、出力の行に従う。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
 ```
 
 - オーナー待ちかは、修正側の `wait` が自分で判定する（引数は足さない）。
-- 修正側の `wait` は、未対応の thread が 0 件のまま段を使い切ると、打ち切る前にレビュー側の状態を見る。未起動なら起動の依頼（`do send_message`。往復で 1 通）を出し、動いていれば同じ段で 2 回まで待ち直す。
+- 打ち切る前のレビュー側の状態の確認も、`wait` が自分で行う。
+- `close` に `--issue` / `--head` を渡した往復は、`wait` にも同じ値を渡す。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。
 - 修正側が `do send_message` で未対応の thread を確かめたあとの、レビュー側の返答への対応は [6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる) に従う。
 

@@ -130,10 +130,10 @@ class RoundFacts:
         """この PR で最初の `close` か（記録に、この PR の段 1 のチェックインがまだ無い）。"""
         return self._start < 0
 
-    def sent_confirmation(self, partner: str, start_request: str) -> bool:
-        """最後の `close` 以後に、相手宛ての `send_message`（段を使い切ったときの「まだ待つべきか」）を送ったか。
-        この往復で修正側が相手へ送る `send_message` は、これと起動の依頼（本文が `start_request`）だけなので、宛先で見て依頼を除く。"""
-        return any(c.line > self._start and c.input.get("session_id") == partner and c.input.get("message") != start_request
+    def sent_confirmation(self, partner: str, tail: str) -> bool:
+        """最後の `close` 以後に、相手宛ての「まだ待つべきか」の `send_message`（本文が `tail` で終わる。件数は変わる）を送ったか。
+        修正側は相手へほかの知らせも送るので、宛先だけでは数えない。"""
+        return any(c.line > self._start and c.input.get("session_id") == partner and str(c.input.get("message", "")).endswith(tail)
                    for c in self._messages)
 
     def sent_message(self, message: str) -> bool:
