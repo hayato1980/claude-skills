@@ -165,6 +165,8 @@ def test_the_job_that_runs_the_prs_code_gets_no_writable_token() -> None:
     assert doc["permissions"] == {}
     check = doc["jobs"]["check"]
     assert check["permissions"] == {"contents": "read", "pull-requests": "read"}
+    # 暗黙の success() は呼び手の list の失敗まで見るおそれがある。list が赤でも、matrix に載った PR は検査する。
+    assert check["if"] == "${{ !cancelled() }}"
     assert [w["persist-credentials"] for w in checkouts(check)] == [False]
     assert "secrets" not in str(check)
     # main への push で PR のコードを動かすので、main の Actions のキャッシュは使わない。

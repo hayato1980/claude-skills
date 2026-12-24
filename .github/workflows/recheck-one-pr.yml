@@ -17,6 +17,8 @@ permissions: {}
 
 jobs:
   check:
+    # 暗黙の success() だと、呼び手の list が赤のときに飛ばされるおそれがある。
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
