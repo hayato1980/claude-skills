@@ -12,6 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
 from conftest import HOOKS
 
 HOOK = HOOKS / "impl" / "update-plugins.sh"
@@ -320,16 +321,11 @@ def test_lock_held_past_the_wait_adds_no_context(tmp_path: Path) -> None:
 
 def test_compact_renotifies_without_updating(tmp_path: Path) -> None:
     # 起動時の通知は compact で文脈から消えうるので、compact では比べて知らせ直す。更新はしない。
-    cfg = tmp_path / "cfg"
-    new_root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / NEW_ROOT_NAME
-    (new_root / "skills").mkdir(parents=True)
-    (cfg / "plugins" / "installed_plugins.json").write_text(
-        json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [{"scope": "user", "installPath": str(new_root)}]}}),
-    )
-    old_root = cfg / "plugins" / "cache" / "hayato" / "dev-workflow" / OLD_ROOT_NAME
+    old_root = version_root(tmp_path, OLD_ROOT_NAME)
+    new_root = install(tmp_path, NEW_ROOT_NAME)
     proc, calls = run(
         tmp_path, foreground=False, hook_input='{"source": "compact"}',
-        extra_env={"CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PLUGIN_ROOT": str(old_root)},
+        extra_env={"CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"), "CLAUDE_PLUGIN_ROOT": str(old_root)},
     )
     assert proc.returncode == 0
     assert calls == []
@@ -353,6 +349,7 @@ def test_notice_names_the_same_root_the_relay_resolved(tmp_path: Path) -> None:
         # どの版の本体が走ったかを記録してから、本物の本体へ渡す。
         body.write_text(f'#!/bin/bash\necho "body:{root.name}" >> "${{STUB_LOG}}"\nexec bash "{HOOK}" "$@"\n')
         body.chmod(0o755)
+    os.utime(roots[OLD_ROOT_NAME] / "skills", (IMPORTED_AT[OLD_ROOT_NAME],) * 2)
     relay = HOOKS / "update-plugins.sh"
     (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"dev-workflow@hayato": [
         {"scope": "user", "installPath": str(roots["user-version"])},
@@ -472,9 +469,15 @@ def test_without_python3_only_this_plugin_is_updated(tmp_path: Path) -> None:
 SKILL_HOOK = HOOKS / "impl" / "tdd-seam-policy.sh"
 
 
+# 版を取り込んだ時刻（`skills` の更新時刻）。テストが版を置く順に左右されないように固定する。
+IMPORTED_AT = {OLD_ROOT_NAME: 1_000_000, NEW_ROOT_NAME: 2_000_000, "newer-version": 3_000_000}
+
+
 def version_root(tmp_path: Path, name: str) -> Path:
     root = tmp_path / "cfg" / "plugins" / "cache" / "hayato" / "dev-workflow" / name
-    (root / "skills").mkdir(parents=True, exist_ok=True)
+    if not (root / "skills").exists():
+        (root / "skills").mkdir(parents=True)
+        os.utime(root / "skills", (IMPORTED_AT[name], IMPORTED_AT[name]))
     return root
 
 
@@ -488,7 +491,7 @@ def install(tmp_path: Path, name: str) -> Path:
 
 
 def fire_skill(
-    tmp_path: Path, *, loaded: str = OLD_ROOT_NAME, skill: str = "dev-workflow:ready-merge", session: str = "s1",
+    tmp_path: Path, *, loaded: str | Path = OLD_ROOT_NAME, skill: str = "dev-workflow:ready-merge", session: str = "s1",
     extra_env: dict[str, str] | None = None,
 ) -> str | None:
     """版 `loaded` を読み込んだプロセスで Skill を発動し、差し込まれた文を返す（出なければ None）。"""
@@ -498,7 +501,7 @@ def fire_skill(
                                "tool_input": {"skill": skill}}),
         extra_env={
             "CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"),
-            "CLAUDE_PLUGIN_ROOT": str(version_root(tmp_path, loaded)),
+            "CLAUDE_PLUGIN_ROOT": str(loaded if isinstance(loaded, Path) else version_root(tmp_path, loaded)),
             "TMPDIR": str(tmp_path),
             **(extra_env or {}),
         },
@@ -631,3 +634,93 @@ def test_other_skills_neither_update_nor_notify(tmp_path: Path) -> None:
     assert fire_skill(tmp_path, skill="mattpocock-skills:code-review") is None
     time.sleep(0.5)
     assert not (tmp_path / "calls.log").exists()
+
+
+# --- #619: installPath の版が読み込んだ版より前に取り込まれたものなら、正とは言わない ----------------------------
+
+
+def test_an_installed_version_older_than_the_loaded_one_is_not_told(tmp_path: Path) -> None:
+    install(tmp_path, OLD_ROOT_NAME)
+    assert fire_skill(tmp_path, loaded=NEW_ROOT_NAME) is None
+
+
+def test_an_installed_version_marked_as_orphaned_is_not_told(tmp_path: Path) -> None:
+    # `.orphaned_at` は、Claude Code が別の版に置き換えた版に付ける印。
+    (install(tmp_path, NEW_ROOT_NAME) / ".orphaned_at").write_text("0")
+    assert fire_skill(tmp_path) is None
+
+
+def assert_only_says_they_differ(context: str | None, loaded: Path, installed: Path) -> None:
+    assert context is not None
+    assert str(loaded) in context and str(installed) in context
+    assert "どちらが新しいかは分からない" in context
+    assert "正とする版は変えない" in context
+    assert "を正とする。" not in context
+    assert f"{installed}/skills/" not in context
+
+
+@pytest.mark.parametrize("loaded_has_skills", [True, False], ids=["same-time", "loaded-gone"])
+def test_when_the_order_is_unknown_only_the_difference_is_told_once(tmp_path: Path, loaded_has_skills: bool) -> None:
+    installed = install(tmp_path, NEW_ROOT_NAME)
+    loaded = version_root(tmp_path, OLD_ROOT_NAME)
+    if loaded_has_skills:
+        os.utime(loaded / "skills", (IMPORTED_AT[NEW_ROOT_NAME],) * 2)
+    else:
+        os.utime(installed / "skills", (1, 1))  # 消えた側を「古い」と読まないことを、相手の時刻が最小でも確かめる
+        (loaded / "skills").rmdir()
+    assert_only_says_they_differ(fire_skill(tmp_path, loaded=loaded), loaded, installed)
+    assert fire_skill(tmp_path, loaded=loaded) is None
+
+
+# 知らせた版の記録をまたぐ場合。
+
+
+def test_an_installed_version_that_went_back_behind_the_told_one_is_not_told(tmp_path: Path) -> None:
+    install(tmp_path, "newer-version")
+    assert fire_skill(tmp_path) is not None
+    install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is None
+
+
+def test_a_loaded_version_newer_than_the_told_one_takes_back_the_notice(tmp_path: Path) -> None:
+    # 再開で、前に正とした版（installPath のまま）より後の版が読み込まれた。前の通知は文脈に残っている。
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    context = fire_skill(tmp_path, loaded="newer-version")
+    assert context is not None
+    newer = version_root(tmp_path, "newer-version")
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+    assert f"{newer}/skills/" in context
+    assert fire_skill(tmp_path, loaded="newer-version") is None
+
+
+def test_an_orphaned_installed_version_still_lets_a_newer_loaded_one_take_back_the_notice(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    (told / ".orphaned_at").write_text("0")
+    context = fire_skill(tmp_path, loaded="newer-version")
+    assert context is not None
+    newer = version_root(tmp_path, "newer-version")
+    assert f"前に正とした版（{told}）は無効" in context
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+def test_a_newer_installed_version_is_told_even_if_the_told_one_is_gone(tmp_path: Path) -> None:
+    told = install(tmp_path, NEW_ROOT_NAME)
+    assert fire_skill(tmp_path) is not None
+    shutil.rmtree(told)
+    newer = install(tmp_path, "newer-version")
+    context = fire_skill(tmp_path)
+    assert context is not None
+    assert f"今回の版（{newer}）を正とする" in context
+
+
+def test_compact_renotifies_the_told_version_when_the_installed_one_went_back(tmp_path: Path) -> None:
+    told = install(tmp_path, "newer-version")
+    assert session_start(tmp_path, "startup") is not None
+    back = install(tmp_path, NEW_ROOT_NAME)
+    context = session_start(tmp_path, "compact")
+    assert context is not None
+    assert f"{told}/skills/" in context
+    assert str(back) not in context
