@@ -163,16 +163,25 @@ EVENT_KINDS = frozenset({"user", "assistant", "result", "system", "env_manager_l
                          CATCHALL_KEY})
 
 
-def _text_content(content: Any) -> str | list[dict[str, Any]]:
+def texts_of(content: Any) -> list[str] | None:
+    """message の content（文字列か、パーツの配列）にある文。どちらでもない形は None。"""
     if isinstance(content, str):
-        return content
+        return [content]
     if isinstance(content, list) and all(isinstance(part, dict) for part in content):
-        return [{"type": "text", "text": part["text"]} for part in content if part.get("type") == "text"]
-    raise ValueError("message の content の形が想定と違う")
+        return [part["text"] for part in content if part.get("type") == "text"]
+    return None
+
+
+def _text_content(content: Any) -> str | list[dict[str, Any]]:
+    texts = texts_of(content)
+    if texts is None:
+        raise ValueError("message の content の形が想定と違う")
+    return content if isinstance(content, str) else [{"type": "text", "text": text} for text in texts]
 
 
 def is_injected(inner: dict[str, Any]) -> bool:
-    """`user` のイベントの中身が人の文でないか。`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示。"""
+    """`user` のイベントの中身が、セッションの外から届いた文でないか。`isSynthetic` はハーネスが足した文（スキルの本文など）、`parent_tool_use_id` があるのはサブエージェントへの指示。
+    偽になる文はオーナーの発言とは限らない（他セッションや予約から届いた文も偽）。"""
     return bool(inner.get("isSynthetic") or inner.get("parent_tool_use_id"))
 
 
