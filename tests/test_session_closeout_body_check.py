@@ -271,6 +271,17 @@ def test_passes_when_the_files_the_body_calls_unchanged_are_not_in_the_diff(work
     assert _check(work, body, monkeypatch, capsys) == (0, "")
 
 
+def test_warns_when_a_file_the_body_calls_unchanged_by_its_old_path_was_moved(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    lines = "".join(f"x{i} = {i}\n" for i in range(10))  # 改名と判定される量の、同じ中身
+    _seed_main(work, {"a/x.py": lines})
+    git(work, "rm", "-q", "a/x.py")
+    _change(work, {"b/x.py": lines + "y = 1\n"})
+
+    code, out = _check(work, "`a/x.py` は無変更。", monkeypatch, capsys)
+
+    assert (code, out) == (1, "本文の「無変更」の行が名指す `a/x.py` が差分にある\n")
+
+
 def test_exit_code_is_3_when_the_diff_cannot_be_read(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     code, out = _check(work, "本文", monkeypatch, capsys, base="no-such-ref")
 

@@ -2,7 +2,7 @@
 
 見るもの:
 - 識別子: バッククォートで囲んだ語（`count`・`Env.run`・`docs/a.md`・`f()`）が、差分に語として出てくるか。差分に無くても、HEAD のファイル名か中身に在る語は、触っていないものの名指しとみなして警告しない。ただし、この PR のコミットが定義した名前（`def`・`class`・代入など）か触ったファイルで、最終の差分に残っていないものは警告する（改名前の旧名、戻した変更）。`A.b` と `クラス::テスト名` の形は各要素を別々に探す（`class A` と `def b` に分かれる）。`--base` の値そのものは見ない。
-- 無変更: 「無変更」を含む行がバッククォートで（パスかベース名で）名指すファイルが、差分に無いか。
+- 無変更: 「無変更」を含む行がバッククォートで（パスかベース名で）名指すファイルが、差分に無いか（移動・改名したファイルは、旧パスでも新パスでも名指せる）。
 - ファイル数: 「N ファイル」が、変更ファイル数（改名は 1 件）と合うか。
 - 文字数: 同じ行の変更ファイル（パスかベース名）の「N 文字」が、HEAD でのそのファイルの文字数と合うか。「N 文字から」の N は変更前の値なので見ない。
 - テスト件数: 「テストを N 件追加」「N 件のテストを追加」が、差分で足した `def test_` の数と合うか。
@@ -81,9 +81,9 @@ def _named_files(line: str, changed: list[str]) -> set[str]:
     return {p for span in CODE_SPAN.findall(line) for p in changed if p == span or p.rsplit("/", 1)[-1] == span}
 
 
-def unchanged_claims(body: str, changed: list[str]) -> list[str]:
-    """「無変更」と書いた行が名指すファイルのうち、差分にあるもの。"""
-    paths = dict.fromkeys(p for line in body.splitlines() if "無変更" in line for p in sorted(_named_files(line, changed)))
+def unchanged_claims(body: str, touched: list[str]) -> list[str]:
+    """「無変更」と書いた行が名指すファイルのうち、差分にあるもの。`touched` は改名を畳まない一覧（旧パスと新パス）。"""
+    paths = dict.fromkeys(p for line in body.splitlines() if "無変更" in line for p in sorted(_named_files(line, touched)))
     return [f"本文の「無変更」の行が名指す `{p}` が差分にある" for p in paths]
 
 
@@ -121,11 +121,11 @@ def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
     return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
 
 
-def check(body: str, diff: str, made_on_the_way: str, changed: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
+def check(body: str, diff: str, made_on_the_way: str, changed: list[str], touched: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
     body = FENCE.sub("", body)  # コードブロックを除くのはここ 1 か所（閉じるキーワードの検査は、さらにコードスパンも除く）
     return (
         missing_identifiers(body, diff, base, made_on_the_way, in_head)
-        + unchanged_claims(body, changed)
+        + unchanged_claims(body, touched)
         + numeric_mismatches(body, diff, changed, read_file)
         + missing_closing_keyword(body, head, repo)
     )
@@ -170,11 +170,13 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）
+        touched = git_in_repo("diff", "--name-only", "--no-ext-diff", "--no-renames", span).splitlines()  # 改名は旧パスと新パスの 2 件
         warnings = check(
             body=body,
             diff=diff,
             made_on_the_way=_made_on_the_way(f"{args.base}..HEAD"),
             changed=changed,
+            touched=touched,
             read_file=lambda path: git_in_repo("show", f"HEAD:{path}"),
             in_head=_head_has(),
             base=args.base,
