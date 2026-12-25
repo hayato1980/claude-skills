@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT, check_all_env
 
 from runbook_section import read_section
@@ -29,14 +30,9 @@ def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str,
     return env, log
 
 
-def run_check_all(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False)
-
-
-def run_check_all_merged(env: dict[str, str]) -> tuple[int, list[str]]:
-    """端末で読むのと同じく、標準エラーを標準出力へまとめた終了コードと出力の行。"""
-    result = subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
-    return result.returncode, result.stdout.splitlines()
+def run_check_all(env: dict[str, str], stderr: int = subprocess.PIPE) -> subprocess.CompletedProcess[str]:
+    """stderr に subprocess.STDOUT を渡すと、端末で読むのと同じ 1 本の出力になる。"""
+    return subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=stderr, text=True, check=False)
 
 
 def test_runs_every_check_and_passes_when_all_pass(tmp_path: Path) -> None:
@@ -53,15 +49,16 @@ PASSED_LINE = "すべての検査に通りました"
 
 def test_the_last_line_says_the_run_passed(tmp_path: Path) -> None:
     env, _ = fake_tools(tmp_path)
-    code, lines = run_check_all_merged(env)
-    assert code == 0, lines
-    assert lines[-1] == PASSED_LINE
+    result = run_check_all(env, stderr=subprocess.STDOUT)
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.splitlines()[-1] == PASSED_LINE
 
 
 def test_a_failed_run_ends_with_the_failed_names_and_never_says_it_passed(tmp_path: Path) -> None:
     env, _ = fake_tools(tmp_path, failing=("ruff",))
-    code, lines = run_check_all_merged(env)
-    assert code == 1
+    result = run_check_all(env, stderr=subprocess.STDOUT)
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1
     assert lines[-1] == "失敗した検査: ruff"
     assert PASSED_LINE not in lines
 
@@ -86,31 +83,14 @@ def test_the_runbook_check_is_given_the_plugin_root_and_no_list_of_callers(tmp_p
     assert lines == ["python scripts/ci/check_runbook.py --plugin-root plugins/dev-workflow [GITHUB_TOKEN=]"]
 
 
-def test_history_check_is_skipped_on_request_and_otherwise_diffs_against_the_given_base(tmp_path: Path) -> None:
+@pytest.mark.parametrize("script", ["check_history_in_added_lines.py", "check_test_file_reads.py", "check_orphaned_links.py"])
+def test_diff_checks_are_skipped_on_request_and_otherwise_diff_against_the_given_base(tmp_path: Path, script: str) -> None:
     env, log = fake_tools(tmp_path)
     run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
-    assert "check_history_in_added_lines.py" not in log.read_text(encoding="utf-8")
+    assert script not in log.read_text(encoding="utf-8")
     log.unlink()
     run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
-    assert "check_history_in_added_lines.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
-
-
-def test_test_file_reads_check_follows_the_history_checks_base(tmp_path: Path) -> None:
-    env, log = fake_tools(tmp_path)
-    run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
-    assert "check_test_file_reads.py" not in log.read_text(encoding="utf-8")
-    log.unlink()
-    run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
-    assert "check_test_file_reads.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
-
-
-def test_orphaned_links_check_follows_the_history_checks_base(tmp_path: Path) -> None:
-    env, log = fake_tools(tmp_path)
-    run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
-    assert "check_orphaned_links.py" not in log.read_text(encoding="utf-8")
-    log.unlink()
-    run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
-    assert "check_orphaned_links.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
+    assert f"{script} --root . --base origin/develop" in log.read_text(encoding="utf-8")
 
 
 def test_diff_base_name_is_taken_from_check_diff_base_and_the_old_name_still_works(tmp_path: Path) -> None:
