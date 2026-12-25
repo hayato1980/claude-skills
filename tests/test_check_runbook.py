@@ -178,7 +178,7 @@ def test_fails_on_an_arrow_link_and_a_markdown_link_in_the_injected_section(tmp_
 
 
 def test_a_flow_of_arrows_between_actions_is_not_a_reference(tmp_path: Path) -> None:
-    proc = run(plugin(tmp_path, with_injected_section("1. 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じる。")))
+    proc = run(plugin(tmp_path, with_injected_section("1. 3 手（相手を引く → ポーク → 自己チェックイン）で閉じる。")))
     assert proc.returncode == 0, proc.stderr
 
 

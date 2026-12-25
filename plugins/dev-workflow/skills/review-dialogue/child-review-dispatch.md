@@ -25,11 +25,11 @@
 3. **runbook「修正側の手順」に合流する。** 通して読まず、**その場面の節だけ**を引く（`<base>` は `<根>/skills/review-dialogue`）。一度引いた節は、文脈に残っていればそれを使い、要約で消えていたら引き直す。
 
    ```
-   # 最初のスレッド返信・push・ポークの前（読んでいなくても守る分と、PR 作成直後に張る自己チェックイン）
+   # 最初のスレッド返信・push・ポークの前（読んでいなくても守る分と、PR 作成直後の購読・自己チェックイン）
    <根>/scripts/runbook_section.py <base>/runbook.md "hook が差し込む最低限"
-   <根>/scripts/runbook_section.py <base>/runbook.md "2. PR を作ったら必ず自己チェックインを張る"
+   <根>/scripts/runbook_section.py <base>/runbook.md "2. PR を作ったら購読し、必ず自己チェックインを張る"
 
-   # ラウンドを閉じる（返信・push のたび。相手を引く・ポーク・自己チェックイン・購読の 4 手）
+   # ラウンドを閉じる（返信・push のたび。相手を引く・ポーク・自己チェックインの 3 手）
    <根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"
 
    # レビュー側の指摘・通知が来た
