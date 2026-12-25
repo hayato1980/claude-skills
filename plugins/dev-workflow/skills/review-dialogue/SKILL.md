@@ -74,9 +74,9 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 <根>/scripts/runbook_section.py <base>/runbook.md "3. 本文の先頭に役割マーカーを置く"
 ```
 
-### 6. ポークと自己チェックインを張る（購読はしない）
+### 6. ポークと自己チェックインを張る
 
-投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)の 1〜3 を実行してターンを終える。手順 4（購読）は修正側だけが行うので引かない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
+投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)を実行してターンを終える。PR は購読しない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
 
 ```bash
 <根>/scripts/runbook_section.py <base>/runbook.md "1. 相手を引く"

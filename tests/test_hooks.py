@@ -83,11 +83,11 @@ class TestPrReviewDispatchHook:
         assert "`/code-review` は回さない" in ctx
 
     def test_the_minimum_rules_come_from_the_runbook_section(self) -> None:
-        # 規則の文は runbook の節が正本。節を読めていれば、その本文（役割マーカー・resolve しない・4 手）が差し込まれる。
+        # 規則の文は runbook の節が正本。節を読めていれば、その本文（役割マーカー・resolve しない・3 手）が差し込まれる。
         proc = run_dispatch(mcp_payload("claude/issue-7"))
         ctx = dispatch_context(proc)
         assert "[修正]" in ctx and "resolve しない" in ctx
-        assert "相手を引く" in ctx and "ポーク" in ctx and "自己チェックイン" in ctx and "購読" in ctx
+        assert "相手を引く" in ctx and "ポーク" in ctx and "自己チェックイン" in ctx
         assert proc.stderr == ""
 
     def test_gh_api_creation_gets_the_dispatch_reminder(self) -> None:

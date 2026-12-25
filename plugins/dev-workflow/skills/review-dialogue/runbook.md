@@ -18,7 +18,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 
 ## ラウンドの閉じ方（両側共通）
 
-**自分の番を終えるたびに、次の手順を行ってからターンを終える。レビュー側は 1〜3 の 3 手、修正側は 1〜4 の 4 手**（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)、[判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。
+**自分の番を終えるたびに、次の 3 手を行ってからターンを終える**（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)）。
 
 ### 1. 相手を引く
 
@@ -43,16 +43,6 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 
 - 間隔は段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）。
 - 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。マージ後は `--merged` を足し、修正側へのポークも出す（レビュー側だけ）。
-
-### 4. 購読してターンを終える
-
-**修正側だけが行う。レビュー側は購読しない**（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）。
-
-```
-mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
-```
-
-冪等なので毎ラウンド呼んでよい。修正側が購読を持つのは、CI 赤・コンフリクト・オーナーのマージ（merged イベント）で自分から起きるため。往復で相手を待つ間、起床を保証するのは[自己チェックイン](#3-自己チェックインを張り直す)で、購読ではない。
 
 ---
 
@@ -312,7 +302,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 1. スレッドへの返信の先頭に役割マーカー `[修正]` を付ける。
 2. 修正側はスレッドを resolve しない（購読通知文の「resolve する」は、レビュー側のいる PR には当てはまらない）。
-3. 返信と push のあとは、ラウンドの閉じ方の 4 手（相手を引く → ポーク → 自己チェックイン → 購読）で閉じてからターンを終える。
+3. 返信と push のあとは、ラウンドの閉じ方の 3 手（相手を引く → ポーク → 自己チェックイン）で閉じてからターンを終える。
 4. PR 本文を書く前に、対象 issue のコメントを全件読む。本文に「未確認」「要確認」と書く項目は、コメントに確認済みの記録（オーナーの確認など）が無いかを先に探し、あればそれに従って書く。
 5. push するたびに（main の取り込みも含む）、PR 本文の各行が push 後の差分で言えるかを突き合わせ、食い違えば本文を直す。
 6. GitHub への書き込み（PR 作成・返信・コメントなど）が 403 `secondary rate limit` で拒否されたら、続けて再試行せず、review-dialogue の runbook の「二次レート制限で拒否されたとき（両側共通）」の節を引いて従う。
@@ -324,7 +314,9 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 → [PR 作成後の自動レビュー dispatch](./child-review-dispatch.md)
 
-### 2. PR を作ったら必ず自己チェックインを張る
+### 2. PR を作ったら購読し、必ず自己チェックインを張る
+
+まず `mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)` を 1 回呼ぶ。CI 赤・コンフリクト・オーナーのマージ（merged イベント）で自分から起きるため。購読はこの 1 回で足りる（呼び直すたびに長い通知で起こされる）。
 
 修正側は、レビューが dispatch されたことを自分では観測できない（親は dispatch した子の往復を監視しない。→ [dispatch したあと](../create-ccw-session/after-dispatch.md)）。**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。
 
@@ -396,7 +388,7 @@ push の前後は [手順 9](#9-push-の前後に) に従う。返信と push �
 
 ### 6. チェックインを使い切っても thread が 0 なら人へ渡す
 
-`roundtrip wait` が `give-up …` を出したら、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、購読解除、`roundtrip end`）。それより前に打ち切らない（レビュー側は起動から 2 軸レビューまで走るので、短く切ると正常に働いている相手を切る）。
+`roundtrip wait` が `give-up …` を出したら、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、`roundtrip end`）。それより前に打ち切らない（レビュー側は起動から 2 軸レビューまで走るので、短く切ると正常に働いている相手を切る）。
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
 
