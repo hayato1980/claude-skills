@@ -122,6 +122,17 @@ def test_a_command_that_does_not_push_reads_nothing(repo: Path, command: str) ->
         "timeout -k 5 600 git push",
         'python3 -c "print(1 << shift)"\ngit push',
         "git add -A &&\\\n  git push",
+        "git commit -m $'fix: it\\'s done' && git push",
+        'git commit -m "$(printf "%s" "fix #307: x")" && git push',
+        'git commit -m "$(printf \'%s\\n\\n%s\' "fix: don\'t" "body")" && git push',
+        'git commit -m "$(echo "a) $(date)")" && git push',
+        'git push origin "$(git rev-parse --abbrev-ref HEAD)"',
+        "git push origin HEAD:$(git symbolic-ref --short HEAD)",
+        "git push origin `git branch --show-current`",
+        "env -u GITHUB_TOKEN git push",
+        "time -p git push",
+        "timeout 60 /usr/bin/git push",
+        "nice -n 10 git push",
     ],
 )
 def test_the_forms_of_a_push_to_the_current_issue_branch_are_blocked(repo: Path, command: str) -> None:
@@ -158,6 +169,16 @@ def test_the_directory_the_push_runs_in_decides_the_branch(tmp_path: Path, repo:
     assert proc.returncode == 2, proc.stderr
 
 
+def test_popd_goes_back_to_the_directory_before_pushd(tmp_path: Path, repo: Path) -> None:
+    other = make_repo(tmp_path / "other", "main")
+    with guarded(repo, f"pushd {other} && ls; popd; git push", [READY]) as (proc, _seen):
+        pass
+    assert proc.returncode == 2, proc.stderr
+    with guarded(other, f"pushd {repo} && ls; popd; git push", [READY]) as (proc, seen):
+        pass
+    assert (proc.returncode, proc.stderr, seen) == (0, "", [])
+
+
 def test_a_cd_inside_a_subshell_does_not_move_the_push_outside_it(tmp_path: Path, repo: Path) -> None:
     other = make_repo(tmp_path / "other", "main")
     with guarded(repo, f"(cd {other} && git status) && git push", [READY]) as (proc, _seen):
@@ -177,7 +198,15 @@ def test_an_unreadable_pr_state_does_not_block_and_says_so(repo: Path, failure: 
     assert_passed_saying_it_could_not_check(proc)
 
 
-@pytest.mark.parametrize("command", ['cd "$WORKDIR" && git push', "cd /no/such/dir && git push", "git push nowhere " + BRANCH])
+@pytest.mark.parametrize(
+    "command",
+    ['cd "$WORKDIR" && git push', "cd /no/such/dir && git push", "git push nowhere " + BRANCH,
+     # 閉じていない引用符は、その後ろを読めない
+     "echo 'oops && git push", 'git commit -m "$(echo x && git push',
+     # push 先が値の分からない式
+     'BRANCH=main; git push origin "$BRANCH"', 'git push origin "HEAD:${BRANCH}"', "git push origin $(cat branch.txt)",
+     "popd; git push"],
+)
 def test_a_push_whose_target_cannot_be_read_does_not_block_and_says_so(repo: Path, command: str) -> None:
     with guarded(repo, command, [READY]) as (proc, _seen):
         pass

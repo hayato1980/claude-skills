@@ -4,6 +4,8 @@
 何も出さない（どちらも exit 0）。状態を確かめられないときは理由を標準エラーに出して exit 1。止めるかどうかの文面は呼び手が持つ。
 
 コマンドは実行せず、字面から読む。GitHub を読むのは、push 先が `claude/issue-<番号>` と分かったときだけ。
+`pr_creation/detect.py` の読み取りを使わないのは、あちらは行ごとに shlex で割るので、ここで要るコマンド全体の読み（引用符を含むコメント、
+行をまたぐ `$(…)`、`cd` とサブシェル）ができないため。
 """
 
 from __future__ import annotations
@@ -22,10 +24,16 @@ from session_closeout.github import from_env
 _HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*\\?(['\"]?)([A-Za-z_]\w*)\1")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=.*", re.DOTALL)
 # コマンドの前に置ける語。続く語がコマンドになる。
-_PREFIXES = frozenset({"!", "{", "if", "then", "elif", "else", "while", "until", "do", "time", "nohup", "env", "command", "exec"})
+_KEYWORDS = frozenset({"!", "{", "if", "then", "elif", "else", "while", "until", "do"})
+# 後ろにコマンドを取るコマンド。オプションや秒数の形はそれぞれなので、後ろの最初の `git` をコマンドと読む。
+_WRAPPERS = frozenset({"command", "env", "exec", "nice", "nohup", "stdbuf", "sudo", "time", "timeout"})
 # 値を次の語で取るオプション。
 _GIT_VALUE_OPTIONS = frozenset({"-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
 _PUSH_VALUE_OPTIONS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+# 現在のブランチ名を返すと分かるコマンド置換。`HEAD` と読み替える。
+_CURRENT = r"git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)"
+_CURRENT_BRANCH = re.compile(rf"\$\({_CURRENT}\)|`{_CURRENT}`")
+_CLOSERS = {"'": "'", '"': '"', "$'": "'", "$(": ")", "(": ")"}
 
 
 def _without_heredocs(command: str) -> str:
@@ -45,9 +53,39 @@ def _without_heredocs(command: str) -> str:
     return "\n".join(kept)
 
 
+def _opened(text: str, i: int, inside: str) -> str | None:
+    """`inside` の中の位置 `i` で始まる引用や括弧。始まらなければ None。"""
+    if inside in ("'", "$'"):
+        return None
+    if text.startswith("$(", i):
+        return "$("
+    if inside == '"':  # 二重引用符の中の引用符と括弧は、ただの文字
+        return None
+    if text.startswith("$'", i):
+        return "$'"
+    return text[i] if text[i] in "'\"(" else None
+
+
+def _closing(text: str, start: int, opener: str) -> int:
+    """位置 `start` の `opener` を閉じる文字の位置。入れ子を飛ばして探し、閉じていなければ `ValueError`。"""
+    i = start + len(opener)
+    while i < len(text):
+        if text[i] == _CLOSERS[opener]:
+            return i
+        if text[i] == "\\" and opener != "'":
+            i += 2
+            continue
+        if inner := _opened(text, i, opener):
+            i = _closing(text, i, inner)
+        i += 1
+    raise ValueError(f"コマンドの `{opener}` が閉じていません")
+
+
 def _commands(command: str) -> Iterator[list[str] | str]:
-    """単純コマンドの語の列と、サブシェルの開き閉じ（`(` / `)`）を、書いた順に返す。リダイレクトとコメントは落とす。"""
+    """単純コマンドの語の列と、サブシェルの開き閉じ（`(` / `)`）を、書いた順に返す。リダイレクトとコメントは落とす。
+    引用が閉じていなければ、そこで `ValueError`。"""
     text = _without_heredocs(command).replace("\\\n", "")
+    text = _CURRENT_BRANCH.sub("HEAD", text)
     words: list[str] = []
     word: str | None = None
     redirected = False  # 次の語はリダイレクト先
@@ -63,19 +101,15 @@ def _commands(command: str) -> Iterator[list[str] | str]:
 
     while i < len(text):
         c = text[i]
-        if c == "'":
-            end = text.find("'", i + 1)
-            end = len(text) if end < 0 else end
-            word = (word or "") + text[i + 1:end]
+        if c == "'" or text.startswith("$'", i):
+            opener = "'" if c == "'" else "$'"
+            end = _closing(text, i, opener)
+            word = (word or "") + text[i + len(opener):end]
             i = end
         elif c == '"':
-            word = word or ""
-            i += 1
-            while i < len(text) and text[i] != '"':
-                if text[i] == "\\" and text[i + 1:i + 2] in ('"', "\\", "$", "`"):
-                    i += 1
-                word += text[i]
-                i += 1
+            end = _closing(text, i, c)
+            word = (word or "") + re.sub(r'\\(["\\$`])', r"\1", text[i + 1:end])
+            i = end
         elif c == "\\":
             word = (word or "") + text[i + 1:i + 2]
             i += 1
@@ -125,23 +159,30 @@ def _moved(directory: str | None, path: str) -> str | None:
 def _pushes(command: str, cwd: str) -> Iterator[Push]:
     """コマンドに書かれた `git push` を、それぞれの作業ディレクトリと一緒に返す。"""
     directory: str | None = cwd
-    outer: list[str | None] = []  # サブシェルに入る前のディレクトリ
+    pushed: list[str | None] = []  # pushd で積んだディレクトリ
+    outer: list[tuple[str | None, list[str | None]]] = []  # サブシェルに入る前の状態
     for words in _commands(command):
         if words == "(":
-            outer.append(directory)
+            outer.append((directory, list(pushed)))
             continue
         if words == ")":
-            directory = outer.pop() if outer else directory
+            if outer:
+                directory, pushed = outer.pop()
             continue
         rest = list(words)
-        while rest and (rest[0] in _PREFIXES or _ASSIGNMENT.fullmatch(rest[0])):
+        while rest and (rest[0] in _KEYWORDS or _ASSIGNMENT.fullmatch(rest[0])):
             rest.pop(0)
-        if rest[:1] == ["timeout"] and "git" in rest:
-            rest = rest[rest.index("git"):]  # timeout はオプションと秒数の後ろにコマンドが来る
+        if rest and rest[0] in _WRAPPERS:
+            rest = next((rest[n:] for n, w in enumerate(rest) if os.path.basename(w) == "git"), [])
         if not rest:
+            continue
+        if rest[0] == "popd":
+            directory = pushed.pop() if pushed else None
             continue
         if rest[0] in ("cd", "pushd"):
             paths = [w for w in rest[1:] if w == "-" or not w.startswith("-")]
+            if rest[0] == "pushd":
+                pushed.append(directory)
             directory = _moved(directory, paths[0] if paths else "~")
             continue
         if os.path.basename(rest[0]) != "git":
@@ -195,7 +236,9 @@ def _destinations(push: Push) -> tuple[str, list[str]]:
     branches = []
     for refspec in refspecs:
         destination = refspec.removeprefix("+").split(":")[-1].removeprefix("refs/heads/")
-        if destination in ("HEAD", "@") or "$" in destination or "`" in destination:  # 実行前に値が分からないものは現在のブランチと読む
+        if "$" in destination or "`" in destination:
+            raise ValueError(f"push 先の `{destination}` の値をコマンドから読めません")
+        if destination in ("HEAD", "@"):
             destination = _current_branch(push.directory)
         branches.append(destination)
     return remote, branches
@@ -206,8 +249,15 @@ def _repo(push: Push, remote: str) -> str:
     return repo_from_remote_url(url)
 
 
-def ready_pull(command: str, cwd: str) -> str | None:
-    """止める対象の `owner/repo PR番号 ブランチ`。無ければ None。確かめられなかった push があり、止める対象も無ければ例外。"""
+@dataclass(frozen=True)
+class ReadyPull:
+    repo: str  # owner/repo
+    number: int
+    branch: str
+
+
+def ready_pull(command: str, cwd: str) -> ReadyPull | None:
+    """push 先の ready の PR。無ければ None。確かめられなかった push があり、ready の PR も無ければ例外。"""
     failure: Exception | None = None
     for push in _pushes(command, cwd):
         try:
@@ -219,7 +269,7 @@ def ready_pull(command: str, cwd: str) -> str | None:
                 repo = _repo(push, remote)
                 for pr in from_env(repo).issue(issue).prs:
                     if pr.state == "open" and not pr.draft:
-                        return f"{repo} {pr.number} {branch}"
+                        return ReadyPull(repo, pr.number, branch)
         except (OSError, ValueError) as e:
             failure = e
     if failure:
@@ -240,7 +290,7 @@ def main() -> int:
         print(f"guard-ready-push: PR の状態を確かめられませんでした ({type(e).__name__}: {e})。push は止めません。", file=sys.stderr)
         return 1
     if found:
-        print(found)
+        print(found.repo, found.number, found.branch)
     return 0
 
 
