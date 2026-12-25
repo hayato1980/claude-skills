@@ -45,7 +45,7 @@ DEFINITION = re.compile(  # 足した行のうち名前を定義する形: 1 = �
     r"|(?:(?:export|local|readonly)[ \t]+)?([A-Za-z_]\w*)[ \t]*(?:\(\)[ \t]*\{|(?::[^=\n]+)?=(?!=)))",
     re.MULTILINE,
 )
-ADDED_TEST_DEF = re.compile(r"^\+\s*(?:async )?def test_", re.MULTILINE)
+ADDED_TEST_DEF = re.compile(r"^\+[ \t]*(?:async )?def test_", re.MULTILINE)
 
 
 def _number(text: str) -> int:

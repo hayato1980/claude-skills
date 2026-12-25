@@ -248,6 +248,19 @@ def test_warns_when_the_added_test_count_in_the_body_differs(work: Path, monkeyp
     assert (code, out) == (1, "本文の「テストを 5 件追加」が実測（足したテスト 1 件）と違う\n")
 
 
+def test_an_untouched_test_right_after_an_added_blank_line_is_not_counted_as_added(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"tests/test_a.py": "x = 1\ndef test_old():\n    pass\n"})
+    _change(work, {"tests/test_a.py": "x = 1\n\ndef test_old():\n    pass\n", "tests/test_b.py": "def test_new():\n    pass\n"})
+
+    assert _check(work, "テストを 1 件追加。", monkeypatch, capsys) == (0, "")
+
+
+def test_added_indented_and_async_tests_are_counted(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"tests/test_a.py": "class TestA:\n    def test_a(self):\n        pass\n\n    async def test_b(self):\n        pass\n\n\nasync def test_c():\n    pass\n"})
+
+    assert _check(work, "テストを 3 件追加。", monkeypatch, capsys) == (0, "")
+
+
 def test_test_count_without_the_word_tsuika_next_to_it_is_left_alone(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _change(work, {"tests/test_a.py": "def test_a():\n    pass\n"})
 
