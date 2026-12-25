@@ -36,6 +36,10 @@ class GitHub(Protocol):
         """PR に付いているラベル名。"""
         ...
 
+    def pull_mergeable_state(self, number: int) -> str:
+        """PR の `mergeable_state`（コンフリクトは `dirty`、GitHub が計算中なら `unknown`）。"""
+        ...
+
     def pull_body(self, number: int) -> str:
         """PR の本文（無ければ空文字）。"""
         ...
