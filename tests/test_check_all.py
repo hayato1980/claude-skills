@@ -33,6 +33,12 @@ def run_check_all(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False)
 
 
+def run_check_all_merged(env: dict[str, str]) -> tuple[int, list[str]]:
+    """端末で読むのと同じく、標準エラーを標準出力へまとめた終了コードと出力の行。"""
+    result = subprocess.run(["bash", str(CHECK_ALL)], cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    return result.returncode, result.stdout.splitlines()
+
+
 def test_runs_every_check_and_passes_when_all_pass(tmp_path: Path) -> None:
     env, log = fake_tools(tmp_path)
     result = run_check_all(env)
@@ -40,6 +46,24 @@ def test_runs_every_check_and_passes_when_all_pass(tmp_path: Path) -> None:
     calls = log.read_text(encoding="utf-8")
     for expected in ("shellcheck ", "ruff check .", "pytest tests -q", "check_absolute_paths.py", "plugin validate ."):
         assert expected in calls, expected
+
+
+PASSED_LINE = "すべての検査に通りました"
+
+
+def test_the_last_line_says_the_run_passed(tmp_path: Path) -> None:
+    env, _ = fake_tools(tmp_path)
+    code, lines = run_check_all_merged(env)
+    assert code == 0, lines
+    assert lines[-1] == PASSED_LINE
+
+
+def test_a_failed_run_ends_with_the_failed_names_and_never_says_it_passed(tmp_path: Path) -> None:
+    env, _ = fake_tools(tmp_path, failing=("ruff",))
+    code, lines = run_check_all_merged(env)
+    assert code == 1
+    assert lines[-1] == "失敗した検査: ruff"
+    assert PASSED_LINE not in lines
 
 
 def test_a_failing_check_does_not_hide_the_later_ones_and_the_exit_code_is_nonzero(tmp_path: Path) -> None:
@@ -78,6 +102,15 @@ def test_test_file_reads_check_follows_the_history_checks_base(tmp_path: Path) -
     log.unlink()
     run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
     assert "check_test_file_reads.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
+
+
+def test_orphaned_links_check_follows_the_history_checks_base(tmp_path: Path) -> None:
+    env, log = fake_tools(tmp_path)
+    run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
+    assert "check_orphaned_links.py" not in log.read_text(encoding="utf-8")
+    log.unlink()
+    run_check_all({**env, "CHECK_HISTORY_BASE": "origin/develop"})
+    assert "check_orphaned_links.py --root . --base origin/develop" in log.read_text(encoding="utf-8")
 
 
 def test_diff_base_name_is_taken_from_check_diff_base_and_the_old_name_still_works(tmp_path: Path) -> None:

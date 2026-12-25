@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI（.github/workflows/ci.yml）と、push 前に手元で流す確認（docs/agents/review-dialogue.md）が同じ 1 本を呼ぶ。
-# 検査の一覧はここにだけ置く。1 つ失敗しても残りを流し、最後に失敗した検査の名前を並べて非 0 で終わる。
+# 検査の一覧はここにだけ置く。1 つ失敗しても残りを流し、最後に失敗した検査の名前を並べて非 0 で終わる。全部通れば、最後の行に合格と出す。
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx（任意: pytest-xdist。入っていれば pytest を並列にする）。
 # 環境変数:
@@ -72,25 +72,12 @@ context_budget() {
   python scripts/ci/check_context_budget.py "${args[@]}"
 }
 
-history_in_added_lines() {
+# 差分を見る検査。差分の基準が無い main への push（`skip`）では流さない。
+diff_check() {
   local base
   base="$(diff_base)"
   [[ "${base}" == skip ]] && return 0
-  python scripts/ci/check_history_in_added_lines.py --root . --base "${base}"
-}
-
-test_file_reads() {
-  local base
-  base="$(diff_base)"
-  [[ "${base}" == skip ]] && return 0
-  python scripts/ci/check_test_file_reads.py --root . --base "${base}"
-}
-
-orphaned_links() {
-  local base
-  base="$(diff_base)"
-  [[ "${base}" == skip ]] && return 0
-  python scripts/ci/check_orphaned_links.py --root . --base "${base}"
+  python "$1" --root . --base "${base}"
 }
 
 refresh_diff_base
@@ -110,9 +97,9 @@ run runbook python scripts/ci/check_runbook.py --plugin-root plugins/dev-workflo
 run ready-wait-merge-words python scripts/ci/check_ready_wait_merge_words.py --words plugins/dev-workflow/scripts/ready_wait_merge.words --script plugins/dev-workflow/scripts/ready_wait_merge.sh --runbook plugins/dev-workflow/skills/review-dialogue/runbook.md
 run decision-numbers decision_numbers
 run absolute-paths python scripts/ci/check_absolute_paths.py --root .
-run history-in-added-lines history_in_added_lines
-run test-file-reads test_file_reads
-run orphaned-links orphaned_links
+run history-in-added-lines diff_check scripts/ci/check_history_in_added_lines.py
+run test-file-reads diff_check scripts/ci/check_test_file_reads.py
+run orphaned-links diff_check scripts/ci/check_orphaned_links.py
 run context-budget context_budget
 run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root . --ignore-list .github/workflows/record-budget-raise.yml
 run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .
@@ -121,3 +108,4 @@ if ((${#failed[@]} > 0)); then
   echo "失敗した検査: ${failed[*]}" >&2
   exit 1
 fi
+echo "すべての検査に通りました"
