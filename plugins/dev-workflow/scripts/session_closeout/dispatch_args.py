@@ -78,8 +78,8 @@ def _source_url() -> str:
     return found.pop()
 
 
-def _slip(heading: str, line: str) -> str:
-    return f"書き損じ: {DISPATCH_DOC} の『## {heading}』の行は使わない: {line.strip()}"
+def _slip(heading: str, line: str, why: str = "") -> str:
+    return f"書き損じ: {DISPATCH_DOC} の『## {heading}』の行は使わない{why}: {line.strip()}"
 
 
 def _repo_rows(heading: str, rows: list[tuple[str, str | None]], values: Collection[str],
@@ -99,25 +99,25 @@ def _repo_rows(heading: str, rows: list[tuple[str, str | None]], values: Collect
     return assigned, notes
 
 
-def _table_slips(doc: Path, heading: str) -> list[str]:
+def _table_slips(heading: str, body: list[str]) -> list[str]:
     """節に残った Markdown の表の行（`|` で始まる行）を、書き損じの 1 行ずつで返す。"""
-    return [_slip(heading, line) for line in section_lines(doc, heading) or [] if line.lstrip(" \t").startswith("|")]
+    return [_slip(heading, line, "（Markdown の表は読まない。箇条書きで書く）") for line in body if line.lstrip().startswith("|")]
 
 
 def model_table(doc: Path) -> tuple[dict[str, str], list[str]]:
     """モデル表の行。(フロー語→モデル, 書き損じの note)。読めなければ ReadError。
 
-    この見出しは消せないので、足す行が無いリポは「なし」と書く。使える行が無く、「なし」とも書いていない節と、
+    この見出しは消せないので、足す行が無いリポは「なし」か「無し」と書く。使える行が無く、そのどちらも書いていない節と、
     Markdown の表の行は書き損じ。
     """
     body = section_lines(doc, MODEL_HEADING) or []
-    # 「なし」と書いた箇条書きは行に数えない。
+    # 「なし」「無し」と書いた箇条書きは行に数えない。
     rows = [(line, value) for line, value in read_rows(doc, MODEL_HEADING) or [] if not _NONE_LINE.match(line)]
     assigned, notes = _repo_rows(MODEL_HEADING, rows, MODEL_IDS, flows=COMMON_FLOWS)
-    notes += _table_slips(doc, MODEL_HEADING)
+    notes += _table_slips(MODEL_HEADING, body)
     if not assigned and not notes and not any(_NONE_LINE.match(line) for line in body):
         notes.append(f"書き損じ: {DISPATCH_DOC} の『## {MODEL_HEADING}』の見出しに箇条書きの行が無い"
-                     "（足す行が無ければ「なし」と書く。Markdown の表は読まない）")
+                     "（足す行が無ければ「なし」と書く）")
     return assigned, notes
 
 
@@ -128,7 +128,7 @@ def effort_table(doc: Path) -> tuple[dict[str, str], list[str]]:
     """
     rows = read_rows(doc, EFFORT_HEADING)
     assigned, notes = _repo_rows(EFFORT_HEADING, rows or [], EFFORTS)
-    notes += _table_slips(doc, EFFORT_HEADING)
+    notes += _table_slips(EFFORT_HEADING, section_lines(doc, EFFORT_HEADING) or [])
     if rows == [] and not notes:
         notes.append(f"書き損じ: {DISPATCH_DOC} の『## {EFFORT_HEADING}』の見出しに箇条書きの行が無い")
     return assigned, notes
