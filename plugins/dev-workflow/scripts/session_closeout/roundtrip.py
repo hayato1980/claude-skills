@@ -6,7 +6,7 @@
 `end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は新しいポークを出すとき、自分がこの PR で張ったラウンドのポークのうち未起動のもの（`run_once_at` が今より後で、記録の中で消されていない）を先に消す（`do delete_trigger`）。起動済みのポークとマージ通知のポークは残す。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は毎回 PR のラベルを読み、`needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して相手を待つ判定だけを出し、それが `give-up` になるときは終了コード 1（打ち切りにしない）。
-相手を待つ判定を出す修正側の `wait` は、毎回 PR の `mergeable_state` を読み、`dirty` なら `conflict …`、`unknown` は少し待って取り直してもそのままか、読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは読まない）。
+相手を待つ判定を出す修正側の `wait` は、毎回 PR の `mergeable_state` を読み、`dirty` なら `conflict …`、`unknown` は少し待って取り直してもそのままか、読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは読まない）。判定が失敗で人へ渡すときは、同じ行を標準エラーの理由に添え、`次:` も足す。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。0 件なら、打ち切る前にレビュー側の状態を見る（相手は `counterpart` と同じ規則で引き直す。`--issue` / `--head` が無ければ PR の head から）: 未起動（PENDING）なら起動の依頼を `do send_message` で往復に 1 通だけ出して同じ段で待ち、動いていれば（RUNNING）同じ段で 2 回まで待ち直し、それ以外と相手を引けないときは `give-up exhausted`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が最初に失敗した行で止め、残りは呼ばずに同じサブコマンドを再実行する（拒否を含む）。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。失敗が常に最後の行になるので、`wait` が前の段を消さずに次の段を張る前提も崩れない。
@@ -37,7 +37,8 @@ from .threads import count_open
 from .launch import Env, declare_common, launch
 from .listing import read_session_details
 from .round_facts import NoCheckin, RoundFacts
-from .loop import FIRST_CLOSE_STEPS, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
+from .loop import (FIRST_CLOSE_STEPS, HANDOFF_ERRORS, HANDOFF_STEP, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require,
+                   steps_for)
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 # 相手（レビュー側）の session id を引く。引けなければ None。
@@ -175,18 +176,28 @@ def _with_note(plan: Plan, note: str | None) -> Plan:
 
 def wait(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, owner_hold: Callable[[], str | None],
          count_open_threads: Callable[[], int], find_reviewer: FindReviewer, conflict_note: Callable[[], str | None]) -> Plan:
-    """オーナー待ちなら hold、でなければ相手を待つ判定（コンフリクトの知らせ付き）。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。"""
+    """オーナー待ちなら hold、でなければ相手を待つ判定（コンフリクトの知らせ付き）。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。
+    失敗で人へ渡すときも、知らせは落とさない。"""
+    hold, unreadable = None, None
     try:
         hold = owner_hold()
     except ValueError as e:
-        plan = _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
-        if any(line.startswith("give-up") for line in plan.lines):  # オーナー待ちの PR を「相手が来ない」扱いにしない
-            raise
-        print(f"オーナー待ちかを確かめられないので、相手を待つ判定だけを出す: {e}", file=sys.stderr)
-        return _with_note(plan, conflict_note())
+        unreadable = e
     if hold:
         return _hold(facts, hold)
-    return _with_note(_wait_partner(results, facts, me, now, count_open_threads, find_reviewer), conflict_note())
+    try:
+        plan = _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
+        if unreadable:
+            if any(line.startswith("give-up") for line in plan.lines):  # オーナー待ちの PR を「相手が来ない」扱いにしない
+                raise unreadable
+            print(f"オーナー待ちかを確かめられないので、相手を待つ判定だけを出す: {unreadable}", file=sys.stderr)
+    except HANDOFF_ERRORS as e:
+        note = conflict_note()
+        if note is None:
+            raise
+        step = e.step if isinstance(e, Handoff) else HANDOFF_STEP
+        raise Handoff(f"{e}\n{note}", "\n".join((*steps_for(ROUNDTRIP_STEPS, [note.split(" ", 1)[0]]), step))) from e
+    return _with_note(plan, conflict_note())
 
 
 def _wait_partner(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, count_open_threads: Callable[[], int],

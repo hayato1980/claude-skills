@@ -1349,3 +1349,39 @@ def test_wait_does_not_read_the_mergeable_state_outside_a_fixer_waiting_for_the_
     rc, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49", pull_labels=_labelled(*labels),
                             review_threads=_fetching([]), mergeable_state=_mergeable())  # 1 回でも読めば失敗する
     assert rc == 0 and not any(line.startswith(("conflict ", "unchecked ")) for line in out)
+
+
+def _failing_threads(pr: int) -> list[ReviewThread]:
+    raise ValueError("PR #95 のレビュースレッドを取れない")
+
+
+@pytest.mark.parametrize("labels,threads,reason", [
+    pytest.param(_unreadable, _fetching([]), "ラベルを取れない", id="ラベルを読めず打ち切りになる"),
+    pytest.param(_labelled(), _failing_threads, "レビュースレッドを取れない", id="未対応の数を取れない"),
+])
+def test_wait_that_hands_off_still_tells_the_conflict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                      labels: Callable[[int], frozenset[str]],
+                                                      threads: Callable[[int], list[ReviewThread]], reason: str) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=labels, review_threads=threads,
+                              mergeable_state=_mergeable("dirty"))
+    assert (rc, out) == (1, []) and reason in err
+    assert any(line.startswith("conflict ") and "dirty" in line for line in err.splitlines())
+    conflict_step, hand_off_step = next_steps(err)
+    assert "4. CI 赤・マージコンフリクトを自分で直す" in conflict_step and "人へ渡す" in hand_off_step
+
+
+def test_wait_with_unreadable_labels_still_tells_the_conflict_while_steps_remain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable,
+                            mergeable_state=_mergeable("dirty"))
+    assert rc == 0 and out[1].startswith("conflict ")
+
+
+@pytest.mark.parametrize("state", ["clean", "blocked", "draft", "behind", "unstable"])
+def test_wait_adds_no_line_for_a_mergeable_state_other_than_dirty_or_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str], state: str) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", mergeable_state=_mergeable(state))
+    assert rc == 0 and [line.split(" ", 1)[0] for line in out] == ["do", "next-checkin"]
