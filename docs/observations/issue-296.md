@@ -1,4 +1,4 @@
-## cleanup-rewrites-decision-record-body
+## cleanup-rewords-sentences-out-of-scope
 
 - 日付: 2026-12-19
 - セッション: 記録なし
