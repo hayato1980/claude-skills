@@ -19,7 +19,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, group,
                       issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag)
 from .listing import read_bundles, read_session_details
 from .launch import Env, declare_common, launch
-from .loop import Need, Solve, TranscriptResults, Verdict, gather, open_results, require
+from .loop import Handoff, Need, Solve, TranscriptResults, Verdict, gather, open_results, require
 
 
 @dataclass(frozen=True)
@@ -78,6 +78,16 @@ def _is_own_reviewer(candidate: Session, o: Options, issues: set[int] | None, pr
     return candidate.parent_id == o.self_id and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch))
 
 
+def _child_is_reviewer(results: TranscriptResults, o: Options, issues: set[int] | None, prs: set[int] | None) -> bool:
+    """`--child` が相手と確かめられるか。`get_session` の失敗（無い id など）も確かめられないうちに入れ、一覧から引く。"""
+    try:
+        detail = _detail(results, o.child, o.repo)
+    except Handoff as e:
+        print(f"--child {o.child} を確かめられないので、一覧から引く: {e}", file=sys.stderr)
+        return False
+    return _is_own_reviewer(detail, o, issues, prs)
+
+
 def _children_need() -> Need:
     return Need("list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT})
 
@@ -95,7 +105,7 @@ def _needs_self(o: Options) -> bool:
 def _independent_needs(results: TranscriptResults, o: Options) -> list[Need]:
     """先に、互いに独立なので一緒に頼める呼び足し（自分の `get_session {}`・dispatch した子の一覧、自分の結果が見えていれば親の `get_session`）。"""
     needs = [Need("get_session", {})] if _needs_self(o) else []
-    if o.want == "reviewer" and not o.child:
+    if o.want == "reviewer":
         needs.append(_children_need())
     if o.want == "fixer" and not o.parent:
         mine = results.get(Need("get_session", {}))
@@ -120,23 +130,22 @@ def _self(results: TranscriptResults, o: Options) -> tuple[datetime | None, str 
 def solve(results: TranscriptResults, o: Options) -> Verdict:
     issues = {o.target.issue} if o.target.issue is not None else None
     prs = {o.target.pr} if o.target.pr is not None else None
+    # dispatch したレビュー側の id があれば、まずそれだけを確かめる。確かめられたら、自分の `get_session` も子の一覧も読まない。
+    if o.want == "reviewer" and o.child and _child_is_reviewer(results, o, issues, prs):
+        return Verdict("found", (o.child,))
     gather(results, _independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
     if o.want == "fixer" and parent and _is_fixer_parent(_detail(results, parent, o.repo), o, issues, prs):
         return Verdict("found", (parent,))
     if o.want == "reviewer":
-        if o.child:
-            if _is_own_reviewer(_detail(results, o.child, o.repo), o, issues, prs):
-                return Verdict("found", (o.child,))
-        else:
-            children = require(results, _children_need(), results_mod.SessionsPage)
-            listed = [s.id for s in page_from(children).sessions]
-            # 全候補の詳細が揃ってから決める（取りこぼした候補が 2 件目かもしれない）。
-            details = read_session_details(results, listed, o.repo)
-            confirmed = [i for i in listed if _is_own_reviewer(details[i], o, issues, prs)]
-            if len(confirmed) == 1:
-                return Verdict("found", (confirmed[0],))
+        children = require(results, _children_need(), results_mod.SessionsPage)
+        listed = [s.id for s in page_from(children).sessions]
+        # 全候補の詳細が揃ってから決める（取りこぼした候補が 2 件目かもしれない）。
+        details = read_session_details(results, listed, o.repo)
+        confirmed = [i for i in listed if _is_own_reviewer(details[i], o, issues, prs)]
+        if len(confirmed) == 1:
+            return Verdict("found", (confirmed[0],))
     # 相手の判定は `status_bucket` を読まないので検証しない。
     grouping = read_bundles(results, since, check_buckets=False, self_id=o.self_id, issues=issues, repo=o.repo, prs=prs)
     for s, reason in grouping.excluded:
@@ -163,8 +172,8 @@ def run(argv: list[str]) -> int:
                     "修正側の条件を満たせば、ページを読まずに `found <親>` を返す。満たさなければ通常どおりページを読む")
     ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "`get_session` で確かめる。アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
-                    "`parent_session_id` が自分なら、ページを読まずに `found <子>` を返す。満たさなければ通常どおりページを読む。"
-                    "無ければ `list_sessions(children=true)` の各候補を同じ条件で確かめ、ちょうど 1 件が満たせば `found <子>`、"
+                    "`parent_session_id` が自分なら、自分の `get_session` も子の一覧も読まずに `found <子>` を返す。"
+                    "無いか満たさなければ `list_sessions(children=true)` の各候補を同じ条件で確かめ、ちょうど 1 件が満たせば `found <子>`、"
                     "空・0 件・2 件以上なら通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
     declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
     args = ap.parse_args(argv)

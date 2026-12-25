@@ -29,11 +29,12 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 ### 2. 相手を起こす（ポーク）
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--cursor <直前の rerun 行の値>]
 ```
 
 - 出力の `次:` 行に従う。中継は `bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
 - `--head` は、head が `claude/issue-<番号>` でない PR と、issue を持たない PR（`--issue` を付けない）で渡す。
+- `--child` は、自分が dispatch したレビュー側の id を知っている修正側が渡す（`--role fixer` だけ）。相手を引く呼び足しが減る。知らなければ付けない。
 - **`fire_trigger`・`ListAgents`・`SendMessage`（ハーネスのピアメッセージ）は使わない。** 相手に届かない（→ [実測の記録](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)。手順を変える前に読む）。
 
 ### 3. 自己チェックインを張り直す
@@ -60,11 +61,11 @@ mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)
 チェックインで起きたら、`roundtrip wait` で次を決め、出力の行に従う。
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--cursor <直前の rerun 行の値>]
 ```
 
 - オーナー待ちかと、打ち切る前のレビュー側の状態は、修正側の `wait` が自分で確かめる（引数は足さない）。`hold …` が出たら [8-1](#8-1-オーナー待ち) に従う。
-- `close` に `--issue` / `--head` を渡した往復は、`wait` にも同じ値を渡す。
+- `close` に `--issue` / `--head` / `--child` を渡した往復は、`wait` にも同じ値を渡す。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。相手が先に渡していれば [8-1](#8-1-オーナー待ち) に従う。
 - 修正側が `do send_message` で未対応の thread を確かめたあとの、レビュー側の返答への対応は [6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる) に従う。
 
