@@ -2,10 +2,11 @@
 
 標準出力の行頭の語（呼び足しの `call` / `rerun` は loop.py と同じ。**`call` は読む・結果を見て再実行、`do` は書く・実行して終わり**）:
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
-`hold owner-merge` / `hold owner`（修正側の `wait`。オーナー待ちで次を張らない）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
+`hold owner-merge` / `hold owner`（修正側の `wait`。オーナー待ちで次を張らない）/ `conflict <説明>` / `unchecked <説明>`（修正側の `wait`。コンフリクトがある / 確かめられなかった）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 `end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は新しいポークを出すとき、自分がこの PR で張ったラウンドのポークのうち未起動のもの（`run_once_at` が今より後で、記録の中で消されていない）を先に消す（`do delete_trigger`）。起動済みのポークとマージ通知のポークは残す。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は毎回 PR のラベルを読み、`needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して相手を待つ判定だけを出し、それが `give-up` になるときは終了コード 1（打ち切りにしない）。
+相手を待つ判定を出す修正側の `wait` は、毎回 PR の `mergeable_state` を読み、`dirty` なら `conflict …`、`unknown` は少し待って取り直してもそのままか、読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは読まない）。判定が失敗で人へ渡すときは、同じ行を標準エラーの理由に添え、`次:` も足す。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。0 件なら、打ち切る前にレビュー側の状態を見る（相手は `counterpart` と同じ規則で引き直す。`--issue` / `--head` が無ければ PR の head から）: 未起動（PENDING）なら起動の依頼を `do send_message` で往復に 1 通だけ出して同じ段で待ち、動いていれば（RUNNING）同じ段で 2 回まで待ち直し、それ以外と相手を引けないときは `give-up exhausted`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が最初に失敗した行で止め、残りは呼ばずに同じサブコマンドを再実行する（拒否を含む）。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。失敗が常に最後の行になるので、`wait` が前の段を消さずに次の段を張る前提も崩れない。
@@ -19,6 +20,7 @@ import argparse
 import functools
 import json
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
@@ -35,7 +37,8 @@ from .threads import count_open
 from .launch import Env, declare_common, launch
 from .listing import read_session_details
 from .round_facts import NoCheckin, RoundFacts
-from .loop import FIRST_CLOSE_STEPS, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require, steps_for
+from .loop import (FIRST_CLOSE_STEPS, HANDOFF_ERRORS, HANDOFF_STEP, ROUNDTRIP_STEPS, Handoff, Need, Solve, TranscriptResults, require,
+                   steps_for)
 from .triggers import LADDER, advance, checkin_name, poke_name
 
 # 相手（レビュー側）の session id を引く。引けなければ None。
@@ -45,6 +48,8 @@ PARTNER_ROLE = {"fixer": "レビュー側", "reviewer": "修正側"}
 # PR のラベル → 修正側の `wait` がオーナー待ちと判定したときに出す行。両方付いていれば先の行。
 OWNER_WAIT_LABELS = {"ready-for-human": "hold owner", "needs-owner-merge": "hold owner-merge"}  # 両方なら、待ちがマージに限らない方を出す
 ROUND_PROMPT = "PR #{pr} のレビュー往復で相手がラウンドを終えた。review-dialogue スキルの runbook の自分の手順を実行せよ。"
+# `mergeable_state` が `unknown`（GitHub が計算中）のときに、取り直す前に待つ秒数。
+MERGEABLE_RECHECK_SECONDS = 20
 MERGED_PROMPT = "PR #{pr} がマージされた。dev-workflow の retro-closeout スキルを実行せよ。"
 # 未起動のレビュー側へ送る起動の依頼。指摘や変更の要約は載せない（判断 0002 の 7・8）。
 START_REQUEST = "PR #{pr} のレビューを始めてほしい。"
@@ -164,18 +169,35 @@ def _hold(facts: RoundFacts, line: str) -> Plan:
     return Plan((*_delete_own_checkin(facts), line))
 
 
+def _with_note(plan: Plan, note: str | None) -> Plan:
+    """知らせの行を、最後の行（`next-checkin` / `give-up`）の前に足す。`do` 行の後ろなので、チェックインを張ってから知らせに取りかかれる。"""
+    return plan if note is None else Plan((*plan.lines[:-1], note, plan.lines[-1]), steps=plan.steps)
+
+
 def wait(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, owner_hold: Callable[[], str | None],
-         count_open_threads: Callable[[], int], find_reviewer: FindReviewer) -> Plan:
-    """オーナー待ちなら hold、でなければ相手を待つ判定。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。"""
+         count_open_threads: Callable[[], int], find_reviewer: FindReviewer, conflict_note: Callable[[], str | None]) -> Plan:
+    """オーナー待ちなら hold、でなければ相手を待つ判定（コンフリクトの知らせ付き）。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。
+    失敗で人へ渡すときも、知らせは落とさない。"""
+    hold, unreadable = None, None
     try:
         hold = owner_hold()
     except ValueError as e:
+        unreadable = e
+    if hold:
+        return _hold(facts, hold)
+    try:
         plan = _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
-        if any(line.startswith("give-up") for line in plan.lines):  # オーナー待ちの PR を「相手が来ない」扱いにしない
+        if unreadable:
+            if any(line.startswith("give-up") for line in plan.lines):  # オーナー待ちの PR を「相手が来ない」扱いにしない
+                raise unreadable
+            print(f"オーナー待ちかを確かめられないので、相手を待つ判定だけを出す: {unreadable}", file=sys.stderr)
+    except HANDOFF_ERRORS as e:
+        note = conflict_note()
+        if note is None:
             raise
-        print(f"オーナー待ちかを確かめられないので、相手を待つ判定だけを出す: {e}", file=sys.stderr)
-        return plan
-    return _hold(facts, hold) if hold else _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
+        step = e.step if isinstance(e, Handoff) else HANDOFF_STEP
+        raise Handoff(f"{e}\n{note}", "\n".join((*steps_for(ROUNDTRIP_STEPS, [note.split(" ", 1)[0]]), step))) from e
+    return _with_note(plan, conflict_note())
 
 
 def _wait_partner(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, count_open_threads: Callable[[], int],
@@ -317,6 +339,24 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
                 print(f"相手の候補が複数あるので、状態を見ない: {verdict.line()}", file=sys.stderr)
             return verdict.ids[0] if verdict.kind == "found" else None
 
-        return results, lambda r: wait(r, facts, me, now, owner_wait, count_open_threads, find_reviewer)
+        def conflict_note() -> str | None:
+            """修正側の PR が main とコンフリクトしていれば出す行。GitHub はコンフリクトでは通知を出さないことがある。"""
+            if args.role != "fixer":
+                return None
+            unchecked = f"unchecked PR #{args.pr} のコンフリクトの有無を確かめられなかった"
+            try:
+                github = make_github(env.repo)
+                state = github.pull_mergeable_state(args.pr)
+                if state == "unknown":
+                    time.sleep(MERGEABLE_RECHECK_SECONDS)
+                    state = github.pull_mergeable_state(args.pr)
+            except ValueError as e:  # 読めないだけで、相手を待つ判定は止めない
+                print(f"mergeable_state を読めない: {e}", file=sys.stderr)
+                return f"{unchecked}（読み取りに失敗）"
+            if state == "dirty":
+                return f"conflict PR #{args.pr} が main とコンフリクトしている（mergeable_state={state}）"
+            return f"{unchecked}（mergeable_state={state}）" if state == "unknown" else None
+
+        return results, lambda r: wait(r, facts, me, now, owner_wait, count_open_threads, find_reviewer, conflict_note)
 
     return launch(args, setup, with_verdict_steps=True)

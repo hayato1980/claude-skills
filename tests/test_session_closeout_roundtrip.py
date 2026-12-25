@@ -9,6 +9,7 @@ from __future__ import annotations
 from transcript_fixture import envelope, tool_call, tool_result, write_transcript
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -87,13 +88,26 @@ def _labelled(*labels: str) -> Callable[[int], frozenset[str]]:
     return lambda pr: frozenset(labels)
 
 
+def _mergeable(*states: str) -> Callable[[int], str]:
+    """読むたびに次の値を返す。渡した回数より多く読んだら失敗する。"""
+    remaining = list(states)
+
+    def read(pr: int) -> str:
+        assert pr == 95 and remaining, "mergeable_state を読みすぎた"
+        return remaining.pop(0)
+
+    return read
+
+
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
                review_threads: Callable[[int], list[ReviewThread]] | None = None,
                pull_labels: Callable[[int], frozenset[str]] = _labelled(),
-               pull: Callable[[int], PullRequest] | None = None) -> tuple[int, list[str], str]:
-    """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。`pull_labels` は既定でラベル無しを返す。"""
+               pull: Callable[[int], PullRequest] | None = None,
+               mergeable_state: Callable[[int], str] | None = None) -> tuple[int, list[str], str]:
+    """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。`pull_labels` は既定でラベル無し、`mergeable_state` は既定で `clean` を返す。"""
     rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra],
-              github=StubGitHub(pull_labels=pull_labels, review_threads=review_threads, pull=pull))
+              github=StubGitHub(pull_labels=pull_labels, review_threads=review_threads, pull=pull,
+                                pull_mergeable_state=mergeable_state or (lambda _pr: "clean")))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -1260,3 +1274,114 @@ def test_wait_with_child_asks_only_for_the_child_when_the_ladder_is_used_up(tmp_
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
     rc, out, _ = _exhaust(capsys, "--child", "session_rev")
     assert (rc, out) == (2, ['call get_session {"session_id":"session_rev"}', "rerun --cursor start"])
+
+
+# --- コンフリクト（#501）---
+
+
+def test_wait_on_a_dirty_pr_says_there_is_a_conflict_and_still_checks_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", mergeable_state=_mergeable("dirty"))
+    assert rc == 0
+    assert _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
+    assert out[1].startswith("conflict ") and "dirty" in out[1] and out[2] == "next-checkin 2026-12-12T10:10:00Z"
+    assert any("4. CI 赤・マージコンフリクトを自分で直す" in step for step in next_steps(err))
+
+
+def test_wait_does_not_give_up_on_a_dirty_pr_without_telling_the_conflict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                         capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]),
+                              mergeable_state=_mergeable("dirty"))
+    assert rc == 0
+    assert out[0].startswith("conflict ") and out[1:] == ["give-up exhausted"]
+    conflict_step, give_up_step = next_steps(err)
+    assert "give-up も出ていれば" in conflict_step and "ラウンドは閉じず" in conflict_step and "打ち切り" in give_up_step
+
+
+@pytest.fixture
+def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """取り直しの前の待ちを、実際には待たずに記録する。"""
+    waits: list[float] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    return waits
+
+
+@pytest.mark.parametrize("second,head", [("dirty", "conflict "), ("clean", None)])
+def test_wait_reads_an_unknown_mergeable_state_again_after_a_pause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                   capsys: pytest.CaptureFixture[str], slept: list[float],
+                                                                   second: str, head: str | None) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", mergeable_state=_mergeable("unknown", second))
+    assert rc == 0 and len(slept) == 1 and slept[0] > 0
+    notes = [line for line in out if not line.startswith(("do ", "next-checkin "))]
+    assert len(notes) == (1 if head else 0) and all(line.startswith(head or "") for line in notes)
+
+
+def test_wait_says_it_could_not_check_when_the_mergeable_state_stays_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str], slept: list[float]) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_fetching([]),
+                              mergeable_state=_mergeable("unknown", "unknown"))
+    assert rc == 0
+    assert out[0].startswith("unchecked ") and "unknown" in out[0] and "確かめられなかった" in out[0] and out[1:] == ["give-up exhausted"]
+    assert "確かめられなかった" in next_steps(err)[0]
+
+
+def test_wait_keeps_deciding_when_the_mergeable_state_cannot_be_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    def failing(pr: int) -> str:
+        raise ValueError("PR #95 の mergeable_state を取れない")
+
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", mergeable_state=failing)
+    assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
+    assert out[1].startswith("unchecked ") and "確かめられなかった" in out[1]
+    assert "mergeable_state を取れない" in err
+
+
+@pytest.mark.parametrize("role,labels", [("reviewer", ()), ("fixer", ("needs-owner-merge",))], ids=["レビュー側", "オーナー待ち"])
+def test_wait_does_not_read_the_mergeable_state_outside_a_fixer_waiting_for_the_reviewer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str, labels: tuple[str, ...]) -> None:
+    record = [*_sent("s1", 1, "trig_c1"), START] if labels else _waiting(1, _trigger_state("SUCCEEDED"))
+    write_transcript(tmp_path, monkeypatch, record)
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49", pull_labels=_labelled(*labels),
+                            review_threads=_fetching([]), mergeable_state=_mergeable())  # 1 回でも読めば失敗する
+    assert rc == 0 and not any(line.startswith(("conflict ", "unchecked ")) for line in out)
+
+
+def _failing_threads(pr: int) -> list[ReviewThread]:
+    raise ValueError("PR #95 のレビュースレッドを取れない")
+
+
+@pytest.mark.parametrize("labels,threads,reason", [
+    pytest.param(_unreadable, _fetching([]), "ラベルを取れない", id="ラベルを読めず打ち切りになる"),
+    pytest.param(_labelled(), _failing_threads, "レビュースレッドを取れない", id="未対応の数を取れない"),
+])
+def test_wait_that_hands_off_still_tells_the_conflict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                      labels: Callable[[int], frozenset[str]],
+                                                      threads: Callable[[int], list[ReviewThread]], reason: str) -> None:
+    write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=labels, review_threads=threads,
+                              mergeable_state=_mergeable("dirty"))
+    assert (rc, out) == (1, []) and reason in err
+    assert any(line.startswith("conflict ") and "dirty" in line for line in err.splitlines())
+    conflict_step, hand_off_step = next_steps(err)
+    assert "4. CI 赤・マージコンフリクトを自分で直す" in conflict_step and "人へ渡す" in hand_off_step
+
+
+def test_wait_with_unreadable_labels_still_tells_the_conflict_while_steps_remain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable,
+                            mergeable_state=_mergeable("dirty"))
+    assert rc == 0 and out[1].startswith("conflict ")
+
+
+@pytest.mark.parametrize("state", ["clean", "blocked", "draft", "behind", "unstable"])
+def test_wait_adds_no_line_for_a_mergeable_state_other_than_dirty_or_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str], state: str) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", mergeable_state=_mergeable(state))
+    assert rc == 0 and [line.split(" ", 1)[0] for line in out] == ["do", "next-checkin"]

@@ -38,6 +38,8 @@ ROUNDTRIP_STEPS = {
     "do": f"{STEP_PREFIX} do 行を、出た順に引数のまま呼ぶ（成功した行は結果を見て再実行しない。最初に失敗した行（`create_trigger` の `run_once_at` の拒否を含む）で止め、残りは呼ばずに、張り直さず同じサブコマンドを再実行する）",
     "warn": f"{STEP_PREFIX} warn 行の予約は `end` が拾えない。往復の予約なら `delete_trigger` で手で消し、往復と無関係なら無視する",
     "next-checkin": f"{STEP_PREFIX} next-checkin の時刻を、待っている相手（ポーク済みか）と一緒に、そのターンの最後の要約に書く",
+    "conflict": f"{STEP_PREFIX} do 行を呼んだあと、review-dialogue の runbook の「4. CI 赤・マージコンフリクトを自分で直す」に進む。give-up も出ていれば、ラウンドは閉じず、4 を済ませてから人へ渡す",
+    "unchecked": f"{STEP_PREFIX} コンフリクトの有無は確かめられなかった（次の `wait` がまた読む）。give-up も出ていれば、確かめられなかったことを打ち切りのサマリに書く",
     "hold": f"{STEP_PREFIX} オーナー待ち（`hold owner-merge` はマージ、`hold owner` はマージや判断）。次のチェックインを張らない。起きるのは購読の PR イベント（merged・コメント）か相手のポーク",
     "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
     "nothing": f"{STEP_PREFIX} 消すものは無い",

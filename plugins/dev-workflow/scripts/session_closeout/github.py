@@ -139,6 +139,9 @@ class RestGitHub:
         return _guarded(f"PR #{number} のラベルを取れない",
                         lambda: frozenset(label["name"] for label in self._get(f"/pulls/{number}")["labels"]))
 
+    def pull_mergeable_state(self, number: int) -> str:
+        return _guarded(f"PR #{number} の mergeable_state を取れない", lambda: self._get(f"/pulls/{number}")["mergeable_state"])
+
     def pull_body(self, number: int) -> str:
         return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")
 

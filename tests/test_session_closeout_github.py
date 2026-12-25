@@ -179,3 +179,9 @@ def test_a_pull_request_without_a_title_is_an_error() -> None:
     with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, _):
         with pytest.raises(ValueError, match="#3"):
             github.RestGitHub(REPO, "tok", api=api).pull(3)
+
+
+@pytest.mark.parametrize("state", ["dirty", "unknown", "clean"])
+def test_pull_request_mergeable_state_is_read_as_is(state: str) -> None:
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "mergeable_state": state})}) as (api, _):
+        assert github.RestGitHub(REPO, "tok", api=api).pull_mergeable_state(3) == state
