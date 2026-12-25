@@ -122,6 +122,23 @@ def test_warns_about_a_renamed_method_written_with_its_unchanged_class(work: Pat
     assert (code, out) == (1, _missing("Env.count"))
 
 
+def test_warns_about_a_renamed_test_written_as_class_and_test_name(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _change(work, {"tests/test_env.py": "class TestEnv:\n    def test_reads_id(self):\n        pass\n"})
+    _change(work, {"tests/test_env.py": "class TestEnv:\n    def test_reads_self_id(self):\n        pass\n"})
+
+    code, out = _check(work, "`TestEnv::test_reads_id` を足した。", monkeypatch, capsys)
+
+    assert (code, out) == (1, _missing("TestEnv::test_reads_id"))
+
+
+def test_passes_when_the_body_writes_current_tests_as_class_and_test_name(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"tests/test_old.py": "class TestOld:\n    def test_stays_green(self):\n        pass\n"})
+    _change(work, {"tests/test_env.py": "class TestEnv:\n    def test_reads_self_id(self):\n        pass\n"})
+    body = "`TestEnv::test_reads_self_id` を足した。`TestOld::test_stays_green()` と `tests/test_old.py::TestOld::test_stays_green` は未変更で通る。"
+
+    assert _check(work, body, monkeypatch, capsys) == (0, "")
+
+
 def test_passes_when_an_untouched_name_was_only_mentioned_in_a_line_a_later_commit_removed(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     _seed_main(work, {"gate.py": "def gate():\n    return 0\n", "scripts/check_all.sh": "#!/bin/sh\n"})
     _change(work, {"app.py": "# gate を参照。check_all.sh で確かめる\nx = 1\n"})
@@ -235,6 +252,23 @@ def test_test_count_without_the_word_tsuika_next_to_it_is_left_alone(work: Path,
     _change(work, {"tests/test_a.py": "def test_a():\n    pass\n"})
 
     assert _check(work, "既存のテスト 1047 件が通る。テストを 1 件追加。", monkeypatch, capsys) == (0, "")
+
+
+def test_warns_when_a_file_the_body_calls_unchanged_is_in_the_diff(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    _change(work, {"tests/test_a.py": "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"})
+
+    code, out = _check(work, "`tests/test_a.py` は無変更。", monkeypatch, capsys)
+
+    assert (code, out) == (1, "本文の「無変更」の行が名指す `tests/test_a.py` が差分にある\n")
+
+
+def test_passes_when_the_files_the_body_calls_unchanged_are_not_in_the_diff(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _seed_main(work, {"tests/test_a.py": "def test_a():\n    pass\n"})
+    _change(work, {"app.py": "x = 1\n"})
+    body = "`app.py` を足した。\n`tests/test_a.py`（`test_a.py`）は無変更で通る。"
+
+    assert _check(work, body, monkeypatch, capsys) == (0, "")
 
 
 def test_exit_code_is_3_when_the_diff_cannot_be_read(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
