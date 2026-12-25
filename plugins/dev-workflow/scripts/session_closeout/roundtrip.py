@@ -274,8 +274,8 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             raise ValueError("--merged は `end` をレビュー側（--role reviewer）で呼ぶときだけ付ける")
         me = Side(args.role, args.child)
 
-        def options(want: str) -> Options:  # 相手を引く側（`close` と `end --merged`）だけが組む。対象の指定が足りなければここで ValueError
-            return Options(want=want, target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id, child=args.child)
+        def options(want: str, issue: int | None = args.issue, head: str | None = args.head) -> Options:  # 相手を引く側（`close`・`end --merged`・`wait`）はここで組む。対象の指定が足りなければ ValueError
+            return Options(want=want, target=Target.of(issue, args.pr, head), repo=env.repo, self_id=self_id, child=args.child)
 
         if args.action == "close" and args.no_poke:
             return results, lambda r: close(r, facts, None, me, now)
@@ -312,7 +312,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             if issue is None and not head:
                 head = make_github(env.repo).pull(args.pr).head
                 issue = issue_of(head)
-            verdict = solve_counterpart(r, Options(want="reviewer", target=Target.of(issue, args.pr, head), repo=env.repo, self_id=self_id))
+            verdict = solve_counterpart(r, options("reviewer", issue, head))
             if verdict.kind == "ambiguous":  # 打ち切りの出力は変えず、引けなかった理由だけを残す
                 print(f"相手の候補が複数あるので、状態を見ない: {verdict.line()}", file=sys.stderr)
             return verdict.ids[0] if verdict.kind == "found" else None

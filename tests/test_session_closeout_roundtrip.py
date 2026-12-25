@@ -1223,13 +1223,10 @@ def test_wait_counts_the_running_rechecks_whether_or_not_they_named_the_child(tm
     assert (rc, out) == (0, ["give-up exhausted"])
 
 
-@pytest.mark.parametrize("child_result", [
-    pytest.param(_x("d", "get_session", {"session_id": "session_gone"}, _detail("session_gone", "main", ["issue-49"])), id="相手の条件を満たさない"),
-    pytest.param(_failed("d", "get_session", {"session_id": "session_gone"}), id="get_session が失敗する"),
-])
 def test_close_with_a_child_that_is_not_confirmed_finds_the_reviewer_from_the_listing(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], child_result: list[dict[str, Any]]) -> None:
-    before = [*_sent("s1", 1, "trig_c1"), START, *child_result]
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    other = _x("d", "get_session", {"session_id": "session_gone"}, _detail("session_gone", "main", ["issue-49"]))
+    before = [*_sent("s1", 1, "trig_c1"), START, *other]
     write_transcript(tmp_path, monkeypatch, before)
     rc, out, _ = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49", "--child", "session_gone")
     assert (rc, out) == (2, ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"])
@@ -1248,3 +1245,18 @@ def test_child_is_refused_outside_close_and_wait_of_the_fixer(tmp_path: Path, mo
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, action, "--role", role, "--issue", "49", "--child", "session_rev")
     assert (rc, out) == (1, []) and "--child" in err and "fixer" in err
+
+
+def test_close_whose_child_lookup_failed_hands_off_and_says_to_drop_the_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START, *_sent("s1", 1, "trig_c1"), *_failed("d", "get_session", {"session_id": "session_gone"})])
+    rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49", "--child", "session_gone")
+    assert (rc, out) == (1, [])
+    assert next_steps(err) == ["次: `--child` と `--cursor` を外して同じコマンドを再実行する（人へは渡さない）"]
+
+
+def test_wait_with_child_asks_only_for_the_child_when_the_ladder_is_used_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
+    rc, out, _ = _exhaust(capsys, "--child", "session_rev")
+    assert (rc, out) == (2, ['call get_session {"session_id":"session_rev"}', "rerun --cursor start"])

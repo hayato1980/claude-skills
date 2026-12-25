@@ -19,7 +19,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, group,
                       issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag)
 from .listing import read_bundles, read_session_details
 from .launch import Env, declare_common, launch
-from .loop import Handoff, Need, Solve, TranscriptResults, Verdict, gather, open_results, require
+from .loop import STEP_PREFIX, Handoff, Need, Solve, TranscriptResults, Verdict, gather, open_results, require
 
 
 @dataclass(frozen=True)
@@ -78,14 +78,13 @@ def _is_own_reviewer(candidate: Session, o: Options, issues: set[int] | None, pr
     return candidate.parent_id == o.self_id and _confirmed(candidate, o, issues, prs, lambda s: s.reviews(o.target.branch))
 
 
-def _child_is_reviewer(results: TranscriptResults, o: Options, issues: set[int] | None, prs: set[int] | None) -> bool:
-    """`--child` が相手と確かめられるか。`get_session` の失敗（無い id など）も確かめられないうちに入れ、一覧から引く。"""
+def _child_detail(results: TranscriptResults, o: Options) -> Session:
+    """`--child` の詳細。`get_session` の失敗は終了コード 1 のまま、`--child` を外した再実行を言う（判断 0018 の 3・7）。
+    `--cursor` も外すのは、起点より後に残る失敗した呼び出しを、子の一覧の候補を確かめるときに読み直さないため。"""
     try:
-        detail = _detail(results, o.child, o.repo)
+        return _detail(results, o.child, o.repo)
     except Handoff as e:
-        print(f"--child {o.child} を確かめられないので、一覧から引く: {e}", file=sys.stderr)
-        return False
-    return _is_own_reviewer(detail, o, issues, prs)
+        raise Handoff(str(e), step=f"{STEP_PREFIX} `--child` と `--cursor` を外して同じコマンドを再実行する（人へは渡さない）") from e
 
 
 def _children_need() -> Need:
@@ -131,7 +130,7 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
     issues = {o.target.issue} if o.target.issue is not None else None
     prs = {o.target.pr} if o.target.pr is not None else None
     # dispatch したレビュー側の id があれば、まずそれだけを確かめる。確かめられたら、自分の `get_session` も子の一覧も読まない。
-    if o.want == "reviewer" and o.child and _child_is_reviewer(results, o, issues, prs):
+    if o.want == "reviewer" and o.child and _is_own_reviewer(_child_detail(results, o), o, issues, prs):
         return Verdict("found", (o.child,))
     gather(results, _independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
@@ -173,6 +172,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "`get_session` で確かめる。アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、自分の `get_session` も子の一覧も読まずに `found <子>` を返す。"
+                    "`get_session` の失敗は終了コード 1（`--child` と `--cursor` を外して再実行する）。"
                     "無いか満たさなければ `list_sessions(children=true)` の各候補を同じ条件で確かめ、ちょうど 1 件が満たせば `found <子>`、"
                     "空・0 件・2 件以上なら通常どおりページを読む（children=true には `has_more` が無く、空を「子は無い」と読めないため）")
     declare_common(ap, self_id_help="除外する自分の session id（既定は環境変数から）")
