@@ -413,7 +413,17 @@ def test_a_github_repository_url_is_passed_as_written(project: Path, capsys: pyt
     assert _call(capsys, "--issue", "683", "--flow", "tdd")["source_url"] == url
 
 
-def test_a_model_table_with_no_readable_row_is_noted(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _doc(project, model_rows="| フロー語 | モデル |\n|---|---|\n| `run-experiment` | sonnet |")
+def test_every_line_of_a_table_is_noted(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    table = "| フロー語 | モデル |\n|---|---|\n| `run-experiment` | sonnet |"
+    _doc(project, model_rows=table)
     notes = _assigned(capsys, "tdd")[2]
-    assert len(notes) == 1 and "書き損じ" in notes[0] and "モデル表に足す行" in notes[0]
+    assert [n.rsplit("行は使わない: ", 1)[1] for n in notes] == table.splitlines()
+    assert all("書き損じ" in n and "モデル表に足す行" in n for n in notes)
+
+
+def test_bullet_rows_still_apply_next_to_a_table(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _repo_flow(project, "run-experiment")
+    _doc(project, model_rows="- `run-experiment sonnet`\n\n| `b` | sonnet |", effort_rows="- `run-experiment low`\n\n  | `tdd` | max |")
+    model, effort, notes = _assigned(capsys, "run-experiment")
+    assert (model, effort) == ("claude-sonnet-5-6", "low")
+    assert [n.rsplit("行は使わない: ", 1)[1] for n in notes] == ["| `b` | sonnet |", "| `tdd` | max |"]
