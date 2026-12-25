@@ -83,7 +83,7 @@ def test_the_runbook_check_is_given_the_plugin_root_and_no_list_of_callers(tmp_p
     assert lines == ["python scripts/ci/check_runbook.py --plugin-root plugins/dev-workflow [GITHUB_TOKEN=]"]
 
 
-@pytest.mark.parametrize("script", ["check_history_in_added_lines.py", "check_test_file_reads.py", "check_orphaned_links.py"])
+@pytest.mark.parametrize("script", ["check_history_in_added_lines.py", "check_test_file_reads.py", "check_orphaned_links.py", "check_decision_notes.py"])
 def test_diff_checks_are_skipped_on_request_and_otherwise_diff_against_the_given_base(tmp_path: Path, script: str) -> None:
     env, log = fake_tools(tmp_path)
     run_check_all({**env, "CHECK_HISTORY_BASE": "skip"})
