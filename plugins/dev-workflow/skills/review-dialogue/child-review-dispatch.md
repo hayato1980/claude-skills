@@ -29,7 +29,7 @@
    <根>/scripts/runbook_section.py <base>/runbook.md "hook が差し込む最低限"
    <根>/scripts/runbook_section.py <base>/runbook.md "2. PR を作ったら購読し、必ず自己チェックインを張る"
 
-   # ラウンドを閉じる（返信・push のたび。相手を引く・ポーク・自己チェックインの 3 手）
+   # ラウンドを閉じる（返信・push のたび）
    <根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"
 
    # レビュー側の指摘・通知が来た
