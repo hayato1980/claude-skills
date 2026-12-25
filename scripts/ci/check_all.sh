@@ -4,7 +4,7 @@
 #
 # 前提: Python 3.13、jq、shellcheck、pytest、pyyaml、ruff==0.16.9、npx（任意: pytest-xdist。入っていれば pytest を並列にする）。
 # 環境変数:
-#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で差分を見る検査を外し、予算の検査は HEAD の予算と比べる（main への push）。
+#   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査・判断の追記の検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で差分を見る検査を外し、予算の検査は HEAD の予算と比べる（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
 #   CHECK_PR_NUMBER     判断の番号検査と予算の検査に渡す PR 番号（任意。予算の検査がラベルを確かめるのに要る）。
 #   CHECK_GITHUB_TOKEN  判断の番号検査と予算の検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
@@ -100,6 +100,7 @@ run absolute-paths python scripts/ci/check_absolute_paths.py --root .
 run history-in-added-lines diff_check scripts/ci/check_history_in_added_lines.py
 run test-file-reads diff_check scripts/ci/check_test_file_reads.py
 run orphaned-links diff_check scripts/ci/check_orphaned_links.py
+run decision-notes diff_check scripts/ci/check_decision_notes.py
 run context-budget context_budget
 run draft-ci python .github/actions/check-agent-headings/check_draft_ci.py --root . --ignore-list .github/workflows/record-budget-raise.yml
 run plugin-validate npx --yes @anthropic-ai/claude-code plugin validate .

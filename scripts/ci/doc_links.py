@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -55,7 +56,7 @@ def link_path(root: Path, doc: Path, target: str, *, decode_relative: bool = Fal
 
     空の `target`（ファイル内のアンカー）は文書自身。実在は確かめず、`..` も畳まない。
     blob URL のパスの % エンコードは解く。相対パスは `decode_relative` のときだけ解く（外部 URL かは解く前の `target` で決める）。
-    相対パスを解くのは孤立の検査だけで、リンク切れの検査は書かれたままのパスを確かめる。揃えるとどちらかの検査の結果が変わるので、分けている。
+    相対パスを解くのは `linked_paths`（孤立の検査と判断の追記の検査が使う）だけで、リンク切れの検査は書かれたままのパスを確かめる。揃えるとどちらかの検査の結果が変わるので、分けている。
     """
     if SCHEME.match(target):
         inside = repo_path(target)
@@ -63,6 +64,19 @@ def link_path(root: Path, doc: Path, target: str, *, decode_relative: bool = Fal
     if not target:
         return doc
     return doc.parent / (unquote(target) if decode_relative else target)
+
+
+def linked_paths(doc: str, text: str) -> list[str]:
+    """文書 `doc`（リポ直下からの相対）の本文のリンクが指す、リポ直下からの相対パス。
+
+    このリポの外の URL とファイル内のアンカーは除く。`..` は畳み、相対パスの % エンコードは解く。
+    手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多く、それも相対パスと同じに数える。
+    """
+    found = []
+    for target, _anchor in LINK.findall(text):
+        if target and (path := link_path(Path(), Path(doc), target, decode_relative=True)) is not None:
+            found.append(posixpath.normpath(path.as_posix()))
+    return found
 
 
 def prose_path(root: Path, doc: Path, target: str) -> Path | None:

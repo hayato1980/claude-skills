@@ -12,30 +12,18 @@
 from __future__ import annotations
 
 import argparse
-import posixpath
 import sys
 from pathlib import Path
 
-from doc_links import LINK, documents, is_document, link_path, outside_fences
+from doc_links import documents, is_document, linked_paths, outside_fences
 from git_diff import Change, changes
 
 HINT = "リンクを残す先（別の節・文書）へ移すか、文書ごと消すかを決める"
 
 
 def targets_of(doc: str, text: str) -> list[str]:
-    """文書 `doc`（リポ直下からの相対）の本文のリンクを、リポ直下からの相対の .md のパスにして返す。"""
-    found = []
-    for target, _anchor in LINK.findall(text):
-        if not target:
-            continue
-        # 手順書は利用側へ配られるので、リポ内の文書への参照は GitHub の blob URL で書くことが多い。相対パスは % エンコードを解く。
-        path = link_path(Path(), Path(doc), target, decode_relative=True)
-        if path is None:
-            continue
-        dest = posixpath.normpath(path.as_posix())
-        if dest.endswith(".md") and dest != doc:
-            found.append(dest)
-    return found
+    """文書 `doc`（リポ直下からの相対）の本文がリンクする、自分以外の .md。"""
+    return [dest for dest in linked_paths(doc, text) if dest.endswith(".md") and dest != doc]
 
 
 def removed_links(diff: list[Change]) -> dict[str, set[str]]:
