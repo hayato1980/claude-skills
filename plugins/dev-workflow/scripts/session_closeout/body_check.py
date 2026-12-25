@@ -1,14 +1,15 @@
 """`body-check`: PR 本文の識別子と数値が `git diff <base>...HEAD` と合っているか、head の issue を閉じるキーワードがあるかを確かめる（コードブロックの中は見ない）。
 
 見るもの:
-- 識別子: バッククォートで囲んだ語（`count`・`Env.run`・`docs/a.md`・`f()`）が、差分に語として出てくるか。差分に無くても、HEAD のファイル名か中身に在る語は、触っていないものの名指しとみなして警告しない。ただし、この PR のコミットが定義した名前（`def`・`class`・代入など）か触ったファイルで、最終の差分に残っていないものは警告する（改名前の旧名、戻した変更）。`A.b` の形は各要素を別々に探す（`class A` と `def b` に分かれる）。`--base` の値そのものは見ない。
+- 識別子: バッククォートで囲んだ語（`count`・`Env.run`・`docs/a.md`・`f()`）が、差分に語として出てくるか。差分に無くても、HEAD のファイル名か中身に在る語は、触っていないものの名指しとみなして警告しない。ただし、この PR のコミットが定義した名前（`def`・`class`・代入など）か触ったファイルで、最終の差分に残っていないものは警告する（改名前の旧名、戻した変更）。`A.b` と `クラス::テスト名` の形は各要素を別々に探す（`class A` と `def b` に分かれる）。`--base` の値そのものは見ない。
+- 無変更: 「無変更」を含む行がバッククォートで（パスかベース名で）名指すファイルが、差分に無いか（移動・改名したファイルは、旧パスでも新パスでも名指せる）。
 - ファイル数: 「N ファイル」が、変更ファイル数（改名は 1 件）と合うか。
 - 文字数: 同じ行の変更ファイル（パスかベース名）の「N 文字」が、HEAD でのそのファイルの文字数と合うか。「N 文字から」の N は変更前の値なので見ない。
 - テスト件数: 「テストを N 件追加」「N 件のテストを追加」が、差分で足した `def test_` の数と合うか。
 - 閉じるキーワード: PR の head が `claude/issue-<N>` のとき、本文に `Closes #N`（`close`・`fix`・`resolve` とその活用形。大文字小文字は問わない。`owner/repo#N` も可）があるか。コードスパンの中は数えない。
 数値は桁区切りのカンマを除いて読む。
 
-警告は 1 行ずつ標準出力に出る。本文が正しくても出ることがある（リポに無い語や略したファイル名を書いた文、一部のファイルを指す「N ファイル」など）ので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、この PR で issue を閉じるなら本文に書き足す。作業が残っていて閉じないなら、その旨と理由が本文にあれば残してよい。
+警告は 1 行ずつ標準出力に出る。本文が正しくても出ることがある（リポに無い語や略したファイル名を書いた文、一部のファイルを指す「N ファイル」、直したファイルと「無変更」のファイルを同じ行に書いた文など）ので、警告ごとに文の意味を確かめ、食い違いなら本文を直す。閉じるキーワードの警告は、この PR で issue を閉じるなら本文に書き足す。作業が残っていて閉じないなら、その旨と理由が本文にあれば残してよい。
 拾えないもの: 文の意味と差分の不一致（HEAD に在る名前を「直した」と書いたが触っていない、を含む）、上の形から外れる数値（「テスト 1000 件通過」「約 190KB」「4 か所」など）。
 終了コード: 0 = 警告なし / 1 = 警告あり / 3 = 入力を読めない（差分・本文・ファイルの取得に失敗）。
 """
@@ -32,7 +33,7 @@ EXIT_INPUT = 3
 
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
-IDENTIFIER = re.compile(r"[A-Za-z_][\w.\-/]*(?:\(\))?")
+IDENTIFIER = re.compile(r"[A-Za-z_][\w.\-/]*(?:::[A-Za-z_][\w.\-/]*)*(?:\(\))?")  # `クラス::テスト名` も 1 語
 PATH_LIKE = re.compile(r"/|\.(?:py|md|sh|json|ya?ml|toml|txt|words)$")
 NUMBER = r"(\d[\d,]*)"
 FILE_COUNT = re.compile(NUMBER + r" ファイル")
@@ -58,9 +59,9 @@ def _in(text: str, name: str) -> bool:
 
 
 def _words(name: str) -> list[str]:
-    """`name` を探すときの単位。パスでない `Env.run` は、`class Env` と `def run` に分かれて現れるので要素ごと。"""
-    name = name.removesuffix("()")
-    return [name] if PATH_LIKE.search(name) else [part for part in name.split(".") if part]
+    """`name` を探すときの単位。`クラス::テスト名` は `::` で分ける。パスでない `Env.run` は、`class Env` と `def run` に分かれて現れるので要素ごと。"""
+    elements = name.removesuffix("()").split("::")
+    return [word for element in elements for word in ([element] if PATH_LIKE.search(element) else element.split(".")) if word]
 
 
 def missing_identifiers(body: str, diff: str, base: str, made_on_the_way: str, in_head: Has) -> list[str]:
@@ -73,6 +74,17 @@ def missing_identifiers(body: str, diff: str, base: str, made_on_the_way: str, i
 
     spans = dict.fromkeys(s for s in CODE_SPAN.findall(body) if IDENTIFIER.fullmatch(s) and s != base)
     return [f"本文の `{name}` が差分に無い" for name in spans if should_warn(name)]
+
+
+def _named_files(line: str, changed: list[str]) -> set[str]:
+    """`line` がバッククォートで（パスかベース名で）名指す変更ファイル。"""
+    return {p for span in CODE_SPAN.findall(line) for p in changed if p == span or p.rsplit("/", 1)[-1] == span}
+
+
+def unchanged_claims(body: str, touched: list[str]) -> list[str]:
+    """「無変更」と書いた行が名指すファイルのうち、差分にあるもの。`touched` は改名を畳まない一覧（旧パスと新パス）。"""
+    paths = dict.fromkeys(p for line in body.splitlines() if "無変更" in line for p in sorted(_named_files(line, touched)))
+    return [f"本文の「無変更」の行が名指す `{p}` が差分にある" for p in paths]
 
 
 def numeric_mismatches(body: str, diff: str, changed: list[str], read_file: ReadFile) -> list[str]:
@@ -90,7 +102,7 @@ def numeric_mismatches(body: str, diff: str, changed: list[str], read_file: Read
         for m in FILE_COUNT.finditer(line):
             if _number(m.group(1)) != len(changed):
                 out.append(f"本文の「{m.group(0)}」が実測（変更 {len(changed)} ファイル）と違う")
-        named = {p for span in CODE_SPAN.findall(line) for p in changed if p == span or p.rsplit("/", 1)[-1] == span}
+        named = _named_files(line, changed)
         for m in CHAR_COUNT.finditer(line):
             if named and _number(m.group(1)) not in {length(p) for p in named}:
                 actual = ", ".join(f"{p} は {length(p)} 文字" for p in sorted(named))
@@ -109,9 +121,14 @@ def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
     return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
 
 
-def check(body: str, diff: str, made_on_the_way: str, changed: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
+def check(body: str, diff: str, made_on_the_way: str, changed: list[str], touched: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
     body = FENCE.sub("", body)  # コードブロックを除くのはここ 1 か所（閉じるキーワードの検査は、さらにコードスパンも除く）
-    return missing_identifiers(body, diff, base, made_on_the_way, in_head) + numeric_mismatches(body, diff, changed, read_file) + missing_closing_keyword(body, head, repo)
+    return (
+        missing_identifiers(body, diff, base, made_on_the_way, in_head)
+        + unchanged_claims(body, touched)
+        + numeric_mismatches(body, diff, changed, read_file)
+        + missing_closing_keyword(body, head, repo)
+    )
 
 
 def _head_has() -> Has:
@@ -153,11 +170,13 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）
+        touched = git_in_repo("diff", "--name-only", "--no-ext-diff", "--no-renames", span).splitlines()  # 改名は旧パスと新パスの 2 件
         warnings = check(
             body=body,
             diff=diff,
             made_on_the_way=_made_on_the_way(f"{args.base}..HEAD"),
             changed=changed,
+            touched=touched,
             read_file=lambda path: git_in_repo("show", f"HEAD:{path}"),
             in_head=_head_has(),
             base=args.base,
