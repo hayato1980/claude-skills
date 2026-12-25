@@ -145,9 +145,9 @@ class RoundFacts:
         last = self._checkins[-1].line if self._checkins else -1
         return any(c.line > last and c.input.get("message") == message for c in self._messages)
 
-    def checkins_since_close(self, message: str) -> int:
-        """最後の `close`（段 1 のチェックイン）以後の、本文が `message` のチェックインの数。"""
-        return sum(1 for c in self._checkins if c.line >= self._start and c.input.get("message") == message)
+    def checkins_since_close(self, head: str) -> int:
+        """最後の `close`（段 1 のチェックイン）以後の、本文が `head` で始まるチェックインの数。"""
+        return sum(1 for c in self._checkins if c.line >= self._start and str(c.input.get("message", "")).startswith(head))
 
     def own_checkin(self) -> str | NoCheckin:
         """消す自分のチェックインの予約 id。この PR の最後のチェックインだけを見る（`list_triggers` は引かない）。

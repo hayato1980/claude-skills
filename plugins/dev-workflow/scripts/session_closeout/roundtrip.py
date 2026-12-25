@@ -68,6 +68,18 @@ class Plan:
         return steps_for(self.steps, (line.split(" ", 1)[0] for line in self.lines))
 
 
+@dataclass(frozen=True)
+class Side:
+    """自分の側: 役割と、修正側が dispatch したレビュー側の id（`--child`）。チェックインの文面の `wait` の呼び方は、この 2 つから組む。"""
+
+    role: str
+    child: str | None = None
+
+    def wait_command(self, pr: int) -> str:
+        child = f" --child {self.child}" if self.child else ""
+        return f"roundtrip wait --pr {pr} --role {self.role}{child}"
+
+
 def _do(tool: str, args: dict[str, Any]) -> str:
     return f"do {tool} {json.dumps(args, ensure_ascii=False, separators=(',', ':'))}"
 
@@ -76,13 +88,18 @@ def _utc(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _checkin_message(pr: int, role: str, step: int, note: str = "") -> str:
-    return (f"PR #{pr} のレビュー往復のチェックイン（{step}/{len(LADDER)}{note}）。review-dialogue スキルの runbook の自分の手順を実行し、"
-            f"相手が黙っているなら `roundtrip wait --pr {pr} --role {role}` で次を決めよ。")
+def _checkin_head(pr: int, step: int, note: str) -> str:
+    """文面の最初の文。`--child` の有無で変わらないので、同じ段の待ち直しはこれで数える。"""
+    return f"PR #{pr} のレビュー往復のチェックイン（{step}/{len(LADDER)}{note}）。"
 
 
-def _checkin(pr: int, role: str, step: int, now: datetime, note: str = "") -> list[str]:
-    message = _checkin_message(pr, role, step, note)
+def _checkin_message(pr: int, me: Side, step: int, note: str = "") -> str:
+    return (f"{_checkin_head(pr, step, note)}review-dialogue スキルの runbook の自分の手順を実行し、"
+            f"相手が黙っているなら `{me.wait_command(pr)}` で次を決めよ。")
+
+
+def _checkin(pr: int, me: Side, step: int, now: datetime, note: str = "") -> list[str]:
+    message = _checkin_message(pr, me, step, note)
     return [_do("send_later", {"delay_minutes": LADDER[step - 1], "message": message, "name": checkin_name(pr, step)}),
             f"next-checkin {_utc(now + timedelta(minutes=LADDER[step - 1]))}"]
 
@@ -100,21 +117,21 @@ def _poke_line(results: TranscriptResults, o: Options, pr: int, role: str, now: 
     return "none" if verdict.kind == "none" else _do("create_trigger", _poke_args(pr, role, verdict.ids[0], now, prompt))
 
 
-def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, role: str, now: datetime) -> Plan:
+def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, me: Side, now: datetime) -> Plan:
     """`o` が None ならポークを張らず、段 1 のチェックインだけ張り直す（`--no-poke`）。"""
     pr = facts.pr
     if o is None:
-        return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
-    if role == "fixer" and facts.first_close:
+        return Plan((*_delete_own_checkin(facts), *_checkin(pr, me, 1, now)))
+    if me.role == "fixer" and facts.first_close:
         # レビュー側は起動直後で、R1 を投稿したあとに自分のポークを張る。今張ると行き違って空の起床が出る。
-        return Plan(("none", *_checkin(pr, role, 1, now)), steps=FIRST_CLOSE_STEPS)
+        return Plan(("none", *_checkin(pr, me, 1, now)), steps=FIRST_CLOSE_STEPS)
     if facts.poke_pending():  # 前の `close` はポークまで張って止まった。再実行で二重に張らない
-        return Plan((*_delete_own_checkin(facts), *_checkin(pr, role, 1, now)))
+        return Plan((*_delete_own_checkin(facts), *_checkin(pr, me, 1, now)))
     prompt = ROUND_PROMPT.format(pr=pr)
-    poke = _poke_line(results, o, pr, role, now, prompt)
+    poke = _poke_line(results, o, pr, me.role, now, prompt)
     # 起動前のポークが残ったまま新しいポークを張ると、相手が 2 度起きる。
     stale = () if poke == "none" else facts.unfired_poke_ids(prompt, now)
-    return Plan((*_delete_own_checkin(facts), *(_do("delete_trigger", {"trigger_id": tid}) for tid in stale), poke, *_checkin(pr, role, 1, now)))
+    return Plan((*_delete_own_checkin(facts), *(_do("delete_trigger", {"trigger_id": tid}) for tid in stale), poke, *_checkin(pr, me, 1, now)))
 
 
 def _delete_own_checkin(facts: RoundFacts) -> tuple[str, ...]:
@@ -147,27 +164,27 @@ def _hold(facts: RoundFacts, line: str) -> Plan:
     return Plan((*_delete_own_checkin(facts), line))
 
 
-def wait(results: TranscriptResults, facts: RoundFacts, role: str, now: datetime, owner_hold: Callable[[], str | None],
+def wait(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, owner_hold: Callable[[], str | None],
          count_open_threads: Callable[[], int], find_reviewer: FindReviewer) -> Plan:
     """オーナー待ちなら hold、でなければ相手を待つ判定。オーナー待ちかを読めないときは、打ち切り（`give-up`）だけは出さずに失敗にする。"""
     try:
         hold = owner_hold()
     except ValueError as e:
-        plan = _wait_partner(results, facts, role, now, count_open_threads, find_reviewer)
+        plan = _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
         if any(line.startswith("give-up") for line in plan.lines):  # オーナー待ちの PR を「相手が来ない」扱いにしない
             raise
         print(f"オーナー待ちかを確かめられないので、相手を待つ判定だけを出す: {e}", file=sys.stderr)
         return plan
-    return _hold(facts, hold) if hold else _wait_partner(results, facts, role, now, count_open_threads, find_reviewer)
+    return _hold(facts, hold) if hold else _wait_partner(results, facts, me, now, count_open_threads, find_reviewer)
 
 
-def _wait_partner(results: TranscriptResults, facts: RoundFacts, role: str, now: datetime, count_open_threads: Callable[[], int],
+def _wait_partner(results: TranscriptResults, facts: RoundFacts, me: Side, now: datetime, count_open_threads: Callable[[], int],
                   find_reviewer: FindReviewer) -> Plan:
     pr = facts.pr
     step = facts.last_step()
     last = facts.last_poke
     if last is None:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
-        return _advance(pr, role, step, now, [], _exhausted(results, facts, count_open_threads, find_reviewer, None, False, role))
+        return _advance(pr, me, step, now, [], _exhausted(results, facts, count_open_threads, find_reviewer, None, False, me))
     body = require(results, Need("get_trigger", {"trigger_id": last.trigger_id()}), results_mod.TriggerDetail)
     if body.ended_reason == "auto_disabled_session_gone":
         return Plan(("give-up partner-gone",))
@@ -177,52 +194,52 @@ def _wait_partner(results: TranscriptResults, facts: RoundFacts, role: str, now:
     retry = [_do("create_trigger", last.retry_args(_utc(now + POKE_DELAY)))] if failed else []
     partner = last.partner
     confirmed = bool(partner) and facts.sent_confirmation(partner or "", QUESTION_TAIL)
-    return _advance(pr, role, step, now, retry, _exhausted(results, facts, count_open_threads, find_reviewer, partner, confirmed, role))
+    return _advance(pr, me, step, now, retry, _exhausted(results, facts, count_open_threads, find_reviewer, partner, confirmed, me))
 
 
 def _ask_args(pr: int, partner: str, open_threads: int) -> dict[str, Any]:
     return {"session_id": partner, "message": f"PR #{pr} に未対応のスレッドが {open_threads} 件残ったまま、{QUESTION_TAIL}"}
 
 
-def _before_giving_up(results: TranscriptResults, facts: RoundFacts, partner: str, role: str, step: int, now: datetime) -> Plan:
+def _before_giving_up(results: TranscriptResults, facts: RoundFacts, partner: str, me: Side, step: int, now: datetime) -> Plan:
     """未対応のスレッドが無いまま段を使い切った修正側が、打ち切る前にレビュー側の状態を見る（判断 0002 の 8）。"""
     pr = facts.pr
     request = START_REQUEST.format(pr=pr)
     if facts.message_pending(request):  # 前の `wait` は依頼を送って止まった。待たずに打ち切らない
-        return Plan(tuple(_checkin(pr, role, step, now)))
+        return Plan(tuple(_checkin(pr, me, step, now)))
     status = read_session_details(results, [partner], None)[partner].status  # 読むのは status だけで、source は使わない
     if status == PENDING and not facts.sent_message(request):
-        return Plan((_do("send_message", {"session_id": partner, "message": request}), *_checkin(pr, role, step, now)))
+        return Plan((_do("send_message", {"session_id": partner, "message": request}), *_checkin(pr, me, step, now)))
     recheck = "、相手が動いているので待ち直し"
-    if status == RUNNING and facts.checkins_since_close(_checkin_message(pr, role, step, recheck)) < RUNNING_RECHECKS:
-        return Plan(tuple(_checkin(pr, role, step, now, recheck)))
+    if status == RUNNING and facts.checkins_since_close(_checkin_head(pr, step, recheck)) < RUNNING_RECHECKS:
+        return Plan(tuple(_checkin(pr, me, step, now, recheck)))
     return Plan(("give-up exhausted",))
 
 
 def _exhausted(results: TranscriptResults, facts: RoundFacts, count_open_threads: Callable[[], int], find_reviewer: FindReviewer,
-               partner: str | None, confirmed: bool, role: str) -> Callable[[int, datetime], Plan]:
+               partner: str | None, confirmed: bool, me: Side) -> Callable[[int, datetime], Plan]:
     """段を使い切ったときの判定。レビュー側は打ち切る。修正側は、未対応のスレッドが 0 件ならレビュー側の状態を見て決め、
     残っていれば確認する / 確認後も進まない（unanswered） / 確認の宛先が無ければ exhausted。未対応の数は、ここ（段を使い切ったとき）で初めて数える。"""
     def decide(step: int, now: datetime) -> Plan:
-        if role == "reviewer":
+        if me.role == "reviewer":
             return Plan(("give-up exhausted",))
         count = count_open_threads()
         if count == 0:
             reviewer = find_reviewer(results)  # ポークの宛先は使わない。相手が入れ替わっていることがある
-            return _before_giving_up(results, facts, reviewer, role, step, now) if reviewer else Plan(("give-up exhausted",))
+            return _before_giving_up(results, facts, reviewer, me, step, now) if reviewer else Plan(("give-up exhausted",))
         if not partner:
             return Plan(("give-up exhausted",))
         if confirmed:
             return Plan(("give-up unanswered",))
-        return Plan((_do("send_message", _ask_args(facts.pr, partner, count)), *_checkin(facts.pr, role, step, now)))
+        return Plan((_do("send_message", _ask_args(facts.pr, partner, count)), *_checkin(facts.pr, me, step, now)))
     return decide
 
 
-def _advance(pr: int, role: str, step: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
+def _advance(pr: int, me: Side, step: int, now: datetime, before: list[str], exhausted: Callable[[int, datetime], Plan]) -> Plan:
     nxt = advance(step)
     if nxt is None:
         return exhausted(step, now)
-    return Plan((*before, *_checkin(pr, role, nxt, now)))
+    return Plan((*before, *_checkin(pr, me, nxt, now)))
 
 
 def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
@@ -232,6 +249,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap.add_argument("--role", choices=["fixer", "reviewer"], required=True, help="自分の役割")
     ap.add_argument("--issue", type=int, help="issue 番号（タグ issue-<番号>）")
     ap.add_argument("--head", help="PR の head ブランチ。`claude/issue-<番号>` より優先する（`counterpart` と同じ）。issue が無い PR は `--pr` のタグで引く")
+    ap.add_argument("--child", help="`close` / `wait` を修正側で呼ぶときだけ。自分が dispatch したレビュー側の session id。先にこれだけを `get_session` で確かめ、相手なら自分の `get_session` も子の一覧も読まない（`counterpart --child` と同じ規則）。チェックインの文面の `wait` の呼び方にも載せる")
     ap.add_argument("--open-threads", type=int, default=None, help="`wait` 用。未対応のレビュー thread の数（0 で待ちのラベルが付いていればオーナー待ち。段を使い切ったとき 1 以上なら相手に確かめる）。付けなければ `wait` が PR のスレッドから自分で数える（`resolved=false` で承認依頼スレッドを除く）")
     ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。付けなくても `wait` がラベルとスレッドを読んで判定する。付ければ読まずに `hold owner-merge`（次の段を張らず、最後のチェックインを消して待つ）")
     ap.add_argument("--merged", action="store_true", help="`end` をレビュー側（--role reviewer）で、マージを確かめたあとに呼ぶときだけ。修正側を retro-closeout でポークし、自分のチェックインを消す")
@@ -250,16 +268,20 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             raise ValueError("--open-threads は `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.owner_merge_pending and (args.action != "wait" or args.role != "fixer" or args.open_threads):
             raise ValueError("--owner-merge-pending は `wait` を修正側（--role fixer）で、--open-threads なしで呼ぶときだけ付ける（未対応のスレッドが無い、承認依頼スレッドを除く）")
+        if args.child and (args.action == "end" or args.role != "fixer"):
+            raise ValueError("--child は `close` / `wait` を修正側（--role fixer）で呼ぶときだけ付ける")
         if args.merged and (args.action != "end" or args.role != "reviewer"):
             raise ValueError("--merged は `end` をレビュー側（--role reviewer）で呼ぶときだけ付ける")
-        def options(want: str) -> Options:  # 相手を引く側（`close` と `end --merged`）だけが組む。対象の指定が足りなければここで ValueError
-            return Options(want=want, target=Target.of(args.issue, args.pr, args.head), repo=env.repo, self_id=self_id)
+        me = Side(args.role, args.child)
+
+        def options(want: str, issue: int | None = args.issue, head: str | None = args.head) -> Options:  # 相手を引く側（`close`・`end --merged`・`wait`）はここで組む。対象の指定が足りなければ ValueError
+            return Options(want=want, target=Target.of(issue, args.pr, head), repo=env.repo, self_id=self_id, child=args.child)
 
         if args.action == "close" and args.no_poke:
-            return results, lambda r: close(r, facts, None, args.role, now)
+            return results, lambda r: close(r, facts, None, me, now)
         if args.action == "close":
             o = options("reviewer" if args.role == "fixer" else "fixer")
-            return results, lambda r: close(r, facts, o, args.role, now)
+            return results, lambda r: close(r, facts, o, me, now)
         if args.action == "end" and args.merged:
             o = options("fixer")
             return results, lambda r: end_merged(r, facts, o, now)
@@ -290,11 +312,11 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             if issue is None and not head:
                 head = make_github(env.repo).pull(args.pr).head
                 issue = issue_of(head)
-            verdict = solve_counterpart(r, Options(want="reviewer", target=Target.of(issue, args.pr, head), repo=env.repo, self_id=self_id))
+            verdict = solve_counterpart(r, options("reviewer", issue, head))
             if verdict.kind == "ambiguous":  # 打ち切りの出力は変えず、引けなかった理由だけを残す
                 print(f"相手の候補が複数あるので、状態を見ない: {verdict.line()}", file=sys.stderr)
             return verdict.ids[0] if verdict.kind == "found" else None
 
-        return results, lambda r: wait(r, facts, args.role, now, owner_wait, count_open_threads, find_reviewer)
+        return results, lambda r: wait(r, facts, me, now, owner_wait, count_open_threads, find_reviewer)
 
     return launch(args, setup, with_verdict_steps=True)
