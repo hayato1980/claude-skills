@@ -1,4 +1,4 @@
-"""差分の検査（check_*.py）が共有する、`base...HEAD` の差分の取得と解析。
+"""差分の検査（check_*.py）が共有する、git の実行と、`base...HEAD` の差分の取得と解析。
 
 unified diff の読み取り（`diff --git` / `---` / `+++` / `@@`）はここだけが持つ。
 """
@@ -67,13 +67,12 @@ def changes(root: Path, base: str, *paths: str) -> list[Change]:
 
 def _diff_text(root: Path, base: str, *paths: str) -> str:
     """`git diff --unified=0 base...HEAD`（`paths` があればその下だけ）。取れなければ OSError。"""
-    result = subprocess.run(
-        ["git", "-C", str(root), "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD", *(["--", *paths] if paths else [])],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
+    return git(root, "diff", "--unified=0", "--no-renames", "--no-color", "--no-ext-diff", f"{base}...HEAD", *(["--", *paths] if paths else []))
+
+
+def git(root: Path, *args: str) -> str:
+    """`git -C root args...` の標準出力。失敗したら OSError。"""
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", check=False)
     if result.returncode != 0:
-        raise OSError(result.stderr.strip() or f"git diff が失敗しました（{base}）")
+        raise OSError(result.stderr.strip() or f"git {args[0]} が失敗しました")
     return result.stdout
