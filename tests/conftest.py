@@ -94,6 +94,10 @@ def check_all_env(bin_dir: Path) -> dict[str, str]:
 REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
 
 
+# 初回の実行で対象の指定が足りないときの `次:` 行（REDO と同じく、文言の正本の写し）
+ADD_TARGET = "次: 呼び方の誤り（人へは渡さない）。issue のある PR なら `--issue <番号>`（`counterpart` では `--pr` と置き換える）、issue の無い PR なら `--head <PR の head ブランチ>` を足して、同じコマンドを実行し直す"
+
+
 def next_steps(err: str) -> list[str]:
     """`session_closeout` が標準エラーに出す `次:` 行。"""
     return [line for line in err.splitlines() if line.startswith("次:")]
