@@ -1,6 +1,6 @@
 """プラグインの hook 3 本と hooks.json の検証。
 
-- pr-review-dispatch.sh: 作成した PR の head が claude/issue-<N> のときだけ、PR 作成直後にレビュー dispatch を促す。
+- pr-review-dispatch.sh: 作成した PR の head が claude/issue-<N> のときだけ、PR 作成直後にレビュー dispatch を促し、本文に閉じるキーワードが無ければ知らせる。
 - tdd-seam-policy.sh: claude/issue-<N> で mattpocock-skills:tdd を発動したときだけ、シームを記録して進む手順へ導く。
 - deny-mattpocock-implement.sh: 対象リポの docs/agents/dev-workflow.md で有効にしたときだけ /implement を止める。
 """
@@ -37,7 +37,21 @@ def run_hook(hook: Path, payload: dict[str, object], *, env_path: str | None = N
                           capture_output=True, text=True, check=False, env=env, cwd=cwd)
 
 
+# 作成した PR の本文は GitHub から読む。指定しないテストは、何も待ち受けていない loopback に向けて実物に触れない。
+NO_GITHUB = {"GITHUB_API_URL": "http://127.0.0.1:9", "GH_TOKEN": "t", "no_proxy": "127.0.0.1"}
+
+
+def pr_routes(body: str | None, *, issue: int, repo: str = "o/r") -> dict[tuple[str, str], tuple[int, object]]:
+    """head が claude/issue-<issue> の open の PR #12（本文は `body`）を返す偽 GitHub の経路。"""
+    summary = {"number": 12, "state": "open", "merged_at": None, "draft": True}
+    full = {**summary, "head": {"ref": f"claude/issue-{issue}"}, "title": "t", "body": body, "labels": [], "mergeable_state": "unknown"}
+    return {("GET", f"/repos/{repo}/issues/{issue}"): (200, {"state": "open"}),
+            ("GET", f"/repos/{repo}/pulls"): (200, [summary]),
+            ("GET", f"/repos/{repo}/pulls/12"): (200, full)}
+
+
 def run_dispatch_raw(stdin: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    kwargs["extra_env"] = {**NO_GITHUB, **kwargs.get("extra_env", {})}
     return run_hook(DISPATCH_HOOK, {}, stdin_override=stdin, **kwargs)
 
 
@@ -84,7 +98,8 @@ class TestPrReviewDispatchHook:
 
     def test_the_minimum_rules_come_from_the_runbook_section(self) -> None:
         # 規則の文は runbook の節が正本。節を読めていれば、その本文（役割マーカー・resolve しない・3 手）が差し込まれる。
-        proc = run_dispatch(mcp_payload("claude/issue-7"))
+        with serve_routes(pr_routes("Closes #7", issue=7)) as (api, _):
+            proc = run_dispatch(mcp_payload("claude/issue-7"), extra_env={"GITHUB_API_URL": api})
         ctx = dispatch_context(proc)
         assert "[修正]" in ctx and "resolve しない" in ctx
         assert "相手を引く" in ctx and "ポーク" in ctx and "自己チェックイン" in ctx
@@ -140,6 +155,71 @@ class TestPrReviewDispatchHook:
         (tmp_path / "pr_creation.py").write_text("raise SystemExit('hijacked')\n")
         proc = run_dispatch(mcp_payload("claude/issue-5"), cwd=tmp_path, extra_env={"PYTHONPATH": ""})
         assert "claude/issue-5" in dispatch_context(proc)
+
+
+def rendered_after_creation(issue: int) -> str:
+    """キーワードの知らせが無いときの、PR 作成後の差し込み文の全体。"""
+    return render(issue, str(PLUGIN), read_section(PLUGIN / "skills" / "review-dialogue" / "runbook.md", "hook が差し込む最低限").strip())
+
+
+class TestPrReviewDispatchHookClosingKeyword:
+    """作成した PR の本文に issue を閉じるキーワードが無ければ、作成直後の差し込みで知らせる（規則は body-check のもの）。"""
+
+    def test_a_body_without_the_keyword_is_reported_before_the_dispatch_reminder(self) -> None:
+        with serve_routes(pr_routes("直した。", issue=5)) as (api, _):
+            ctx = dispatch_context(run_dispatch(mcp_payload("claude/issue-5"), extra_env={"GITHUB_API_URL": api}))
+        assert "PR #12 の本文に #5 を閉じるキーワードが無い" in ctx and "`Closes #5`" in ctx
+        assert ctx.index("閉じるキーワードが無い") < ctx.index("PR 作成後の自動レビュー dispatch")
+
+    def test_a_gh_api_creation_is_read_from_the_repo_of_the_endpoint(self, tmp_path: Path) -> None:
+        # 作業ディレクトリの origin と違うリポに作っても、作った先の PR を読む。
+        repo = make_repo(tmp_path / "r", "claude/issue-5")
+        git(repo, "remote", "add", "origin", "https://github.com/acme/other")
+        cmd = "gh api repos/acme/widgets/pulls -f title=t -f head=claude/issue-5 -f base=main --jq .html_url"
+        with serve_routes(pr_routes("直した。", issue=5, repo="acme/widgets")) as (api, _):
+            proc = run_dispatch(bash_payload(cmd), cwd=repo, extra_env={"GITHUB_API_URL": api})
+        assert "PR #12 の本文に #5 を閉じるキーワードが無い" in dispatch_context(proc)
+
+    def test_a_placeholder_endpoint_is_read_from_the_origin_of_the_cwd(self, tmp_path: Path) -> None:
+        repo = make_repo(tmp_path / "r", "claude/issue-5")
+        git(repo, "remote", "add", "origin", "https://github.com/acme/widgets")
+        cmd = "gh api 'repos/{owner}/{repo}/pulls' -f title=t -f head=claude/issue-5 -f base=main"
+        payload = {**bash_payload(cmd), "cwd": str(repo)}
+        with serve_routes(pr_routes("直した。", issue=5, repo="acme/widgets")) as (api, _):
+            proc = run_dispatch(payload, extra_env={"GITHUB_API_URL": api})
+        assert "PR #12 の本文に #5 を閉じるキーワードが無い" in dispatch_context(proc)
+
+    @pytest.mark.parametrize("body", ["Closes #5", "直した。\n\nfixes o/r#5"])
+    def test_a_body_with_the_keyword_adds_nothing(self, body: str) -> None:
+        with serve_routes(pr_routes(body, issue=5)) as (api, _):
+            proc = run_dispatch(mcp_payload("claude/issue-5"), extra_env={"GITHUB_API_URL": api})
+        assert dispatch_context(proc) == rendered_after_creation(5) and proc.stderr == ""
+
+    @pytest.mark.parametrize("body", [None, "```\nCloses #5\n```", "`Closes #5`", "Closes #55"])
+    def test_a_keyword_github_would_not_act_on_is_reported(self, body: str | None) -> None:
+        with serve_routes(pr_routes(body, issue=5)) as (api, _):
+            proc = run_dispatch(mcp_payload("claude/issue-5"), extra_env={"GITHUB_API_URL": api})
+        assert "閉じるキーワードが無い" in dispatch_context(proc)
+
+    def test_another_head_does_not_read_github(self) -> None:
+        with serve_routes(pr_routes("x", issue=5)) as (api, seen):
+            proc = run_dispatch(mcp_payload("claude/happy-fox-1a2b3c"), extra_env={"GITHUB_API_URL": api})
+        assert (proc.stdout, seen) == ("", [])
+
+    @pytest.mark.parametrize(
+        "routes",
+        [
+            pytest.param({}, id="api-error"),
+            pytest.param({**pr_routes("x", issue=5), ("GET", "/repos/o/r/pulls"): (200, [])}, id="no-open-pr"),
+            pytest.param({**pr_routes("x", issue=5), ("GET", "/repos/o/r/pulls/12"): (200, {})}, id="unexpected-shape"),
+        ],
+    )
+    def test_the_dispatch_reminder_survives_a_body_that_cannot_be_read(self, routes: dict) -> None:
+        with serve_routes(routes) as (api, _):
+            proc = run_dispatch(mcp_payload("claude/issue-5"), extra_env={"GITHUB_API_URL": api})
+        ctx = dispatch_context(proc)
+        assert "PR 作成後の自動レビュー dispatch" in ctx and "閉じるキーワード" not in ctx
+        assert "pr-review-dispatch: PR の本文を確かめられませんでした" in proc.stderr
 
 
 def write_dev_workflow(project: Path, body: str | None) -> None:

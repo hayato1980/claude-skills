@@ -13,7 +13,9 @@ import sys
 from pathlib import Path
 
 from runbook_section import read_section
+from session_closeout.body_check import missing_closing_keyword
 from session_closeout.bundles import issue_of
+from session_closeout.github import from_env
 from session_closeout.port import GitHub
 
 from . import skill as skill_flow
@@ -60,7 +62,20 @@ def _emit(context: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}}, ensure_ascii=False))
 
 
-def hook(plugin_root: Path) -> int:
+def _closing_keyword_note(issue: int, head: str, repo: str | None, cwd: str, github: GitHub | None) -> str:
+    """作った PR（`issue` の open の PR）の本文に閉じるキーワードが無ければ知らせる文。あれば空。規則は `body-check` のもの。"""
+    try:
+        repo = repo or skill_flow.origin_repo(cwd)
+        port = github or from_env(repo)
+        number = max(p.number for p in port.issue(issue).prs if p.state == "open")
+        warnings = missing_closing_keyword(port.pull(number).body, head, repo)
+    except Exception as e:  # どの失敗でもレビュー dispatch の差し込みは止めない
+        print(f"{PROG['hook']}: PR の本文を確かめられませんでした ({type(e).__name__}: {e})。", file=sys.stderr)
+        return ""
+    return "".join(f"PR #{number} の{warning}。" for warning in warnings)
+
+
+def hook(plugin_root: Path, github: GitHub | None = None) -> int:
     event = _read_event()
     if event is None:
         return 0
@@ -75,7 +90,8 @@ def hook(plugin_root: Path) -> int:
     issue = issue_of(creation.head)
     if issue is None:
         return 0
-    _emit(render(issue, str(plugin_root), _rules(plugin_root), wip=creation.wip))
+    note = _closing_keyword_note(issue, creation.head, creation.repo, cwd, github)
+    _emit(note + render(issue, str(plugin_root), _rules(plugin_root), wip=creation.wip))
     return 0
 
 
@@ -98,7 +114,7 @@ def skill(plugin_root: Path, fallback_cwd: str, github: GitHub | None) -> int:
 
 
 def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
-    """`github` はテストの差し替えの口（`skill` が PR の状態を読む port）。本番は渡さず、origin と環境の token から作る。"""
+    """`github` はテストの差し替えの口（PR の状態と本文を読む port）。本番は渡さず、対象のリポと環境の token から作る。"""
     parser = argparse.ArgumentParser(prog="pr_creation", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("hook", help="PostToolUse の JSON を読んで差し込み文を出す")
@@ -110,7 +126,7 @@ def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
     try:
         if args.command == "skill":
             return skill(args.plugin_root, args.fallback_cwd, github)
-        return hook(args.plugin_root)
+        return hook(args.plugin_root, github)
     except Exception as e:
         seam = TDD_MANUAL if args.command == "skill" else ""
         print(f"{PROG[args.command]}: 判定に失敗しました ({type(e).__name__}: {e})。{seam}{MANUAL}", file=sys.stderr)

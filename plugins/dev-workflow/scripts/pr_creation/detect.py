@@ -39,6 +39,7 @@ MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
+_REPO_IN_ENDPOINT = re.compile(r"/?repos/([\w.-]+/[\w.-]+)/pulls")  # 変数・`{owner}` のプレースホルダは合わない
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 _HTTP_ERROR = r"HTTP [45][0-9]{2}"
@@ -51,6 +52,7 @@ _JSON_START = re.compile(r"[{\[]")
 class PrCreation:
     head: str | None  # None = 作成はしたが head が読めない
     wip: bool = False  # 題が `WIP_MARK` で始まる（途中経過の draft）
+    repo: str | None = None  # 作った先の owner/repo。入力から読めなければ None
 
 
 ReadFile = Callable[[str], "str | None"]
@@ -61,7 +63,9 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     if tool_name == MCP_CREATE:
         head, title = tool_input.get("head"), tool_input.get("title")
-        return _created(head if isinstance(head, str) else None, title if isinstance(title, str) else None, tool_response)
+        owner, name = tool_input.get("owner"), tool_input.get("repo")
+        repo = f"{owner}/{name}" if isinstance(owner, str) and isinstance(name, str) else None
+        return _created(head if isinstance(head, str) else None, title if isinstance(title, str) else None, tool_response, repo)
     if tool_name != "Bash":
         return None
     command = tool_input.get("command")
@@ -77,12 +81,17 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     if not creation.is_creation or _failed_or_pending(tool_response):
         return None
     return _created(_readable(_from_command(creation, "head", _head_ref, read_file)),
-                    _from_command(creation, "title", _title_text, read_file), tool_response)
+                    _from_command(creation, "title", _title_text, read_file), tool_response, _repo_of(creation.endpoint))
 
 
-def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
+def _repo_of(endpoint: str) -> str | None:
+    m = _REPO_IN_ENDPOINT.match(endpoint)
+    return m.group(1) if m else None
+
+
+def _created(head: str | None, title: str | None, response: Any, repo: str | None = None) -> PrCreation:
     """コマンド（または MCP の入力）から読めた head・題を優先し、空・読めなければ応答で補う。head・題の空の扱いはここで 1 つにそろえる。"""
-    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)))
+    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)), repo=repo)
 
 
 # --- コマンドの読み取り ---
@@ -90,10 +99,11 @@ def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
 
 def _creation_in_unparsed_command(command: str, response: Any) -> PrCreation | None:
     """module docstring の「コマンド行から読めない形」。"""
-    if not _ENDPOINT_IN_TEXT.search(command):
+    endpoint = _ENDPOINT_IN_TEXT.search(command)
+    if not endpoint:
         return None
     head = _created_pr_head(response)
-    return _created(head, None, response) if head else None
+    return _created(head, None, response, _repo_of(endpoint.group())) if head else None
 
 
 @dataclass(frozen=True)
@@ -101,6 +111,7 @@ class _Creation:
     """`gh api …/pulls` の 1 回の呼び出しを、引数の 1 回の走査で読んだ結果。"""
 
     is_creation: bool
+    endpoint: str
     fields: dict[str, str]  # -f head=… / -f title=… の値（最初のもの）
     input_target: str | None  # --input の値（`-` は標準入力）
     directory: str | None  # 呼び出しの作業ディレクトリ。字面から決まらなければ None
@@ -156,7 +167,7 @@ def _read_call(call: Call) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, fields, input_target, call.directory, call.heredocs)
+    return _Creation(created, endpoint, fields, input_target, call.directory, call.heredocs)
 
 
 def _readable(head: str | None) -> str | None:
