@@ -5,7 +5,8 @@
 --base との差分の追加行だけを見る。既存の行は見ない。
 対象:
   - plugins/*/skills/ の .md（手順書）
-  - plugins/*/hooks/ の .sh・.py と plugins/*/scripts/pr_creation/ の .py（差し込み文を持つスクリプト。コメント行は除く）と .md（差し込み文）
+  - plugins/*/hooks/ の .sh・.py と plugins/*/scripts/pr_creation/ の .py と plugins/*/scripts/session_closeout/notes.py
+    （差し込み文を持つスクリプト。コメント行は除く）と plugins/*/scripts/pr_creation/ の .md（差し込み文）
 差分の中で別の場所へ動いただけの行（同じ文が削除側にもある）は見ない。
 
 終了コード: 0 = 該当なし / 1 = 経緯あり / 3 = 入力が読めない（--root が無い・--base が引けない）。

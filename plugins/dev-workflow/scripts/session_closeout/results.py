@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from .notes import TRIGGERS_NOTE
+
 _TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
 _WRAPPER_KEYS = frozenset({"content", "stdout", "is_error", "type"})
 
@@ -167,7 +169,6 @@ def trim_sessions(text: str) -> str:
 # `list_triggers` の予約に残す項目の正本（#318）。予約の prompt は `derived_state` の下など置き場が 1 つではないので、落とす項目ではなく残す項目を並べる。
 TRIGGER_ROW_KEYS = ("id", "name", "enabled", "persistent_session_id", "next_run_at", "cron_expression", "run_once_at",
                     "created_at", "ended_reason", "suspension_reason", "last_run")
-TRIGGERS_NOTE = "各予約の prompt などを落とした。全文は get_trigger で trigger_id を指定して 1 件ずつ読める。"
 
 
 def trim_triggers(text: str) -> str:

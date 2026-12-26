@@ -96,8 +96,8 @@ def test_checks_code_lines_of_hook_scripts_but_not_comment_lines(history_repo: P
     assert f"{HOOK}:3:" in proc.stderr
 
 
-def test_checks_pr_creation_scripts(history_repo: Path) -> None:
-    rel = "plugins/p/scripts/pr_creation/render.py"
+@pytest.mark.parametrize("rel", ["plugins/p/scripts/pr_creation/render.py", "plugins/p/scripts/session_closeout/notes.py"])
+def test_checks_scripts_that_hold_injected_text(history_repo: Path, rel: str) -> None:
     proc = changed(history_repo, rel, 'TEXT = "レビューで見つかった"\n')
     assert proc.returncode == 1
     assert f"{rel}:1:" in proc.stderr

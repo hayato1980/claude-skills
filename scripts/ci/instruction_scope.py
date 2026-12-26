@@ -24,4 +24,6 @@ def scope_of(path: str) -> Scope | None:
         return Scope(is_script=True)
     if parts[2:4] == ("scripts", "pr_creation") and path.endswith((".py", ".md")):
         return Scope(is_script=path.endswith(".py"))  # .md は差し込み文そのもの
+    if parts[2:] == ("scripts", "session_closeout", "notes.py"):
+        return Scope(is_script=True)  # hook が文脈へ足す文だけを置くファイル
     return None
