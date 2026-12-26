@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT
-from fake_github import serve_handler
+from fake_github import serve_handler, serve_refused_endpoint
 
 SCRIPT = REPO_ROOT / "scripts" / "ci" / "check_decision_numbers.py"
 
@@ -193,3 +193,13 @@ def test_still_fails_on_main_problems_when_open_prs_cannot_be_read(tmp_path: Pat
     make_decisions(tmp_path, ["0017-x.md", "0017-y.md"])
     proc = run_with_prs(tmp_path, api({}, fail=True))
     assert proc.returncode == 1
+
+
+def test_sends_nothing_to_a_refused_endpoint_and_judges_main_only(tmp_path: Path) -> None:
+    make_decisions(tmp_path, ["0001-a.md"])
+    with serve_refused_endpoint() as (url, seen):
+        proc = run_with_prs(tmp_path, url)
+
+    assert seen == []
+    assert proc.returncode == 0, proc.stderr
+    assert "main だけ" in proc.stdout

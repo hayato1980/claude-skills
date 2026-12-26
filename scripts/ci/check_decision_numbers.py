@@ -6,7 +6,7 @@
 このリポ自身の CI 用。
 
 --pr を渡すと（その PR の番号）、開いている別の PR が足した判断の番号とも重複を見る（自分の PR は除く）。
-GitHub API は GITHUB_API_URL（既定 https://api.github.com）・GITHUB_REPOSITORY・GITHUB_TOKEN で向ける。
+GitHub の読みには GH_TOKEN（または GITHUB_TOKEN）を、リポは GITHUB_REPOSITORY を使う。向き先は GITHUB_API_URL（既定 https://api.github.com）。
 開いている PR を読めないときは、今の main だけの検査に戻り、その旨を標準出力に出す（落とさない）。
 
 終了コード: 0 = 問題なし / 1 = 番号の重複、または索引との過不足 / 3 = docs/decisions/ が読めない。
@@ -15,60 +15,45 @@ GitHub API は GITHUB_API_URL（既定 https://api.github.com）・GITHUB_REPOSI
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
-import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
+
+# 向き先の制限（token を送る先）は、プラグインのものを使う。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "dev-workflow" / "scripts"))
+from session_closeout.github import RestGitHub, from_env
 
 NUMBERED = re.compile(r"^(\d{4})-.+\.md$")
 ADDED_DECISION = re.compile(r"^docs/decisions/(\d{4})-[^/]+\.md$")
 INDEX_LINK = re.compile(r"\]\(\./(\d{4}-[^)\s]+\.md)\)")
 
 
-def api_get(base: str, token: str, path: str) -> list[dict]:
-    req = urllib.request.Request(f"{base}{path}", headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.load(resp)
-
-
-def paged(base: str, token: str, path: str) -> list[dict]:
-    items: list[dict] = []
-    for page in range(1, 51):
-        batch = api_get(base, token, f"{path}?per_page=100&page={page}")
-        items.extend(batch)
-        if len(batch) < 100:
-            break
-    return items
-
-
-def added_decisions(base: str, token: str, repo: str, pr: int) -> list[tuple[str, str]]:
+def added_decisions(github: RestGitHub, pr: int) -> list[tuple[str, str]]:
     """PR が足した判断ファイルを [(番号, ファイル名)] で返す。"""
-    files = paged(base, token, f"/repos/{repo}/pulls/{pr}/files")
+    files = github.pull_files(pr)
     return [(m.group(1), f["filename"].rsplit("/", 1)[1]) for f in files if f["status"] == "added" and (m := ADDED_DECISION.match(f["filename"]))]
 
 
 def open_pr_collisions(own_pr: int) -> list[str]:
-    """この PR が足した番号を、開いている別の PR も足していれば、その説明を返す。読めなければ OSError・ValueError・KeyError。
+    """この PR が足した番号を、開いている別の PR も足していれば、その説明を返す。読めなければ ValueError・KeyError。
 
     比べる側は「この PR が足した判断」だけ。main にある番号と他の PR がぶつかっても、判断を足していないこの PR は落とさない。
     """
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
-    if not repo or not token:
-        raise OSError("GITHUB_REPOSITORY か GITHUB_TOKEN がありません")
-    base = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
-    mine = dict(added_decisions(base, token, repo, own_pr))
+    if not repo:
+        raise ValueError("GITHUB_REPOSITORY がありません")
+    github = from_env(repo)
+    mine = dict(added_decisions(github, own_pr))
     if not mine:
         return []
     problems = []
-    for pr in paged(base, token, f"/repos/{repo}/pulls"):
+    for pr in github.open_pulls():
         number = pr["number"]
         if number == own_pr:
             continue
-        for num, fname in added_decisions(base, token, repo, number):
+        for num, fname in added_decisions(github, number):
             if num in mine:
                 problems.append(f"判断の番号 {num} を開いている PR #{number} も足しています: {fname}（この PR: {mine[num]}）")
     return problems
@@ -108,7 +93,7 @@ def main() -> int:
     if args.pr is not None:
         try:
             problems.extend(open_pr_collisions(args.pr))
-        except (OSError, ValueError, KeyError) as e:
+        except (ValueError, KeyError) as e:
             print(f"開いている PR を読めないので、main だけで判定します: {e}")
 
     for p in problems:
