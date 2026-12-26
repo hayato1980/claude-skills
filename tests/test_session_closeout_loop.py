@@ -376,3 +376,14 @@ def test_a_rerun_with_the_first_arguments_is_still_handed_to_a_human_after_the_s
     rc, second, err = _counterpart(capsys, *args, *out[-1].split()[1:])
     assert (rc, second) == (1, [])
     assert "3 回頼んだ" in err and err.splitlines()[-1] == "次: 機械では進められない。上の理由を伝えて人へ渡す"
+
+
+def test_a_rerun_with_other_arguments_is_told_to_redo_also_where_no_verdict_step_is_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    assert main(["self-archive", "--pr", "1"]) == 2
+    cursor = capsys.readouterr().out.splitlines()[-1].split()[1:]
+    assert main(["self-archive", "--pr", "2", *cursor]) == 1
+    cap = capsys.readouterr()
+    assert (cap.out, cap.err.splitlines()[-1]) == ("", REDO)

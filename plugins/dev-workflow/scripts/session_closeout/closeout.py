@@ -1,4 +1,4 @@
-"""既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
+"""既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <値>]`。
 
 セッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
 （→ loop.py。ページの続きも `session_context` の補完も同じ）。
