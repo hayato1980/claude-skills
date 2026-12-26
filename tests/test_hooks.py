@@ -224,6 +224,7 @@ class TestHooksJson:
             "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "mcp__claude-code-remote__list_sessions": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh",
             "mcp__claude-code-remote__list_events": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh",
+            "mcp__claude-code-remote__list_triggers": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-triggers.sh",
             "mcp__claude-code-remote__create_session": "${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh",
             "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
         }

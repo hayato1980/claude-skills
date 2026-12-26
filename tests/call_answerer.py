@@ -74,7 +74,8 @@ def _page_after(pages: list[dict[str, Any] | str], cursor: str | None, key: str)
     if cursor is None:
         return pages[0] if pages else None
     for page, following in zip(pages, pages[1:]):
-        if isinstance(page, dict) and page.get(key) == cursor:
+        body = page if isinstance(page, dict) else json.loads(page)  # 本文そのもののページは、素の JSON のものだけがたどれる
+        if body.get(key) == cursor:
             return following
     return None
 

@@ -7,7 +7,7 @@
 
 | プラグイン | 中身 |
 |---|---|
-| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 8 本（`guard-ready-push` / `pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions` / `trim-list-events` / `record-dispatch`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
+| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 9 本（`guard-ready-push` / `pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions` / `trim-list-events` / `trim-list-triggers` / `record-dispatch`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
 
 ## 導入する
 

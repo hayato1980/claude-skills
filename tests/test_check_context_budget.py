@@ -117,6 +117,7 @@ def test_a_budget_file_update_that_arrived_on_the_base_is_not_the_prs(tmp_path: 
         (HOOK, "cat <<-EOF >&2\n\t# 手順\n\tEOF\n# コメント\n", len("# 手順".encode())),
         (HOOK, "read -r a <<<\"$x\" # 行末のコメント\n# 次の行のコメント\n", 0),
         ("plugins/p/scripts/pr_creation/manual.md", "# 見出し\n", len("# 見出し\n".encode())),
+        ("plugins/p/scripts/session_closeout/notes.py", '"""説明。"""\nX = "あい"\n', len('X = "あい"'.encode())),
         # 複数行の文字列の中の `#` は出力される文。文字列の外の `#` はコメント。
         (HOOK, 'msg="前置き\n## 手順\n詳細は #12 を見る\n" # コメント\n# コメント\n', len('msg="前置き## 手順詳細は #12 を見る'.encode())),
         (HOOK, "msg='前置き\n# あいう\n'\n# コメント\n", len("msg='前置き# あいう".encode())),

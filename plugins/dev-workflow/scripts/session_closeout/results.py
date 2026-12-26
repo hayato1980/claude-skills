@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from .notes import TRIGGERS_NOTE
+
 _TRIGGER_ID = re.compile(r"trig_[A-Za-z0-9]+")
 _WRAPPER_KEYS = frozenset({"content", "stdout", "is_error", "type"})
 
@@ -122,11 +124,17 @@ def payload(text: str) -> dict[str, Any]:
 SESSION_ROW_KEYS = ("id", "title", "session_status", "status_bucket", "tags", "created_at", "parent_session_id")
 
 
-def _trim_data(text: str, row: Callable[[Any], list[Any]]) -> str:
-    """`ccr` の行の `data` だけを `row` で作り直した同じ形の文字列にする。封筒と `data` 以外の項目は残す。
+def _with_rows(body: Any, row: Callable[[Any], list[Any]]) -> dict[str, Any]:
+    """`data` の配列だけを `row` で作り直した本体。`data` の配列が無ければ ValueError。"""
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise ValueError("data の配列が無い")
+    return {**body, "data": [kept for item in body["data"] for kept in row(item)]}
 
-    `row` は 1 件を、残す 0 件か 1 件のリストにする。想定外の形なら ValueError。
-    絞れない結果（読めない・`data` の無い・`ccr` の行が無い・`row` が ValueError）は、情報を落とさないよう変えずに返す。
+
+def _rewrite_ccr(text: str, rewrite: Callable[[Any], dict[str, Any]]) -> str:
+    """`ccr` の行の本体だけを `rewrite` で作り直した文字列にする。封筒は残す。
+
+    絞れない結果（読めない・`ccr` の行が無い・`rewrite` が ValueError）は、情報を落とさないよう変えずに返す。
     """
     out: list[str] = []
     trimmed = False
@@ -134,23 +142,61 @@ def _trim_data(text: str, row: Callable[[Any], list[Any]]) -> str:
         if not trimmed and _is_ccr_line(line):
             try:
                 found = json.loads(line)
-                body = found.get("ccr") if isinstance(found, dict) else None
-                if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-                    return text
-                data = [kept for item in body["data"] for kept in row(item)]
+                body = rewrite(found.get("ccr") if isinstance(found, dict) else None)
             except ValueError:
                 return text
             indent = line[: len(line) - len(line.lstrip())]
             ending = line[len(line.rstrip("\r")):]
-            line = indent + json.dumps({"ccr": {**body, "data": data}}, ensure_ascii=False) + ending
+            line = indent + json.dumps({"ccr": body}, ensure_ascii=False) + ending
             trimmed = True
         out.append(line)
     return "\n".join(out) if trimmed else text
 
 
+def _trim_data(text: str, row: Callable[[Any], list[Any]]) -> str:
+    """`ccr` の行の `data` だけを `row` で作り直した同じ形の文字列にする。封筒と `data` 以外の項目は残す。
+
+    `row` は 1 件を、残す 0 件か 1 件のリストにする。想定外の形なら ValueError。
+    """
+    return _rewrite_ccr(text, lambda body: _with_rows(body, row))
+
+
 def trim_sessions(text: str) -> str:
     """`list_sessions` の結果を、`SESSION_ROW_KEYS` の項目だけにする。"""
     return _trim_data(text, lambda r: [{k: r[k] for k in SESSION_ROW_KEYS if k in r} if isinstance(r, dict) else r])
+
+
+# `list_triggers` の予約に残す項目の正本（#318）。予約の prompt は `derived_state` の下など置き場が 1 つではないので、落とす項目ではなく残す項目を並べる。
+TRIGGER_ROW_KEYS = ("id", "name", "enabled", "persistent_session_id", "next_run_at", "cron_expression", "run_once_at",
+                    "created_at", "ended_reason", "suspension_reason", "last_run")
+
+
+def trim_triggers(text: str) -> str:
+    """`list_triggers` の結果の予約を `TRIGGER_ROW_KEYS` の項目だけにし、落としたことを `note` に書く。
+
+    実測の結果は素の JSON。`ccr` の封筒つきも同じに絞る。落とすものが無い・絞れない結果は変えずに返す。
+    """
+    dropped = False
+
+    def row(trigger: Any) -> list[Any]:
+        nonlocal dropped
+        if not isinstance(trigger, dict):
+            raise ValueError("予約がオブジェクトではない")
+        dropped = dropped or bool(set(trigger) - set(TRIGGER_ROW_KEYS))
+        return [{k: trigger[k] for k in TRIGGER_ROW_KEYS if k in trigger}]
+
+    def rewrite(body: Any) -> dict[str, Any]:
+        new = _with_rows(body, row)
+        return {"note": TRIGGERS_NOTE, **new} if dropped else new
+
+    if any(_is_ccr_line(line) for line in _json_lines(text)):
+        trimmed = _rewrite_ccr(text, rewrite)
+    else:
+        try:
+            trimmed = json.dumps(rewrite(json.loads(text)), ensure_ascii=False)
+        except ValueError:
+            return text
+    return trimmed if dropped else text
 
 
 # `list_events` の結果に残すものの正本（#609）。振り返りに使う文とターンの終わり方だけを残し、ツールの入出力と計測値は落とす。
