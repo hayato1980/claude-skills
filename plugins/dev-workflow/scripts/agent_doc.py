@@ -3,7 +3,7 @@
 
 呼び手は次だけを使う（規則の中身は呼び手に見せない）。
   read     文書と見出しから、値の列を読む（`agent_doc.sh`・hook が使う）
-  missing  spec と根から、足りない見出しを数える（`check-agent-headings` の checker が使う）
+  missing  spec と根から、足りない見出しを数える（`missing_headings` を Python から呼ぶと (path, 行) で返る。`check-agent-headings` の checker が使う）
   read_rows      値の行と、値を読めなかった行を返す（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
   section_lines  節の行をそのまま返す（値の形が決まっていない節を読む呼び手が使う。同上）
   add_missing_arguments・ignored  `missing` の引数の定義と、外すファイル（同じ引数を受ける checker が使う）
@@ -210,23 +210,23 @@ def _shape(key: str | None) -> str:
     return f"{key}: ..." if key else "- `...`"
 
 
-def missing_headings(spec: Path, root: Path, ignore: Collection[str] = ()) -> list[str]:
-    """spec の必須の見出しのうち、`root` 配下の文書に無いものを、利用者向けの 1 行ずつで返す。SpecError は呼び手へ。
+def missing_headings(spec: Path, root: Path, ignore: Collection[str] = ()) -> list[tuple[str, str]]:
+    """spec の必須の見出しのうち、`root` 配下の文書に無いものを、(文書の path, 利用者向けの 1 行) で返す。SpecError は呼び手へ。
 
     任意の見出し（optional_headings）は求めない。旧い名前のどれかがあれば、今の見出しがあるのと同じに数える。
     見出しの有無だけを見る（節が空でも有るものは有る）。値が読めるかは `read_values` の問い。"""
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     for entry in load_spec(spec):
         if entry.path in ignore:
             continue
         doc = root / entry.path
         if not doc.is_file():
             if not entry.optional:
-                problems.append(f"{entry.path}: ファイルがありません")
+                problems.append((entry.path, f"{entry.path}: ファイルがありません"))
             continue
         outside = _outside_fences(doc)
         problems += [
-            f"{entry.path}: 見出し `## {heading}` がありません（行末の空白・CR も不一致になります）"
+            (entry.path, f"{entry.path}: 見出し `## {heading}` がありません（行末の空白・CR も不一致になります）")
             for heading in entry.headings
             if _sections(outside, entry.names_for(heading)) is None
         ]
@@ -264,7 +264,7 @@ def main(argv: list[str]) -> int:
         except SpecError as exc:
             print(exc, file=sys.stderr)
             return 3
-        for problem in problems:
+        for _path, problem in problems:
             print(problem, file=sys.stderr)
         return 1 if problems else 0
     try:
