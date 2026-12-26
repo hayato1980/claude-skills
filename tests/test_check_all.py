@@ -20,11 +20,13 @@ def fake_tools(tmp_path: Path, failing: tuple[str, ...] = ()) -> tuple[dict[str,
     bin_dir.mkdir()
     log = tmp_path / "calls.log"
     for name in TOOLS:
-        # git は禁止語の `git grep` だけに使う。ヒット無しが終了コード 1 なので、成功と失敗が逆になる。
+        # git の成否を使うのは禁止語の `git grep`。ヒット無しが終了コード 1 なので、成功と失敗が逆になる。
         inverted = name == "git"
         code = int((name in failing) != inverted)
         tool = bin_dir / name
-        tool.write_text(f'#!/bin/sh\necho "{name} $* [GITHUB_TOKEN=${{GITHUB_TOKEN:-}}]" >> "{log}"\nexit {code}\n', encoding="utf-8")
+        # `git status` は作業ツリーがきれいな答え（出力なし・終了コード 0）を返す。
+        clean_status = 'case "$1" in status) exit 0 ;; esac\n' if name == "git" else ""
+        tool.write_text(f'#!/bin/sh\necho "{name} $* [GITHUB_TOKEN=${{GITHUB_TOKEN:-}}]" >> "{log}"\n{clean_status}exit {code}\n', encoding="utf-8")
         tool.chmod(0o755)
     env = check_all_env(bin_dir)
     return env, log

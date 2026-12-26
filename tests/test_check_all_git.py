@@ -1,11 +1,13 @@
-"""scripts/ci/check_all.sh: 差分の基準 origin/main が古いまま検査しない。実 git の一時リポで、偽の検査ツールを PATH の先頭に置く。"""
+"""scripts/ci/check_all.sh: 差分の検査が、古い origin/main や未コミットの変更のまま通らない。実 git の一時リポで、偽の検査ツールを PATH の先頭に置く。"""
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT, check_all_env
 from gitrepo import commit, git, write
 
@@ -113,3 +115,64 @@ def test_warns_even_when_the_clone_fetches_only_a_narrowed_refspec(tmp_path: Pat
     s.advance_main("a.txt")
     result = s.run()
     assert "main が 1 コミット進んでいる" in result.stderr, "FETCH_HEAD だけが進んで origin/main が古いまま残ってはいけない"
+
+
+UNCOMMITTED_LINE = "失敗した検査: uncommitted-changes"
+
+
+def test_an_uncommitted_change_fails_the_run_and_asks_to_commit_first(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    write(s.work, "new.txt", "new")
+    result = s.run()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "すべての検査に通りました" not in result.stdout
+    assert "commit してから" in result.stderr
+    assert result.stderr.splitlines()[-1] == UNCOMMITTED_LINE
+
+
+def modify_tracked(s: Setup) -> None:
+    write(s.work, "feature.txt", "changed")
+
+
+def stage_new(s: Setup) -> None:
+    write(s.work, "new.txt", "new")
+    git(s.work, "add", "new.txt")
+
+
+def untracked_while_the_config_hides_it(s: Setup) -> None:
+    git(s.work, "config", "status.showUntrackedFiles", "no")
+    write(s.work, "new.txt", "new")
+
+
+@pytest.mark.parametrize("dirty", [modify_tracked, stage_new, untracked_while_the_config_hides_it])
+def test_every_kind_of_uncommitted_state_fails_the_run(tmp_path: Path, dirty: Callable[[Setup], None]) -> None:
+    s = Setup(tmp_path)
+    dirty(s)
+    result = s.run()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stderr.splitlines()[-1] == UNCOMMITTED_LINE
+
+
+def test_an_unreadable_status_fails_the_run_without_asking_to_commit(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    (s.work / ".git" / "index").write_text("broken", encoding="utf-8")
+    result = s.run()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stderr.splitlines()[-1] == UNCOMMITTED_LINE
+    assert "git status に失敗しました" in result.stderr
+    assert "commit してから" not in result.stderr, "変更があるとは分かっておらず、commit しても直らない"
+
+
+def test_uncommitted_changes_are_allowed_when_no_diff_is_checked(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    write(s.work, "new.txt", "new")
+    result = s.run(CHECK_DIFF_BASE="skip")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_files_made_by_the_checks_themselves_do_not_fail_the_run(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    (tmp_path / "bin" / "npx").write_text("#!/bin/sh\necho made > made-by-a-check.txt\n", encoding="utf-8")
+    result = s.run()
+    assert (s.work / "made-by-a-check.txt").exists(), "前提: 検査が作業ツリーにファイルを作る"
+    assert result.returncode == 0, result.stdout + result.stderr
