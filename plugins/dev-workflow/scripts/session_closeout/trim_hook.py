@@ -1,4 +1,4 @@
-"""PostToolUse hook（`list_sessions` / `list_events`）の本体: 結果のテキストを `results` の `trim_*` で絞って `updatedMCPToolOutput` に返す。
+"""PostToolUse hook（`list_sessions` / `list_events` / `list_triggers`）の本体: 結果のテキストを `results` の `trim_*` で絞って `updatedMCPToolOutput` に返す。
 
 残すものの規則は `results.py` の 1 か所（判断 0008 / 0016）。ここは入出力の形と、ツール名での振り分けだけを持つ。
 絞れるものが無い・入力が読めない・想定外の形のときは、何も出さず終了コード 0（元の出力をそのまま通す。情報を落とさない）。
@@ -17,6 +17,7 @@ LIST_EVENTS = "mcp__claude-code-remote__list_events"
 TRIMMERS: dict[str, Callable[[str], str]] = {
     "mcp__claude-code-remote__list_sessions": results.trim_sessions,
     LIST_EVENTS: results.trim_events,
+    "mcp__claude-code-remote__list_triggers": results.trim_triggers,
 }
 
 

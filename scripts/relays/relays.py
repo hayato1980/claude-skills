@@ -23,7 +23,7 @@ class CiRelay(TypedDict):
 Relay = HookRelay | CiRelay
 
 
-HOOK_NAMES = ["update-plugins", "deny-mattpocock-implement", "pr-review-dispatch", "tdd-seam-policy", "trim-list-sessions", "trim-list-events", "record-dispatch", "guard-ready-push"]
+HOOK_NAMES = ["update-plugins", "deny-mattpocock-implement", "pr-review-dispatch", "tdd-seam-policy", "trim-list-sessions", "trim-list-events", "trim-list-triggers", "record-dispatch", "guard-ready-push"]
 
 READY_WAIT_MERGE_HEADER = """\
 # 共有プラグイン dev-workflow の ready_wait_merge.sh への中継。
