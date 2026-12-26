@@ -34,6 +34,24 @@ REMOTE_URL_FORMS = (
 UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
 
 
+# コマンドを包む形（`{}` に呼び出しが入る）。PR 作成の検出と push の検出は同じ読み取りを使うので、両側のテストがこの表を使う。
+# 両側で読む包み方はここへ足す。push に固有の形は、test_guard_ready_push_hook.py の表へ足す。
+SHELL_WRAPPINGS = (
+    pytest.param("{}", id="bare"),
+    pytest.param("cd . && {}", id="cd"),
+    pytest.param("if true; then {}; fi", id="if"),
+    pytest.param("for i in 1; do {}; done", id="for"),
+    pytest.param("{{ {}; }}", id="brace-group"),
+    pytest.param("! {}", id="bang"),
+    pytest.param("timeout 30 {}", id="timeout"),
+    pytest.param("env A=1 {}", id="env"),
+    pytest.param("# don't\n{}", id="after-comment-with-quote"),
+    pytest.param("echo $((1<<N))\n{}", id="after-shift"),
+    pytest.param('echo "a\nb"\n{}', id="after-multiline-quote"),
+    pytest.param('url="$({})"', id="quoted-substitution"),
+)
+
+
 # `\n` のほかに `str.splitlines()` が割る文字のうち、JSON の文字列がエスケープせずに含められるもの（#525）。
 UNESCAPED_BREAKS = ["\u2028", "\u2029", "\u0085"]
 
