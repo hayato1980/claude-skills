@@ -173,7 +173,7 @@ class RoundFacts:
 
 def _round_pokes(sends: list[transcript.Call], triggers: list[transcript.Call], pr: int) -> tuple[transcript.Call, ...]:
     """最後の `close` 以後のポーク。`close` が出すポークは直後の 1/4（段 1）の send_later の直前に並び、撃ち直しは 1/4 より後に並ぶ。
-    1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`）。"""
+    1/4 の直前が別の呼び出し（前ラウンドの send_later など）なら、`close` はポークしなかった（`none`、またはポークを張らない `close`）。"""
     calls = sorted((*sends, *triggers), key=lambda c: c.line)
     first = [i for i, c in enumerate(calls) if c.tool == "send_later" and (n := _name_of(c)) and n.pr == pr and n.step == 1]
     if not first:

@@ -44,8 +44,8 @@ ROUNDTRIP_STEPS = {
     "give-up": f"{STEP_PREFIX} 打ち切り。人へ渡す",
     "nothing": f"{STEP_PREFIX} 消すものは無い",
 }
-# レビュー側がポークを張らない `close` の表。修正側は予約では起きないので、待つ相手の書き方が違う
-UNPOKED_REVIEWER_STEPS = {**ROUNDTRIP_STEPS, "next-checkin": f"{STEP_PREFIX} next-checkin の時刻を、待っている相手（修正側。ポークしない。PR の購読で起きる）と一緒に、そのターンの最後の要約に書く"}
+# レビュー側がポークを張らない `close` の表。修正側はレビュー側のポークではなく PR の購読で起きるので、待つ相手の書き方が違う
+UNPOKED_REVIEWER_STEPS = {**ROUNDTRIP_STEPS, "next-checkin": f"{STEP_PREFIX} next-checkin の時刻を、待っている相手（修正側。今回はポークしていない。PR の購読で起きる）と一緒に、そのターンの最後の要約に書く"}
 # 修正側の最初の `close` の表。この `none` は相手を引いていないので、引いて居なかった `none` と文を分ける
 FIRST_CLOSE_STEPS = {**ROUNDTRIP_STEPS, "none": f"{STEP_PREFIX} 最初の `close` なので相手を探さず、ポークもしない。レビュー側が R1 を投稿すれば PR の購読で起きる。来ないまま段を使い切れば、`wait` がレビュー側の状態を見る"}
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す

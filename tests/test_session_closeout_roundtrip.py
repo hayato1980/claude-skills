@@ -142,6 +142,32 @@ def test_poke_is_only_for_a_close_by_the_reviewer(tmp_path: Path, monkeypatch: p
     assert (rc, out) == (1, []) and "--poke" in err
 
 
+@pytest.mark.parametrize("label", ["needs-owner-merge", "ready-for-human"])
+def test_the_reviewers_close_pokes_on_a_pr_labelled_as_waiting_for_the_owner(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], label: str) -> None:
+    """このラベルがあると、修正側の `wait` は `hold` してチェックインを消している。"""
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", labels=_labelled(label))
+    assert rc == 0
+    assert [_do(line)[0] for line in out[:-1]] == ["create_trigger", "send_later"]
+    assert _do(out[0])[1]["persistent_session_id"] == "session_fix"
+
+
+def test_the_reviewers_close_pokes_when_the_labels_cannot_be_read(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    rc, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", labels=_unreadable)
+    assert rc == 0 and _do(out[0])[0] == "create_trigger"
+    assert "ラベルを読めない" in err
+
+
+def test_the_reviewers_close_with_no_poke_does_not_poke_a_labelled_pr(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", "--no-poke", pull=_reading(None)[1])
+    assert rc == 0 and [line.split(" ", 2)[:2] for line in out[:-1]] == [["do", "send_later"]]
+
+
 def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
@@ -917,7 +943,7 @@ def test_the_reviewers_close_without_poke_says_the_fixer_is_woken_by_its_subscri
     _, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
     waiting = [step for step in next_steps(err) if "next-checkin" in step]
     assert out[-1].startswith("next-checkin ") and len(waiting) == 1
-    assert "ポークしない" in waiting[0] and "PR の購読" in waiting[0] and "ポーク済み" not in waiting[0]
+    assert "ポークしていない" in waiting[0] and "PR の購読" in waiting[0] and "ポーク済み" not in waiting[0]
 
 
 def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

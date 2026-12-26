@@ -4,7 +4,7 @@
 `do <tool> <json>`（`delete_trigger` / `create_trigger` / `send_later` / `send_message` を、出た順に、そのまま呼ぶ）/ `next-checkin <UTC 時刻>` /
 `hold owner-merge` / `hold owner`（修正側の `wait`。オーナー待ちで次を張らない）/ `conflict <説明>` / `unchecked <説明>`（修正側の `wait`。コンフリクトがある / 確かめられなかった）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 `end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
-レビュー側の `close` は、`--poke` が無ければ相手を引かず、ポークも張らない（修正側は PR の購読で起きる）。修正側が自己チェックインを持たずに待つ場面（runbook「2. 相手を起こす（ポーク）」）だけ `--poke` を付ける。
+レビュー側の `close` は、相手を引かず、ポークも張らない（修正側は PR の購読で起きる）。例外は、`--poke` を付けたときと、PR に修正側の `wait` が `hold` するラベル（`OWNER_WAIT_LABELS`）が付いているとき（読めないときも）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は新しいポークを出すとき、自分がこの PR で張ったラウンドのポークのうち未起動のもの（`run_once_at` が今より後で、記録の中で消されていない）を先に消す（`do delete_trigger`）。起動済みのポークとマージ通知のポークは残す。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
 修正側の `wait` は毎回 PR を 1 回だけ読み（オーナー待ち・コンフリクトの有無・head をこの 1 回から決める）、ラベルに `needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いていて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して相手を待つ判定だけを出し、それが `give-up` になるときは終了コード 1（打ち切りにしない）。
 相手を待つ判定を出す修正側の `wait` は、PR の `mergeable_state` が `dirty` なら `conflict …`、`unknown` は少し待って PR を 1 回だけ取り直してもそのままか、PR を読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは、この行を出さず、取り直しもしない）。判定が失敗で人へ渡すときは、同じ行を標準エラーの理由に添え、`次:` も足す。
@@ -125,7 +125,7 @@ def _poke_line(results: TranscriptResults, o: Options, pr: int, role: str, now: 
 
 
 def close(results: TranscriptResults, facts: RoundFacts, o: Options | None, me: Side, now: datetime) -> Plan:
-    """`o` が None ならポークを張らず、相手も引かずに、段 1 のチェックインだけ張り直す（`--no-poke` と、`--poke` の無いレビュー側）。"""
+    """`o` が None ならポークを張らず、相手も引かずに、段 1 のチェックインだけ張り直す（`--no-poke` と、レビュー側の往復中の `close`）。"""
     pr = facts.pr
     if o is None:
         steps = UNPOKED_REVIEWER_STEPS if me.role == "reviewer" else ROUNDTRIP_STEPS
@@ -208,7 +208,7 @@ def _wait_partner(results: TranscriptResults, facts: RoundFacts, me: Side, now: 
     pr = facts.pr
     step = facts.last_step()
     last = facts.last_poke
-    if last is None:  # 相手が居なくてポークが無い往復は、ラダーを進めるだけ
+    if last is None:  # 最後の `close` でポークしていない（レビュー側の普段の形・`--no-poke`・相手が居ない）。ラダーを進めるだけ
         return _advance(pr, me, step, now, [], _exhausted(results, facts, count_open_threads, find_reviewer, None, False, me))
     body = require(results, Need("get_trigger", {"trigger_id": last.trigger_id()}), results_mod.TriggerDetail)
     if body.ended_reason == "auto_disabled_session_gone":
@@ -279,7 +279,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
     ap.add_argument("--owner-merge-pending", action="store_true", help="`wait` を修正側で呼ぶときだけ。付けなくても `wait` がラベルとスレッドを読んで判定する。付ければ読まずに `hold owner-merge`（次の段を張らず、最後のチェックインを消して待つ）")
     ap.add_argument("--merged", action="store_true", help="`end` をレビュー側（--role reviewer）で、マージを確かめたあとに呼ぶときだけ。修正側を retro-closeout でポークし、自分のチェックインを消す")
     ap.add_argument("--no-poke", action="store_true", help="`close` 用。ポークを張らず段 1 のチェックインだけ張り直す（相手の返答を受けて待つとき）")
-    ap.add_argument("--poke", action="store_true", help="`close` をレビュー側（--role reviewer）で呼ぶときだけ。修正側が自己チェックインを持たずに待っている場面で付け、修正側を引いてポークする。付けなければ段 1 のチェックインだけ張り直す（修正側は PR の購読で起きる）")
+    ap.add_argument("--poke", action="store_true", help="`close` をレビュー側（--role reviewer）で呼ぶときだけ。修正側を引いてポークする。付けなくても、PR に `needs-owner-merge` か `ready-for-human` が付いていればポークする。どちらでもなければ段 1 のチェックインだけ張り直す（修正側は PR の購読で起きる）")
     ap.add_argument("--now", help=argparse.SUPPRESS)
     declare_common(ap)
     args = ap.parse_args(argv)
@@ -305,10 +305,31 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
         def options(want: str, issue: int | None = args.issue, head: str | None = args.head) -> Options:  # 相手を引く側（`close`・`end --merged`・`wait`）はここで組む。対象の指定が足りなければ ValueError（再実行なら Handoff）
             return Options(want=want, target=Target.of(issue, args.pr, head, rerun=args.cursor is not None), repo=env.repo, self_id=self_id, child=args.child)
 
-        if args.action == "close" and (args.no_poke or (args.role == "reviewer" and not args.poke)):
-            return results, lambda r: close(r, facts, None, me, now)
+        @functools.cache
+        def first_read() -> PullRequest | ValueError:
+            try:
+                return make_github(env.repo).pull(args.pr)
+            except ValueError as e:
+                return e
+
+        def read_pull() -> PullRequest:
+            """この判定で使う PR の値。最初に要るときに 1 回だけ読み、読めなかったことも覚える（読み直すのは `conflict_note` の `unknown` だけ）。"""
+            got = first_read()
+            if isinstance(got, ValueError):
+                raise got
+            return got
+
+        def fixer_may_hold() -> bool:
+            """修正側が `wait` で `hold` してチェックインを消しうる PR か。読めなければ、起こし損ねない側に倒す。"""
+            try:
+                return not OWNER_WAIT_LABELS.keys().isdisjoint(read_pull().labels)
+            except ValueError as e:
+                print(f"PR のラベルを読めないので、ポークする: {e}", file=sys.stderr)
+                return True
+
         if args.action == "close":
-            o = options("reviewer" if args.role == "fixer" else "fixer")
+            poking = not args.no_poke and (args.role == "fixer" or args.poke or fixer_may_hold())
+            o = options("reviewer" if args.role == "fixer" else "fixer") if poking else None
             return results, lambda r: close(r, facts, o, me, now)
         if args.action == "end" and args.merged:
             o = options("fixer")
@@ -325,20 +346,6 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             if args.open_threads is not None:
                 return args.open_threads
             return count_open(make_github(env.repo).review_threads(args.pr))
-
-        @functools.cache
-        def first_read() -> PullRequest | ValueError:
-            try:
-                return make_github(env.repo).pull(args.pr)
-            except ValueError as e:
-                return e
-
-        def read_pull() -> PullRequest:
-            """この判定で使う PR の値。最初に要るときに 1 回だけ読み、読めなかったことも覚える（読み直すのは `conflict_note` の `unknown` だけ）。"""
-            got = first_read()
-            if isinstance(got, ValueError):
-                raise got
-            return got
 
         def owner_wait() -> str | None:
             """修正側がオーナー待ちなら出す行。待ちのラベルが無ければスレッドは読まない。"""

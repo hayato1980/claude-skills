@@ -76,7 +76,7 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 
 ### 6. ラウンドを閉じる
 
-投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)を実行してターンを終える。PR は購読しない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
+投稿を終えたら、次の節でラウンドを閉じる。PR は購読しない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
 
 ```bash
 <根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"
