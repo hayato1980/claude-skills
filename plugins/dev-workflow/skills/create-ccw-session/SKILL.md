@@ -90,7 +90,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を `bash` を前置せず叩く。
 2. 結果:
    - `pass`（0）→ 手順 5 へ。
-   - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返して従う。フロー語が親の案なら、聞き返さずに語を選び直す。`duplicate-session` はそのセッションの状態も示して聞き、「そのまま進める」のときだけ `--allow-duplicate` を付ける。`--allow-…` を付けた流し直しは `--cursor` なし。
+   - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返して従う。`flow-not-found`・`flow-not-invocable` で、フロー語が親の案なら、聞き返さずに語を選び直す。`duplicate-session` はそのセッションの状態も示して聞き、「そのまま進める」のときだけ `--allow-duplicate` を付ける。`--allow-…` を付けた流し直しは `--cursor` なし。
    - 1（`次:` 行があれば従う）、中継が無い・失敗 → dispatch せず人へ渡す。
 
 ## 承認
