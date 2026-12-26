@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import REDO, next_steps
 from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
@@ -1209,6 +1209,38 @@ def test_merged_is_only_for_end_by_the_reviewer(tmp_path: Path, monkeypatch: pyt
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *_fixer_found()])
     rc, out, err = _roundtrip(capsys, action, "--role", role, "--issue", "49", "--merged")
     assert (rc, out) == (1, []) and "--merged" in err
+
+
+# --- 再実行で初回の引数を落とす ---
+
+@pytest.mark.parametrize(("action", "given", "dropped", "before", "answers", "poke"), [
+    pytest.param("close", ["--role", "fixer", "--issue", "49", "--head", "feature/widgets"], ["--role", "fixer", "--issue", "49"],
+                 _sent("s1", 1, "trig_a"), _no_counterpart([_row("session_rev", ["issue-49"])], {"session_rev": "feature/widgets"})[1:],
+                 ("session_rev", ROUND_PROMPT), id="close-without-head"),
+    pytest.param("end", ["--role", "reviewer", "--issue", "49", "--merged"], ["--role", "reviewer", "--issue", "49"],
+                 _sent("s1", 1, "trig_a"), _fixer_found()[1:], ("session_fix", MERGED_PROMPT), id="end-without-merged"),
+])
+def test_a_rerun_without_a_first_argument_is_told_to_give_it_again_instead_of_skipping_the_poke(
+    action: str, given: list[str], dropped: list[str], before: list[dict[str, Any]], answers: list[dict[str, Any]], poke: tuple[str, str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(*argv: str) -> tuple[int, list[str], str]:
+        rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--now", NOW, *argv], github=StubGitHub())
+        cap = capsys.readouterr()
+        return rc, cap.out.splitlines(), cap.err
+
+    events = [*before, START]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = run(*given)
+    assert rc == 2
+    cursor = out[-1].split()[1:]
+    write_transcript(tmp_path, monkeypatch, [*events, *answers])
+    rc, out, err = run(*dropped, *cursor)
+    assert (rc, out, next_steps(err)) == (1, [], [REDO])
+    rc, out, _ = run(*given, *cursor)
+    assert rc == 0
+    tool, args = _do(next(line for line in out if line.startswith("do create_trigger ")))
+    assert (args["persistent_session_id"], args["prompt"]) == poke
 
 
 # --- --child（dispatch したレビュー側の id）---

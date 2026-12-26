@@ -2,9 +2,9 @@
 
 セッションの記録（jsonl）から `list_triggers` の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py。ページの続きも同じ）。
 標準出力: 自分を残すなら `keep-self <残す予約の名前>`（複数は `, ` で区切る）、アーカイブしてよいなら `archive-self`。
-呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <uuid>`。
+呼び足しは `call list_triggers {"enabled":true,"limit":<LIST_TRIGGERS_LIMIT>,"cursor":…}` と `rerun --cursor <値>`。
 残す予約の規則: 自分宛て（`persistent_session_id` が自分）・有効・名前が `--pr` の往復の予約ではない（名前の規則は triggers.py）。
-終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自動では自分をアーカイブせず、承認表でオーナーに聞く）。
+終了コード: 0 = 判定を出した / 2 = 呼び足しが要る / 1 = 自分の session id が決まらない・入力を読めない・人へ渡す（どれも自動では自分をアーカイブせず、承認表でオーナーに聞く）。再実行の引数が違うときも 1（聞く前に、`次:` 行に従ってやり直す）。
 """
 
 from __future__ import annotations

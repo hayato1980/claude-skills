@@ -1,7 +1,7 @@
 """`counterpart`: issue（または PR）について、自分の役割から見た相手を判定する。
 
 セッションの記録（jsonl）から MCP の結果を読み、足りなければ `call` 行で呼び足しを頼む（→ loop.py）。
-標準出力の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>` / `found <id>` `none` `ambiguous <id>,<id>`。
+標準出力の行頭の語: `call <tool> <json>` / `rerun --cursor <値>` / `found <id>` `none` `ambiguous <id>,<id>`。
 終了コード: 0 = 判定 / 2 = 呼び足しが要る / 1 = 人へ渡す。GitHub は読まない。
 標準エラーに、状態ごとの次の動きを `次:` で始まる行で出す（標準出力の行頭の語・終了コードとは独立）。
 """

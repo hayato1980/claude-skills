@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -89,9 +90,18 @@ def check_all_env(bin_dir: Path) -> dict[str, str]:
     return env
 
 
+# 再実行の打ち方を誤ったときの `次:` 行（文言の正本の写し。テストはこの 1 か所だけに持つ）
+REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
+
+
 def next_steps(err: str) -> list[str]:
     """`session_closeout` が標準エラーに出す `次:` 行。"""
     return [line for line in err.splitlines() if line.startswith("次:")]
+
+
+def unmarked(lines: list[str]) -> list[str]:
+    """`rerun` 行の値から、初回の引数の指紋を落とした出力。起点と `call` 行だけを固定するテストが使う。"""
+    return [re.sub(r"^(rerun --cursor [^:]+):[0-9a-f]+$", r"\1", line) for line in lines]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

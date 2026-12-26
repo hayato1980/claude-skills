@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import next_steps, unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT
@@ -51,7 +51,7 @@ def test_first_run_asks_for_the_session_list_and_names_the_cursor_to_rerun_with(
 ) -> None:
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, _ = _closeout(capsys)
-    assert (rc, out) == (2, [CALL_LIST, "rerun --cursor start"])
+    assert (rc, unmarked(out)) == (2, [CALL_LIST, "rerun --cursor start"])
 
 
 def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(

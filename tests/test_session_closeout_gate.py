@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import next_steps, unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.dispatch_record import DispatchRecord
@@ -200,7 +200,7 @@ def test_first_run_asks_for_the_recorded_session_and_names_the_cursor(
     _repo_skill(tmp_path, "tdd")
     write_transcript(tmp_path, monkeypatch, [START, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     rc, out, _ = _record_gate(capsys)
-    assert (rc, out) == (2, [ASK_RECORDED, "rerun --cursor r-t0"])
+    assert (rc, unmarked(out)) == (2, [ASK_RECORDED, "rerun --cursor r-t0"])
 
 
 def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(

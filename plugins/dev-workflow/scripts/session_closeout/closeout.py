@@ -1,8 +1,8 @@
-"""既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <uuid>]`。
+"""既定の締め（先頭の語を付けない呼び出し）: `session_closeout.sh [--issue N ...] [--pr N ...] [--repo owner/repo] [--cursor <値>]`。
 
 セッションの記録（jsonl）から `list_sessions` / `get_session` の結果を読み、足りなければ `call <tool> <json>` 行で呼び足しを頼む
 （→ loop.py。ページの続きも `session_context` の補完も同じ）。
-終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す。
+終了コード: 0 = 判定を出した / 2 = 呼び足しが要る（stdout の `call` 行と `rerun --cursor` 行） / 1 = 入力・通信の失敗・人へ渡す・再実行の引数が違う（`次:` 行に従う）。
 GitHub は環境の GH_TOKEN（無ければ GITHUB_TOKEN）で REST を直接読む（gh CLI には依存しない）。
 """
 
