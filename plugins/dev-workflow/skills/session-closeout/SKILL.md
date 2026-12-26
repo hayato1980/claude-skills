@@ -25,7 +25,7 @@ allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__
 scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
-- 終了コード 0 で判定の表が出る。1 は、`次:` 行があればそれに従い、無ければ人へ渡す（stderr に理由）
+- 終了コード 0 で判定の表が出る。1 は人へ渡す（stderr に理由。`次:` 行があれば従う）
 - 全ページを読む。ただし**アーカイブ済みの行が末尾から 200 件続いたら打ち切る**（一覧は新しい順）。打ち切りは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定
 - 役割（レビュー側 / 修正側）は、`get_session` の `revision` が `claude/issue-<番号>` そのものかで決める（`list_sessions` の行には無いので、スクリプトが `call` 行で頼む）。フロー語のタグでは決めない
 - 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（どちらかを渡したら、渡していない側の種類は対象にしない）。対象のリポは `git remote origin` から読む（`--repo` で上書き）。自分自身は `CLAUDE_CODE_REMOTE_SESSION_ID` から除外する（`--self-id` で上書き）

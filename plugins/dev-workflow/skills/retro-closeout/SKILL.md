@@ -72,7 +72,7 @@ find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -path "*/skills/*/retro
 | 自分のアーカイブ | `self-archive` が `archive-self` | `archive-self` でも `keep-self` でもない（終了コード 1・中継が無いを含む） |
 
 - `counterpart` が `none` ならレビュー側の行は無く、`self-archive` が `keep-self <予約の名前>` なら自分を残す。どちらも「操作なし」で、聞かない
-- `self-archive` は `scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号>` で流す（終了コード 2 の間は標準エラーの `次:` 行に従う。終了コード 1 でも `次:` 行があれば、「聞く」に決める前に従う。規則の正本は `self-archive --help`）
+- `self-archive` は `scripts/ci/session_closeout.sh --plugin-root <根> self-archive --pr <PR番号>` で流す（終了コード 2 と `次:` 行のある 1 は、その行に従う。規則の正本は `self-archive --help`）
 
 完了条件: 拾ったものとアーカイブの全部が、「自動」「聞く」「操作なし」のどれかに決まっている。
 
