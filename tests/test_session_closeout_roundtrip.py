@@ -101,16 +101,16 @@ def _mergeable(*states: str) -> Callable[[int], str]:
 
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
                review_threads: Callable[[int], list[ReviewThread]] | None = None,
-               pull_labels: Callable[[int], frozenset[str]] = _labelled(),
+               labels: Callable[[int], frozenset[str]] = _labelled(),
                head: str = BRANCH,
                mergeable_state: Callable[[int], str] | None = None,
                pull: Callable[[int], PullRequest] | None = None) -> tuple[int, list[str], str]:
     """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。
-    PR の読み 1 回の値は `pull_labels`（既定はラベル無し）・`head`・`mergeable_state`（既定は `clean`）から組み、どれかが `ValueError` を投げれば、その読みが失敗する。`pull` を渡せば、読みそのものを差し替える。"""
+    PR の読み 1 回の値は `labels`（既定はラベル無し）・`head`・`mergeable_state`（既定は `clean`）から組み、どれかが `ValueError` を投げれば、その読みが失敗する。`pull` を渡せば、読みそのものを差し替える。"""
     state = mergeable_state or (lambda _pr: "clean")
 
     def composed(number: int) -> PullRequest:
-        return pull_of(number, head=head, labels=pull_labels(number), mergeable_state=state(number))
+        return pull_of(number, head=head, labels=labels(number), mergeable_state=state(number))
 
     rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra],
               github=StubGitHub(pull=pull or composed, review_threads=review_threads))
@@ -478,7 +478,7 @@ def test_an_explicit_zero_open_threads_is_accepted_wherever_it_was_before(tmp_pa
 def test_wait_holds_on_a_needs_owner_merge_pr_with_no_open_threads_without_the_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                     capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_poked("k1", "trig_poke1"), *_sent("s1", 1), *_sent("s4", 4, "trig_c4"), START])
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_labelled("needs-owner-merge"),
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_labelled("needs-owner-merge"),
                             review_threads=_fetching([_thread("[レビュー] 済", resolved=True), _thread(APPROVAL_REQUEST_MARK + "（オーナー宛て）")]))
     assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_c4"}', "hold owner-merge"])
 
@@ -486,7 +486,7 @@ def test_wait_holds_on_a_needs_owner_merge_pr_with_no_open_threads_without_the_f
 def test_wait_holds_on_a_ready_for_human_pr_with_no_open_threads_without_saying_it_waits_for_a_merge(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_poked("k1", "trig_poke1"), *_sent("s4", 4, "trig_c4"), START])
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_labelled("ready-for-human"),
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_labelled("ready-for-human"),
                               review_threads=_fetching([_thread("[レビュー] 済", resolved=True)]))
     assert (rc, out) == (0, ['do delete_trigger {"trigger_id":"trig_c4"}', "hold owner"])
     hold = next_steps(err)[-1]
@@ -496,7 +496,7 @@ def test_wait_holds_on_a_ready_for_human_pr_with_no_open_threads_without_saying_
 def test_wait_on_a_ready_for_human_pr_with_open_threads_still_asks_the_partner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(4, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_labelled("ready-for-human"),
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_labelled("ready-for-human"),
                             review_threads=_fetching([_thread("[レビュー] 直して")]))
     assert rc == 0
     assert _do(out[0])[0] == "send_message" and _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 4/4"
@@ -506,7 +506,7 @@ def test_wait_on_a_pr_with_both_labels_does_not_say_it_waits_only_for_a_merge(tm
                                                                              capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_c1"), START])
     rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49",
-                            pull_labels=_labelled("needs-owner-merge", "ready-for-human"), review_threads=_fetching([]))
+                            labels=_labelled("needs-owner-merge", "ready-for-human"), review_threads=_fetching([]))
     assert (rc, out[-1]) == (0, "hold owner")
 
 
@@ -517,7 +517,7 @@ def _unreadable(pr: int) -> frozenset[str]:
 def test_wait_keeps_climbing_the_ladder_when_the_labels_cannot_be_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable)
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_unreadable)
     assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 3/4"
     assert "PR #95 のラベルを取れない" in err
 
@@ -525,14 +525,14 @@ def test_wait_keeps_climbing_the_ladder_when_the_labels_cannot_be_read(tmp_path:
 def test_wait_hands_off_instead_of_giving_up_when_the_labels_cannot_be_read_at_the_last_step(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable, review_threads=_fetching([]))
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_unreadable, review_threads=_fetching([]))
     assert (rc, out) == (1, []) and "PR #95 のラベルを取れない" in err
 
 
 def test_wait_hands_off_instead_of_saying_the_partner_is_gone_when_the_labels_cannot_be_read(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(1, _trigger_state("FAILED", "auto_disabled_session_gone")))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable)
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", labels=_unreadable)
     assert (rc, out) == (1, []) and "PR #95 のラベルを取れない" in err
 
 
@@ -1350,7 +1350,7 @@ def test_wait_says_nothing_about_conflicts_outside_a_fixer_waiting_for_the_revie
         states: tuple[str, ...]) -> None:
     record = [*_sent("s1", 1, "trig_c1"), START] if labels else _waiting(1, _trigger_state("SUCCEEDED"))
     write_transcript(tmp_path, monkeypatch, record)
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49", pull_labels=_labelled(*labels),
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49", labels=_labelled(*labels),
                             review_threads=_fetching([]), mergeable_state=_mergeable(*states))  # レビュー側は 1 回でも読めば失敗する
     assert rc == 0 and not any(line.startswith(("conflict ", "unchecked ")) for line in out)
 

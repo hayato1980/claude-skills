@@ -42,8 +42,9 @@ def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: d
     return "\n".join(lines)
 
 
-def _pr_json(p: PullSummary | PullRequest, head: str = "", title: str = "") -> dict[str, object]:
+def _pr_json(p: PullSummary | PullRequest) -> dict[str, object]:
     """JSON に出す PR の項目はここに並べたものだけ（本文などは出さない）。issue の一覧の PR は head・title を持たないので空文字で出す。"""
+    head, title = (p.head, p.title) if isinstance(p, PullRequest) else ("", "")
     return {"number": p.number, "state": p.state, "merged": p.merged, "draft": p.draft, "head": head, "title": title}
 
 
@@ -64,7 +65,7 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
         "pr_bundles": [
             {
                 "pr": n,
-                "pr_state": _pr_json(prs[n], prs[n].head, prs[n].title),
+                "pr_state": _pr_json(prs[n]),
                 "verdict": asdict(pr_verdicts[n]),
                 "sessions": [{"id": s.id, "role": s.role_on(prs[n].head), "status": s.status, "bucket": s.bucket,
                               "revision": s.revision, "title": s.title} for s in sessions],
