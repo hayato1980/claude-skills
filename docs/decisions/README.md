@@ -7,7 +7,7 @@
 | [0001](./0001-review-runs-in-a-separate-session-and-model.md) | レビューは実装と別セッション・別モデルで行う |
 | [0002](./0002-review-rounds-wake-the-counterpart-directly.md) | レビュー往復の起床は相手を直接起こし、ポーリングは保証として残す（相手の引き方は 0016 で変更。修正側が打ち切る前にレビュー側の状態を見て、未起動なら起動の依頼を 1 通送る例外を追加。役割判定の `revision` は、対象リポの source から読むように変更） |
 | [0003](./0003-findings-land-through-a-wrapper-skill.md) | 指摘は、上流 code-review を包むスキル経由で 1 件 1 スレッドに着地させる（修正側がラダーを使い切って人へ渡す前の動きに、0002 で例外を追加） |
-| [0004](./0004-merge-gate-calls-the-github-api-directly.md) | マージゲートは GitHub API を直接叩く（`session-closeout` の読み取りも同じ方式。判定に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、既に ready の PR で前サイクルの run を除く境目の決め方とともに足し、ready 化する直前の境目を求める `--newest-id`（今ある run の最大 id を返すモード）も足した（実装は #613）。中継は 0017 で `--plugin-root` を受ける形に、「書き込みはしない」の例外は 0019 で追加） |
+| [0004](./0004-merge-gate-calls-the-github-api-directly.md) | マージゲートは GitHub API を直接叩く（`session-closeout` の読み取りも同じ方式。判定に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、既に ready の PR で前サイクルの run を除く境目の決め方とともに足し、ready 化する直前の境目を求める `--newest-id`（今ある run の最大 id を返すモード）も足した（実装は #613）。中継は 0017 で `--plugin-root` を受ける形に、「書き込みはしない」の例外は 0019 で追加。許可ルールの置き場（クラウドではユーザー設定）と、効いたときに人の確認なしで進むこと、ユーザー設定に置いているのは今は `ready_wait_merge.sh` のルールだけであることも足した） |
 | [0005](./0005-model-follows-whether-errors-surface-immediately.md) | dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ（例外の語の一覧は外し、モデルと effort の表の正本を `create-session-args.md` からコードの `dispatch_args.py` へ移した） |
 | [0006](./0006-config-tests-evaluate-with-the-tool.md) | 設定・IaC のテストは、ソースを正規表現で読まず、ツール自身に評価させた値で確かめる（0007 で全テストに拡大） |
 | [0007](./0007-tests-do-not-read-file-contents-with-regex.md) | テストコードは、ファイルの中身を grep・正規表現で読んで確かめない（止める手段は AST 検査に改めた） |
