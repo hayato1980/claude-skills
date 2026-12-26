@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from pathlib import Path
 
@@ -57,14 +58,14 @@ def table_slips(args: argparse.Namespace) -> list[str]:
     return slips
 
 
-def violations(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
-    """違反を、文書ごとの (path, 違反の行と直し方) で返す。SpecError・ReadError は呼び手へ。"""
+def violations(args: argparse.Namespace) -> list[tuple[str, list[str], str]]:
+    """違反を、文書ごとの (path, 違反の行, 直し方) で返す。直し方が同じものは続けて並ぶ。SpecError・ReadError は呼び手へ。"""
     missing: dict[str, list[str]] = {}
     for path, problem in missing_headings(args.spec, args.root, ignored(args)):
         missing.setdefault(path, []).append(problem)
-    found = [(path, [*problems, MISSING_HINT]) for path, problems in missing.items()]
+    found = [(path, problems, MISSING_HINT) for path, problems in missing.items()]
     if slips := table_slips(args):
-        found.append((DISPATCH_DOC, [*slips, SLIP_HINT]))
+        found.append((DISPATCH_DOC, slips, SLIP_HINT))
     return found
 
 
@@ -85,8 +86,8 @@ def main(argv: list[str]) -> int:
         print(e, file=sys.stderr)
         return e.code
     if not args.event:
-        for _path, message in found:
-            print("\n".join(message), file=sys.stderr)
+        for hint, group in itertools.groupby(found, key=lambda violation: violation[2]):
+            print("\n".join([*(line for _path, lines, _hint in group for line in lines), hint]), file=sys.stderr)
         return 1 if found else 0
     if not found:
         return 0
@@ -94,10 +95,10 @@ def main(argv: list[str]) -> int:
         touched = changed_paths(Path(args.event))
     except Unreadable as e:
         print(f"::error::{escape(f'{UNREADABLE}（{e}）')}")
-        touched = {path for path, _ in found}  # どれを触ったか分からないので、全部落とす
-    for path, message in found:
-        print(f"::{'error' if path in touched else 'warning'}::{escape(chr(10).join(message))}")
-    return 1 if any(path in touched for path, _ in found) else 0
+        touched = {path for path, _lines, _hint in found}  # どれを触ったか分からないので、全部落とす
+    for path, lines, hint in found:
+        print(f"::{'error' if path in touched else 'warning'}::{escape(chr(10).join([*lines, hint]))}")
+    return 1 if any(path in touched for path, _lines, _hint in found) else 0
 
 
 if __name__ == "__main__":
