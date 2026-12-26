@@ -3,6 +3,8 @@
 > 決めたこと 3 に `--presence`（run の有無だけを見るモード）と `--baseline`（境目の id を返すモード）を、4 に既に ready の PR の境目の決め方を足した（#436・#512）。決めたこと 5 の中継は [判断 0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) で `--plugin-root` を受ける形に広げた。6 の「書き込みはしない」には、[判断 0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) の `dispatch-record`（issue コメント 1 件）という例外がある。
 >
 > 決めたこと 3 に `--newest-id`（今ある run の最大 id を返すモード）を足した。4 の境目の決め方は変えていない。足した後の版を正とする。実装は #613。
+>
+> 決めたこと 5 に、許可ルールの置き場（クラウドではユーザー設定）と、効いたときに人の確認なしで進むことを、6 に、ユーザー設定に置いているのは今は `ready_wait_merge.sh` のルールだけであることを足した（#669）。足した後の版を正とする。
 
 ## 背景
 
@@ -30,11 +32,19 @@ CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.
    各リポの `scripts/ci/ready_wait_merge.sh` は、プラグイン本体を `~/.claude/plugins/installed_plugins.json` から
    探して呼ぶだけの中継。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` が固定のパスを指す必要があるため、中継を残す。
    先頭に `bash` を付けた許可ルールは auto mode では無効になるため、スクリプトは単独で直接呼ぶ。
+   - **クラウドのセッションでは、このルールをコンテナのユーザー設定（`~/.claude/settings.json`）に置く。** 手元のユーザー設定は
+     クラウドに届かないので、クラウド環境ごとに Setup script で書く。リポの `.claude/settings.json` に置いただけのルールは、
+     クラウドでは分類器より先に効かず、マージの手順が拒否されることがある（計測は #668、経緯は #623）。
+   - **リポの `.claude/settings.json` のルールも残す。** 手元で信頼したフォルダでは、こちらが使われる。
+   - **ルールが効くと、`needs-owner-merge` に当たらない PR は、レビュー側が CI の green を見て、人が見ないままマージする。**
+     分類器の拒否を安全装置として当てにしない。人に見せたい PR は、対象リポのオーナーマージの基準で `needs-owner-merge` に当てる。
 
 6. **読み取りだけに限り、`session-closeout` の対象判定（`scripts/session_closeout/`）も同じ方式を使う。**
    issue と PR の状態（`GET /issues/{n}`、`GET /pulls?head=...`）を `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で
    REST から直接読む。書き込みはしない（例外は判断 0019: `dispatch-record` が issue コメントを 1 件書く）。`gh` が無い点は同じで、`scripts/ci/` に置く中継を残す理由も 5 と同じ
    （許可ルールが固定のパスを指す必要がある）。
+   ただし、クラウドのユーザー設定に置いているのは、今は `ready_wait_merge.sh` のルールだけ。`session_closeout.sh` のルールは
+   リポの `.claude/settings.json` にだけあるので、クラウドでは呼び出しを分類器が判定する。
 
 ## 結果
 
