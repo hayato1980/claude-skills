@@ -32,7 +32,7 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--poke] [--cursor <直前の rerun 行の値>]
 ```
 
-- **レビュー側は往復中ポークしない**（修正側は PR の購読で起きる）。`needs-owner-merge` か `ready-for-human` の付いた PR では `close` がポークする。`--poke` を付けるのは、[オーナー待ち](#8-1-オーナー待ち)のラベルを外した直後と、dispatch し直し（投稿前から `[レビュー]` か `[修正] 打ち切り` がある）の、最初の `close` だけ。
+- **レビュー側は往復中ポークしない。** `--poke` を付けるのは、[オーナー待ち](#8-1-オーナー待ち)のラベルを外した直後と、dispatch し直し（投稿前から `[レビュー]` か `[修正] 打ち切り` がある）の、最初の `close` だけ。
 - 出力の `次:` 行に従う。中継は `bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
 - `--head` は、head が `claude/issue-<番号>` でない PR と、issue を持たない PR（`--issue` を付けない）で渡す。
 - `--child` は、自分が dispatch したレビュー側の id を知っている修正側が渡す（`--role fixer` だけ）。
@@ -42,7 +42,6 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 
 `close` の最後の `do send_later …` が張り直し。
 
-- 間隔は段 1〜4 = 5 → 10 → 20 → 40 分（計 75 分）。
 - 待つのをやめるとき（マージ・打ち切りなど）は `roundtrip end --pr <PR 番号> --role <…>` で自分のチェックインを消す。マージ後は `--merged` を足し、修正側へのポークも出す（レビュー側だけ）。
 
 ---
@@ -55,7 +54,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番�
 scripts/ci/session_closeout.sh --plugin-root <根> roundtrip wait --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--cursor <直前の rerun 行の値>]
 ```
 
-- オーナー待ちかと、打ち切る前のレビュー側の状態は、修正側の `wait` が自分で確かめる（引数は足さない）。`hold …` が出たら [8-1](#8-1-オーナー待ち) に従う。
+- `hold …` が出たら [8-1](#8-1-オーナー待ち) に従う。
 - `close` に `--issue` / `--head` / `--child` を渡した往復は、`wait` にも同じ値を渡す。
 - `give-up` の打ち切りは、レビュー側は [8](#8-決裂--打ち切り--人へ渡す)、修正側は [6](#6-チェックインを使い切っても-thread-が-0-なら人へ渡す) で人へ渡す。相手が先に渡していれば [8-1](#8-1-オーナー待ち) に従う。
 - 修正側が `do send_message` で未対応の thread を確かめたあとの、レビュー側の返答への対応は [6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる) に従う。
@@ -130,10 +129,6 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
 
 同一アカウントなので投稿者名で役割を区別できない。マーカーが無いと、ハーネスの「自分のコメントのエコーは無視してよい」ルールで**相手の発言を自分のエコーと誤認して往復が止まる**。
 
-### 4. ラウンドを閉じる
-
-→ [ラウンドの閉じ方](#ラウンドの閉じ方両側共通)
-
 ### 5. 修正側の返信に応える
 
 修正側から「まだ待つべきか」の `send_message` が来たとき（[6-1](#6-1-未対応の-thread-が残ったままチェックインを使い切ったらレビュー側に確かめる)）は、`send_message` で「待て（いつまで）」か「打ち切ってよい」を返してから、ラウンドを閉じる。
@@ -146,7 +141,7 @@ gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments -f path=... -f subje
   - **取り下げる**: 修正側が**事実**を示したとき（テストが通る出力、該当コードが存在しない、仕様書の該当箇所）。事実訂正なので、正しければ取り下げる。返信したら [resolve](#6-スレッドを-resolve-する) する。
   - **維持する**: 反論が判断の相違にとどまるとき。維持されたら修正側は従う。
 
-レビュー側は PR を購読しないので、人のコメントでは起きない。ポークかチェックインで起きたら、自分の番のスレッドを引き、前回起きてから増えた PR 本体コメントと合わせて見て、**役割マーカーの無いコメント（人が書いたもの）にも**応える。人のコメントには必ず返信する（resolve だけで済ませない）。
+ポークかチェックインで起きたら、自分の番のスレッドを引き、前回起きてから増えた PR 本体コメントと合わせて見て、**役割マーカーの無いコメント（人が書いたもの）にも**応える。人のコメントには必ず返信する（resolve だけで済ませない）。
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> threads --pr <PR 番号> --role reviewer
@@ -164,7 +159,7 @@ thread と comment ID は `gh api repos/{owner}/{repo}/pulls/<番号>/ccr/review
 
 ### 7. 合意 —— マージまで進める
 
-**全スレッドが resolved になったら合意。** ここと本手順 7 の以下で言う「全スレッド」は、[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の `[レビュー] 判断の変更の承認依頼` スレッドを**除く**（オーナー宛てで resolve されない）。合意したら、レビュー側が**マージまで**進める。**マージに進めるのはレビュー側だけ**で、修正側には持たせない（第三者性を保つため）。例外は**オーナーマージ対象**（`needs-owner-merge` ラベル）で、ready 化して CI を見届け、止める。
+**全スレッドが resolved になったら合意。** ここと本手順 7 の以下で言う「全スレッド」は、[7-1a](#7-1a-判断の新設変更の承認依頼を出す) の `[レビュー] 判断の変更の承認依頼` スレッドを**除く**（オーナー宛てで resolve されない）。合意したら、レビュー側が**マージまで**進める（オーナーマージ対象は 7-2a で止める）。
 
 **ready 化の前に、PR 本文が最終の差分と一致しているかを見る。** 食い違っていれば、**指摘スレッドとして投稿**し（[手順 2](#2-指摘を-1-件-1-スレッドで投稿する)）、直るまで resolve しない。直す責任は修正側（[修正側の手順 9](#9-push-の前後に)）。この確認では `scripts/ci/session_closeout.sh --plugin-root <根> body-check --pr <番号>` も流す（指摘が 0 件の PR は作成後の push が無く、修正側では流れない）。本文に閉じるキーワードも閉じない理由も無ければ、食い違いとして同じく指摘スレッドにする（無いままマージすると issue が open で残る）。投稿したら[ラウンドを閉じ](#ラウンドの閉じ方両側共通)、全スレッドが resolved になったら本手順 7 をやり直す。この確認は `needs-owner-merge` の経路でも行う。
 
@@ -203,7 +198,7 @@ scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>   # Bash の run_i
 
 ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)）。**起動の前に、PR の head SHA を控える**（7-2c の `head-moved` の判断に使う）。
 
-**起動の形（7-2a も同じ）:** 上の形のまま、1 回の Bash 呼び出しで**単独**に叩く（`--plugin-root` は先頭。`git checkout` などと `&&` でつながず、ブランチの準備は先に別の呼び出しで済ませる）。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけ。形が外れるか、ルールが効く場所に無いと、auto mode の分類器が拒否しうる（クラウドで効くのはユーザー設定 `~/.claude/settings.json` に置いたルール。置き方は README「各リポに置く中継スクリプト」）。CI 待ち（最大 40 分）は前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる**。
+**起動の形（7-2a も同じ）:** 上の形のまま、1 回の Bash 呼び出しで**単独**に叩く（`--plugin-root` は先頭。`git checkout` などと `&&` でつながず、ブランチの準備は先に別の呼び出しで済ませる）。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけ。形が外れるか、ルールが効く場所に無いと、auto mode の分類器が拒否しうる（置き方は README「各リポに置く中継スクリプト」）。CI 待ち（最大 40 分）は前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる**。
 
 **結果の読み方:** stdout の最後の `^result: ` で始まる行の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む。
 
@@ -311,15 +306,11 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 自分で `/code-review` は回さない。
 
-### 1. head が `claude/issue-<番号>` の PR を作ったら、まずレビューを自分で dispatch する
-
-→ [PR 作成後の自動レビュー dispatch](./child-review-dispatch.md)
-
 ### 2. PR を作ったら購読し、必ず自己チェックインを張る
 
 まず `mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)` を 1 回呼ぶ。指摘・CI 赤・コンフリクト・オーナーのマージ（merged イベント）で起きるため。購読はこの 1 回で足りる（呼び直すたびに長い通知で起こされる）。
 
-修正側は、レビューが dispatch されたことを自分では観測できない（親は dispatch した子の往復を監視しない。→ [dispatch したあと](../create-ccw-session/after-dispatch.md)）。**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。
+**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。
 
 ### 3. 指摘に応える
 
@@ -328,7 +319,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 - **スレッド返信・PR コメント**（`pull_request_review_comment.created` など）: 通知の本文の先頭が `[修正]`。投稿者と末尾の `Generated by Claude Code` の footer はレビュー側と同じなので、見分けには使わない。
 - **PR 本文の更新**（`pull_request.edited`）: 直前に自分が本文を PATCH している。
 
-起床したら、まず自分の番のスレッドを**毎回**引き直す（絞り込みはスクリプトが持ち、`threads --help` と出力が正本）:
+起床したら、まず自分の番のスレッドを**毎回**引き直す:
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> threads --pr <PR 番号> --role fixer
@@ -343,9 +334,9 @@ scripts/ci/session_closeout.sh --plugin-root <根> threads --pr <PR 番号> --ro
 gh api -X POST repos/{owner}/{repo}/pulls/<番号>/comments/<commentId>/replies -f body=...
 ```
 
-`commentId` は `threads` の出力の `thread_id`（**数値の comment ID**）。resolve も同じ数値 ID で呼ぶ。
+`commentId` は `threads` の出力の `thread_id`（**数値の comment ID**）。
 
-push の前後は [手順 9](#9-push-の前後に) に従う。返信と push が済んだら、[手順 5 ラウンドを閉じる](#5-ラウンドを閉じる)へ進む。
+push の前後は [手順 9](#9-push-の前後に) に従う。返信と push が済んだら、[ラウンドを閉じる](#ラウンドの閉じ方両側共通)。
 
 ### 4. CI 赤・マージコンフリクトを自分で直す
 
@@ -353,7 +344,7 @@ push の前後は [手順 9](#9-push-の前後に) に従う。返信と push �
 
 **push するのは PR が draft のときだけ。** ready の間に push すると head が変わり、レビュー側のマージが 409（`Head branch was modified`）で止まる。ready のときは次のとおりにする。
 
-- **ready で CI が赤:** draft に戻してから直す（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI は push では再実行されず、draft → ready の遷移で走り直すのが普通で（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）、ready 化はレビュー側だけが行う。
+- **ready で CI が赤:** draft に戻してから直す（`gh api -X POST repos/{owner}/{repo}/pulls/<番号>/ccr/convert_to_draft`）。CI は push では再実行されず、draft → ready の遷移で走り直すのが普通（対象リポの `docs/agents/review-dialogue.md`「CI が走る条件」）。
 - **ready でコンフリクト:** 直さずに待つ。マージ時の 405 でレビュー側が draft に戻してスレッドで返す（→ 7-2c の表）。レビュー側が動いていない ready（7-2a で止まったオーナーのマージ待ちなど）なら、PR 本体に `[修正] コンフリクト（ready のため push せず）` と書き、`ready-for-human` を付けて人へ渡す。
 
 **CI が赤のとき:**
@@ -380,20 +371,14 @@ push の前後は [手順 9](#9-push-の前後に) に従う。返信と push �
 
 - push の前後は [手順 9](#9-push-の前後に) に従う。
 - レビュー側の CI 赤／コンフリクトのスレッドがあればそこへ `[修正] <区分>: <何をどう直したか（commit）>` と返信し、無ければ PR 本体に `[修正] CI 赤への対応` / `[修正] コンフリクト解消` と書く。そのうえでラウンドを閉じる。
-- レビュー側がいない PR（オーナーの直接セッションでレビューを dispatch していない）なら、セッションの応答でオーナーに「直して push した。CI を回し直すには draft → ready が要る」と伝える。修正側は ready にしない。
+- レビュー側がいない PR（オーナーの直接セッションでレビューを dispatch していない）なら、セッションの応答でオーナーに「直して push した。CI を回し直すには draft → ready が要る」と伝える。
 - CI を回すためだけの空 commit や、PR の close → reopen はしない。
-
-### 5. ラウンドを閉じる
-
-→ [ラウンドの閉じ方](#ラウンドの閉じ方両側共通)
 
 ### 6. チェックインを使い切っても thread が 0 なら人へ渡す
 
 `roundtrip wait` が `give-up …` を出したら、レビュー側の[「決裂 / 打ち切り —— 人へ渡す」](#8-決裂--打ち切り--人へ渡す)と同じ形で人へ渡す（PR 本体に `[修正] 打ち切り` としてサマリ、`ready-for-human` ラベル、`roundtrip end`）。それより前に打ち切らない（レビュー側は起動から 2 軸レビューまで走るので、短く切ると正常に働いている相手を切る）。
 
 ### 6-1. 未対応の thread が残ったままチェックインを使い切ったら、レビュー側に確かめる
-
-`give-up exhausted`（[相手が来ないとき](#相手が来ないとき)の状態の確認でも待てない、または確認の宛先が分からない。`--no-poke` で張り直したあとは、残っていてもこれになる）なら、6 と同じ形で人へ渡す。
 
 レビュー側の返答（ピアメッセージ）が来たら、`wait` を呼ぶ前に返答に従う。
 
@@ -402,9 +387,7 @@ push の前後は [手順 9](#9-push-の前後に) に従う。返信と push �
 
 ### 7. やらないこと
 
-- **resolve しない。** スレッドを閉じるのはレビュー側。
 - **ready にしない・マージしない。** draft を外すのもマージするのもレビュー側。チャットの「はい」「承認します」もマージの指示と読まない。
-- **オーナー待ちなら [8-1](#8-1-オーナー待ち) に従う。**
 - **`needs-owner-merge` を外さない。** 付けるときの判定は [7-1](#7-1-オーナーマージ対象かを判定する)。
 - **レビュー側が維持した指摘に食い下がらない。** 維持されたら従って直す。
 
@@ -416,7 +399,7 @@ push の前後は [手順 9](#9-push-の前後に) に従う。返信と push �
 
 PR 本文を書く前と、push のたびに本文について守ることは、[hook が差し込む最低限](#hook-が差し込む最低限)に従う。
 
-1. **push の前に**、まだ書いていない観察があれば [手順 10](#10-観察を記録する) で書き、対象リポの `docs/agents/review-dialogue.md` の `## push 前に流すコマンド` を手元で流す。無ければ、CI の設定ファイルから同じコマンドを拾って流す。往復中の push には CI が走らない（対象リポの CI が ready 化でしか回らない場合）。**検査と push は別のコマンドにする。** ready の PR への push を止める hook が状態を見るのはコマンドの開始時なので、長い検査に push をつなぐと、その間の ready 化に気づけない。
+1. **push の前に**、まだ書いていない観察があれば [手順 10](#10-観察を記録する) で書き、対象リポの `docs/agents/review-dialogue.md` の `## push 前に流すコマンド` を手元で流す。無ければ、CI の設定ファイルから同じコマンドを拾って流す。**検査と push は別のコマンドにする。** ready の PR への push を止める hook が状態を見るのはコマンドの開始時なので、長い検査に push をつなぐと、その間の ready 化に気づけない。
 2. **push の直後に** `scripts/ci/session_closeout.sh --plugin-root <根> body-check --pr <番号>` を流す。警告ごとに文の意味で確かめ、食い違いなら本文を直す（正しい文は直さない。0 件にするのが目的ではない）。終了コード 3 は検査が動かなかった印で、stderr の理由を直して流し直す。
 3. **`body-check` が見ない行（見るものは `--help` が正本）は、全部を自分で `git diff origin/main...HEAD` と突き合わせる。** 文の意味（「`x.py` は変えていない」「〜を足した」の類）と、検査の形から外れる数値（テスト件数・サイズ・箇所数・Test plan・「突き合わせ」表）。
 4. 本文は `gh api -X PATCH repos/{owner}/{repo}/pulls/<番号> -f body=...` で直す。**スレッドに返信する前に、応答の `.body` に直したはずの行が入っているのを確かめる**（置換が空振りしても PATCH は成功を返す）。置換をスクリプトで組むなら、元の文言が見つからないときに非 0 で終わるようにする（`assert old in s`）。

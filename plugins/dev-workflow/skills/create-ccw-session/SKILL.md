@@ -31,8 +31,6 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 1. 依頼に issue があればそれを使う。無ければ、依頼文を逐語に近く起票する。範囲を足さない。
 2. [手順](#手順)に進む。
 
-**dispatch された子には、この節は当てはまらない。** 最初の依頼が「issue #N / PR #N に取り組む。Skill ツールで〜を発動する」で始まるセッションは子で、頼まれたフローをそのまま実行する。
-
 **親が自分で作業を始めてしまったとき:** 気づいた時点で止める。変更は捨てず PR にし、[`pr-without-issue.md`](./pr-without-issue.md) でレビューを dispatch する。「親が自分で始めた」という観察を、識別子 `parent-started-work` でその PR に記録する（→ [runbook「10. 観察を記録する」](../review-dialogue/runbook.md#10-観察を記録する)）。
 
 ## このスキルが読む、リポ固有の設定
@@ -49,7 +47,7 @@ allowed-tools: Bash(gh api:*), mcp__claude-code-remote__create_session, mcp__cla
 | 同上 | `## source_url` | `create_session` に渡すリポジトリの URL（`https://github.com/<owner>/<repo>` を 1 つ。`dispatch-args` が読む） |
 | `docs/agents/issue-tracker.md`（任意） | — | 課題管理先の owner/repo（ファイルが無ければ `## source_url` の owner/repo） |
 
-ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行`・`## PR を開くフローに足す行`・`docs/agents/issue-tracker.md` は任意**で、無ければ表に書いた扱いで進む。effort 表が空のとき・行が書き損じのときの扱いは [`create-session-args.md`](./create-session-args.md#リポ固有の行)。
+ファイルか見出しが欠けていたら、推測せずユーザーに聞いて止まる（`source_url` を誤ると別のリポで子が走る）。**`## effort 表に足す行`・`## PR を開くフローに足す行`・`docs/agents/issue-tracker.md` は任意**で、無ければ表に書いた扱いで進む。
 
 ## 手順
 
@@ -92,7 +90,7 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<番号> -F body=@body.md
 1. `scripts/ci/session_closeout.sh --plugin-root <根> gate --issue <番号> --flow <フロー語>`（`--flow` は接頭辞なしの語）を `bash` を前置せず叩く。
 2. 結果:
    - `pass`（0）→ 手順 5 へ。
-   - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返す。指定語は聞き返し、親の案は語を選び直す。**近い語に読み替えない。** `spec-issue` はオーナーが「このまま dispatch する」と明示したときだけ `--allow-spec`、`duplicate-session` はそのセッションの id と状態を示して「引き継ぐ・止めて新しく立てる・そのまま進める」を聞き、「そのまま進める」のときだけ `--allow-duplicate` で流し直す（`--cursor` なし）。
+   - `stop <コード> <理由>`（4）→ dispatch せず、理由をそのまま返して従う。フロー語が親の案なら、聞き返さずに語を選び直す。`duplicate-session` はそのセッションの状態も示して聞き、「そのまま進める」のときだけ `--allow-duplicate` を付ける。`--allow-…` を付けた流し直しは `--cursor` なし。
    - 1（`次:` 行があれば従う）、中継が無い・失敗 → dispatch せず人へ渡す。
 
 ## 承認

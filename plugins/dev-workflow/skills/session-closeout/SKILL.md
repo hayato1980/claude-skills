@@ -25,36 +25,19 @@ allowed-tools: Skill(dev-workflow:create-ccw-session), mcp__claude-code-remote__
 scripts/ci/session_closeout.sh --plugin-root <根> [--issue NNN ...] [--pr NNN ...] [--repo owner/repo] [--format json]
 ```
 
-- 終了コード 0 で判定の表が出る。1 は人へ渡す（stderr に理由。`次:` 行があれば従う）
-- 全ページを読む。ただし**アーカイブ済みの行が末尾から 200 件続いたら打ち切る**（一覧は新しい順）。打ち切りは出力に「打ち切り: …」と出る（json は `truncated_after_archived_sessions`）。件数は固定
-- 役割（レビュー側 / 修正側）は、`get_session` の `revision` が `claude/issue-<番号>` そのものかで決める（`list_sessions` の行には無いので、スクリプトが `call` 行で頼む）。フロー語のタグでは決めない
-- 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（どちらかを渡したら、渡していない側の種類は対象にしない）。対象のリポは `git remote origin` から読む（`--repo` で上書き）。自分自身は `CLAUDE_CODE_REMOTE_SESSION_ID` から除外する（`--self-id` で上書き）
-- 出力は束ごとの 1 行（判定・理由・issue と PR の状態・セッションの役割と `status_bucket`）と、対象外にしたセッションの理由。この行を承認表（手順 5）の下書きにする
-- GitHub は `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で REST を直接読む。許可ルール `Bash(scripts/ci/session_closeout.sh*)` が無いと止まる（導入は README「各リポに置く中継スクリプト」）
+- 終了コード 1 は人へ渡す（stderr に理由。`次:` 行があれば従う）
+- 許可ルール `Bash(scripts/ci/session_closeout.sh*)` が無いと止まる（導入は README「各リポに置く中継スクリプト」）
+- 引数の issue 番号は `--issue`、`PR#<番号>` は `--pr` で渡す（どちらかを渡したら、渡していない側の種類は対象にしない）
+- 出力の束ごとの行と、対象外にしたセッションの理由を、承認表（手順 5）の下書きにする
 
-束ね方:
+判定の規則は [`judge.py`](../../scripts/session_closeout/judge.py) が持つ。判定ごとにすること:
 
-- `issue-<番号>` タグで束ねる。同じ番号の修正側とレビュー側は**1 つの束**
-- `pr-<番号>` タグ（issue を持たない PR のレビュー dispatch）は **PR 束**として別に束ねる。判定は PR の state だけで行う（open / draft は未了、merged と未マージの closed は終了。「残作業の候補」は出さない）。レビュー側は `revision` が PR の head ブランチ名のもの
-- PR は head `claude/issue-<番号>`（`state=all`）で引き、下の 2 つの表を当てる
-
-先に下の 2 行を当てる。どれかに当たればその判定で確定する。
-
-| 判定 | 条件 | この後 |
-|---|---|---|
-| **未了** | PR が open（draft を含む）／`status_bucket` が `working`／オーナーへの質問に答えが付いていない | 何もしない。承認表には「残す」として理由だけ載せる |
-| **要確認** | `status_bucket` が `failed` か `blocked` | アーカイブしない。承認表で状況を書いてオーナーに判断を仰ぐ |
-
-どちらにも当たらなければ、PR と issue の状態の組で決める。
-
-| PR | issue | 判定 | この後 |
-|---|---|---|---|
-| merged | closed | **終了** | 手順 3 へ |
-| merged | open | **終了** | 手順 3 へ。issue そのものを手順 4 の候補に入れる（残作業があれば dispatch し、無ければクローズを提案する行を承認表に置く） |
-| closed（未マージ） | closed | **終了** | 手順 3 へ（見送りや重複で閉じたもの） |
-| closed（未マージ） | open | **要確認** | 作業を捨てたのか、作り直す途中なのかを会話から書き出して判断を仰ぐ |
-| 無し | closed | **終了** | 手順 3 へ（grilling・research などで閉じたもの） |
-| 無し | open | スクリプトは **会話で判定** を返す。最後のターンで成果（結論・調査結果）を出し切っていれば **終了**、読み取れなければ **要確認** | 終了なら手順 3 へ。issue は手順 4 の候補に入れる |
+| 判定 | この後 |
+|---|---|
+| **未了** | 何もしない。承認表には「残す」として理由だけ載せる |
+| **要確認** | アーカイブしない。承認表で状況を書いてオーナーに判断を仰ぐ。未マージで closed の PR と open の issue の組なら、作業を捨てたのか、作り直す途中なのかを会話から書き出す |
+| **終了** | 手順 3 へ。issue が open なら、issue そのものを手順 4 の候補に入れる（残作業があれば dispatch し、無ければクローズを提案する行を承認表に置く） |
+| **会話で判定** | 最後のターンで成果（結論・調査結果）を出し切っていれば **終了**、読み取れなければ **要確認** |
 
 「オーナーへの質問に答えが付いていない」だけは会話を読まないと分からないので、スクリプトは見ない（手順 3）。
 
@@ -85,20 +68,10 @@ mcp__claude-code-remote__list_events(session_id=<id>, kinds=["user", "assistant"
 1. **コメント**（書き方は [`landing.md`](./landing.md)「4. 書き込む」）
 2. **起票**（書き方は同上）。採番された番号を、その issue を指す dispatch 行に入れる
 3. **dispatch**（`mcp__claude-code-remote__create_session`）。issue の番号が決まってから [`dispatch-args`](../create-ccw-session/create-session-args.md#create_session-の引数) を流し、`do` 行の引数のまま呼ぶ
-4. **アーカイブ**（`mcp__claude-code-remote__archive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
+4. **アーカイブ**（`mcp__claude-code-remote__archive_session`。戻すときは `unarchive_session`）。**束の行がすべて成功したときだけ**行う。どれかが失敗した束はアーカイブせず、失敗した行と一緒に報告する
 
 アーカイブを最後に回すのは、コンテナが解放されて取りこぼした知見を拾い直せなくなるため。
 
 ### 7. 報告する
 
 実行した行ごとに結果を 1 行で返す（起票した issue の URL、dispatch したセッションの `session_id`、アーカイブしたセッション）。未了・要確認として残した束は、理由と一緒に並べる。dispatch したセッションの監視はしない（→ `create-ccw-session` の手順 7）。
-
----
-
-## 使うツール
-
-| やること | ツール |
-|---|---|
-| issue・PR を読む | `gh api repos/{owner}/{repo}/issues/<番号>`、`pulls`、`pulls/<番号>`、`gh api -X GET search/issues` |
-| 着地させる | `gh api repos/{owner}/{repo}/issues/<番号>/comments`（コメント）、`issues`（起票）、`issues/<番号>/labels`（ラベル） |
-| 片付ける | `archive_session`（戻すときは `unarchive_session`） |

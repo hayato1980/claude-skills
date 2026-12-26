@@ -11,7 +11,7 @@
 scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --pr <PR番号> --flow review-dialogue [--tag <第3要素>]
 ```
 
-`<根>` はプラグインの根の絶対パス。出力の引数は書き足さず、そのまま呼ぶ（読み替えの指示も足さない）。
+出力の引数は書き足さず、そのまま呼ぶ（読み替えの指示も足さない）。
 
 **修正側はこのセッション自身**（役割は PR に対する立場に宿る）。`create_session` の前に、自分へ `pr-<PR番号>` タグを付ける。自分の id は `get_session()`（`session_id` 省略）で読む:
 
