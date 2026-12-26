@@ -210,8 +210,10 @@ class TestHooksJson:
     def test_registers_all_hooks_via_plugin_root(self) -> None:
         cfg = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
         submit = cfg["UserPromptSubmit"][0]["hooks"][0]["command"]
+        pre = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PreToolUse"]}
         post = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PostToolUse"]}
         assert submit == "${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh"
+        assert pre == {"Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/guard-ready-push.sh"}
         assert post == {
             "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
             "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",

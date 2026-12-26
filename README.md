@@ -7,7 +7,7 @@
 
 | プラグイン | 中身 |
 |---|---|
-| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 7 本（`pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions` / `trim-list-events` / `record-dispatch`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
+| `dev-workflow` | プロジェクト非依存の開発ワークフロー。スキル 6 本（`issue-inventory` / `review-dialogue` / `create-ccw-session` / `ready-merge` / `session-closeout` / `retro-closeout`）と hook 8 本（`guard-ready-push` / `pr-review-dispatch` / `tdd-seam-policy` / `deny-mattpocock-implement` / `update-plugins` / `trim-list-sessions` / `trim-list-events` / `record-dispatch`）、マージゲートのスクリプト（`ready_wait_merge.sh` / `judge_gate_checks.sh`） |
 
 ## 導入する
 
@@ -34,7 +34,7 @@
 
   Setup script はスナップショットを作るときにしか走らないので、**このリポジトリへの変更はすぐには届かない**（Setup script・許可ホストの変更か、約7日の期限切れで作り直されたとき）。そこでプラグイン自身が SessionStart hook（`update-plugins`）で `marketplace update` → `plugin update` を走らせ、終わるのを最大 30 秒待つ（`DEV_WORKFLOW_PLUGIN_UPDATE_WAIT` で変える。ログは `/tmp/dev-workflow-plugin-update.log`）。待てたら、読み込み済みの版（`CLAUDE_PLUGIN_ROOT`）と更新後の `installPath` を比べ、`installPath` の版が後に取り込まれたものなら、新しい版のスキルを読むよう文脈で知らせる（前後が分からなければ、違うことだけを知らせる。compact のときも、更新せずに比べて知らせ直す）。待ちきれなければ更新は背景で続き、次の claude プロセスから効く（このセッションには、次の `dev-workflow:*` の発動で知らせる）。セッションの途中で main が進む分は、`dev-workflow:*` のスキルの発動で拾う（`Skill` に登録済みの hook が呼ぶ）: 同じように版を比べて知らせ、更新を背景で走らせる（待たないので、その結果を知らせるのは次の発動）。同じ版の知らせはセッションにつき 1 回で、さらに新しい版が入れば、前の版は無効と言って知らせ直す（→ [判断 0020](./docs/decisions/0020-plugin-update-hook-waits-and-reports-stale-version.md)）。更新するのは `startup` と `dev-workflow:*` の発動のときで、`marketplace add` / `install` はしない（初回の導入は上の Setup script）。更新を止めるには環境変数 `DEV_WORKFLOW_SKIP_PLUGIN_UPDATE=1`（版の食い違いの通知も止まる。dispatch の規則は止まらない）。
 - **hook は中継で最新の版の本体を呼ぶ。** hook のプロセスは起動時の版のまま動くので、`hooks.json` が指す `hooks/<名前>.sh` は薄い中継にして、`installed_plugins.json` の `dev-workflow@hayato` の `installPath` にある `hooks/impl/<名前>.sh`（本体）を `exec` する。新しい版の場所が引けない・その版に本体が無い・`jq` が無いときは、同じ版の本体を呼ぶ。中継は古い版に残り続けるので**変えない**（ロジックは `hooks/impl/` に書く）。本体は `CLAUDE_PLUGIN_ROOT` を使わず、自分の置き場所から周りのファイルを探す。
-  - **中継で直らないもの:** `hooks.json` への新しい登録は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は採らない（呼び出しのたびにシェルを起動する）。例外は `Bash` の PostToolUse（`pr-review-dispatch`）の 1 つだけ: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。`pulls` を含まない入力は本体が `jq` を起動する前に捨てる。この登録が効くまでの穴は、`Skill` の登録の本体が保険で埋める。
+  - **中継で直らないもの:** `hooks.json` への新しい登録は、プロセスの起動時に決まるので、スナップショットが作り直されるまで効かない。新しい挙動は、既にある登録の本体を広げて足す。すべてのツール呼び出しで動く汎用の登録は採らない（呼び出しのたびにシェルを起動する）。例外は `Bash` の 2 つだけ。PostToolUse（`pr-review-dispatch`）: GitHub MCP が使えない環境では PR を `gh api` で作るので、Bash を見ないとレビュー dispatch が抜ける。`pulls` を含まない入力は本体が `jq` を起動する前に捨てる。この登録が効くまでの穴は、`Skill` の登録の本体が保険で埋める。PreToolUse（`guard-ready-push`）: ready の PR への `git push` は、実行の前にしか止められない。`git` と `push` を含まない入力は本体が python を起動する前に通す。
 - ローカルは `/plugin marketplace update hayato` で更新する。
 - `plugin.json` に `version` をあえて書かない（書くと版を上げ忘れた変更が配られない。無ければコミット単位で更新される）。
 
