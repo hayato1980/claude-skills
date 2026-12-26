@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from session_closeout import results
-from shell_calls import Call, calls, moved
+from shell_calls import Call, calls, resolved
 
 MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
@@ -108,14 +108,17 @@ class _Creation:
 
 
 def _creation_in(command: str, cwd: str) -> _Creation | None:
-    """`gh api …/pulls` の呼び出しのうち、作成の最初のもの。作成が無く、作成でない呼び出しだけ読めたときはその 1 件（`is_creation` が偽）。読めなければ None。引用が閉じていなければ ValueError。"""
-    seen: _Creation | None = None  # 読めたが作成でない呼び出し（GET・`--jq` 付きなど）
+    """`gh api …/pulls` の呼び出しのうち、作成の最初のもの。作成が無いときは、コマンドのエンドポイントが全部読めた呼び出しのものなら
+    その 1 件目（`is_creation` が偽）、読めていないエンドポイントが残れば None。引用が閉じていなければ ValueError。"""
+    others: list[_Creation] = []  # 読めたが作成でない呼び出し（GET・`--jq` 付きなど）
     for call in calls(command, "gh", cwd):
         if call.args[:1] == ["api"] and (read := _read_call(call)):
             if read.is_creation:
                 return read
-            seen = seen or read
-    return seen
+            others.append(read)
+    if len(_ENDPOINT_IN_TEXT.findall(command)) > len(others):
+        return None
+    return others[0] if others else None
 
 
 def _flag(arg: str) -> tuple[str, str | None]:
@@ -171,7 +174,7 @@ def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str |
     if target == "-":
         pattern = re.compile(rf'"{name}"\s*:\s*"((?:[^"\\]|\\.)*)"')
         return next((_loads(f'"{m.group(1)}"') or m.group(1) for body in creation.bodies if (m := pattern.search(body))), None)
-    path = moved(creation.directory, target)
+    path = resolved(creation.directory, target)
     text = None if path is None else read_file(path)
     return extract(_loads(text)) if text is not None else None
 

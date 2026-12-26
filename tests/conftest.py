@@ -35,6 +35,7 @@ UNREADABLE_REMOTE_URLS = ("widgets-only", "/widgets-only/")
 
 
 # コマンドを包む形（`{}` に呼び出しが入る）。PR 作成の検出と push の検出は同じ読み取りを使うので、両側のテストがこの表を使う。
+# 両側で読む包み方はここへ足す。push に固有の形は、test_guard_ready_push_hook.py の表へ足す。
 SHELL_WRAPPINGS = (
     pytest.param("{}", id="bare"),
     pytest.param("cd . && {}", id="cd"),

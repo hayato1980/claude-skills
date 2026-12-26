@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from session_closeout.bundles import issue_of, repo_from_remote_url
 from session_closeout.github import from_env
-from shell_calls import calls, moved
+from shell_calls import calls, resolved
 
 # 値を次の語で取るオプション。
 _GIT_VALUE_OPTIONS = frozenset({"-c", "--git-dir", "--work-tree", "--namespace", "--config-env"})
@@ -39,7 +39,7 @@ def _pushes(command: str, cwd: str) -> Iterator[Push]:
         here, args, i = call.directory, call.args, 0
         while i < len(args) and args[i].startswith("-"):
             if args[i] == "-C" and i + 1 < len(args):
-                here = moved(here, args[i + 1])
+                here = resolved(here, args[i + 1])
                 i += 1
             elif args[i] in _GIT_VALUE_OPTIONS:
                 i += 1

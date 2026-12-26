@@ -1,7 +1,8 @@
 """シェルのコマンド文字列から、あるプログラムの呼び出しを読み取る。
 
 コマンドは実行せず、字面から読む。heredoc・引用・コメント・行継続・前置きの語・サブシェル・コマンド置換 `$(…)`・`cd` の規則は、
-このモジュールだけが持つ。バッククォートの置換、`bash -c '…'` の中、`case` の枝は読まない。
+このモジュールだけが持つ。バッククォートの置換と `bash -c '…'` の中は読まない。`case` は構文として扱わない
+（枝の `)` は、区切りか `$(` の閉じとして読む）。
 """
 
 from __future__ import annotations
@@ -12,7 +13,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 # 閉じる行が後ろにあるものだけを heredoc と読む（`$((1<<N))` などのシフトは違う）。
-_HEREDOC = re.compile(r"<<-?[ \t]*\\?(['\"]?)([A-Za-z_]\w*)\1")
+# 区切りの語は、引用付きなら引用の中身の全部、引用なしなら空白と記号の手前まで。
+_HEREDOC = re.compile(r"""<<-?[ \t]*(?:(['"])(?P<quoted>.+?)\1|\\?(?P<bare>[A-Za-z_][^\s;&|<>()'"`]*))""")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=.*", re.DOTALL)
 # コマンドの前に置ける語。続く語がコマンドになる。
 _KEYWORDS = frozenset({"!", "{", "if", "then", "elif", "else", "while", "until", "do"})
@@ -27,8 +29,8 @@ class Call:
     heredocs: list[str] = field(default_factory=list)  # この呼び出し（とパイプの上流）が開いた heredoc の本文
 
 
-def moved(directory: str | None, path: str) -> str | None:
-    """`directory` から `path` へ移った先。変数などで字面から決まらなければ None。"""
+def resolved(directory: str | None, path: str) -> str | None:
+    """作業ディレクトリ `directory` から見た `path`。変数などで字面から決まらなければ None。"""
     if "$" in path or "`" in path or path == "-":
         return None
     path = os.path.expanduser(path)
@@ -51,13 +53,20 @@ def calls(command: str, program: str, cwd: str) -> Iterator[Call]:
         raise error
 
 
+@dataclass(frozen=True)
+class _Cwd:
+    """`cd`・`pushd` で変わる状態。サブシェルに入るときは控えて、出るときに戻す。"""
+
+    directory: str | None
+    pushed: tuple[str | None, ...] = ()  # pushd で積んだディレクトリ
+
+
 class _Parser:
     def __init__(self, text: str, program: str, cwd: str) -> None:
         self.text = text
         self.program = program
         self.found: list[Call] = []
-        self.directory: str | None = cwd
-        self.pushed: list[str | None] = []  # pushd で積んだディレクトリ
+        self.cwd = _Cwd(cwd)
         self.pending: list[tuple[str, list[str]]] = []  # 本文をまだ読んでいない heredoc の (区切りの語, 本文の置き場)
 
     def commands(self, i: int, *, substitution: bool) -> int:
@@ -68,7 +77,7 @@ class _Parser:
         redirected = False  # 次の語はリダイレクト先
         heredocs: list[str] = []  # いまのパイプラインの heredoc の本文
         piped = False  # 直前の区切りが `|`
-        subshells: list[tuple[str | None, list[str | None]]] = []  # サブシェルに入る前の状態
+        subshells: list[_Cwd] = []  # サブシェルに入る前の状態
 
         def add(part: str) -> None:
             nonlocal word
@@ -91,8 +100,8 @@ class _Parser:
             elif c == '"':
                 value, i = self.double_quoted(i)
                 add(value)
-            elif text.startswith("$(", i):
-                end = self.substitution(i)
+            elif text.startswith(("$(", "${"), i):
+                end = self.substitution(i) if text[i + 1] == "(" else self.expansion(i)
                 add(text[i:end + 1])
                 i = end
             elif c == "\\":
@@ -118,23 +127,29 @@ class _Parser:
                 end_word()
                 redirected = False
                 pipe = c == "|" and text[i + 1:i + 2] != "|" and text[i - 1:i] != "|"
+                background = c == "&" and text[i + 1:i + 2] != "&" and text[i - 1:i] not in ("&", "|")
                 ran = bool(words)
                 if words:
+                    before = self.cwd
                     self.command(words, heredocs)
                     words = []
+                    if pipe or piped or background:  # パイプと `&` のコマンドはサブシェルで動く
+                        self.cwd = before
                 if c == "\n":
                     i = self.bodies(i)
                     if ran or not piped:  # `a |` の後の改行は、パイプが次の行へ続く
                         heredocs, piped = [], False
                 elif pipe:
                     piped = True
+                    if text[i + 1:i + 2] == "&":  # `|&` は 1 つの区切り
+                        i += 1
                 else:
                     heredocs, piped = [], False
                 if c == "(":
-                    subshells.append((self.directory, list(self.pushed)))
+                    subshells.append(self.cwd)
                 elif c == ")":
                     if subshells:
-                        self.directory, self.pushed = subshells.pop()
+                        self.cwd = subshells.pop()
                     elif substitution:
                         return i
             else:
@@ -149,10 +164,30 @@ class _Parser:
 
     def substitution(self, i: int) -> int:
         """位置 `i` の `$(…)` の中を読み、対応する `)` の位置を返す。中の `cd` は外へ持ち出さない。"""
-        outer = self.directory, list(self.pushed)
+        outer = self.cwd
         end = self.commands(i + 2, substitution=True)
-        self.directory, self.pushed = outer
+        self.cwd = outer
         return end
+
+    def expansion(self, i: int) -> int:
+        """位置 `i` の `${…}` を閉じる `}` の位置。中の括弧や記号はコマンドの区切りではない。中の `$(…)` はコマンドとして読む。"""
+        text = self.text
+        j = i + 2
+        while j < len(text):
+            if text[j] == "}":
+                return j
+            if text[j] == "\\":
+                j += 1
+            elif text[j] == "'":
+                j = self.single_quoted(j)
+            elif text[j] == '"':
+                j = self.double_quoted(j)[1]
+            elif text.startswith("$(", j):
+                j = self.substitution(j)
+            elif text.startswith("${", j):
+                j = self.expansion(j)
+            j += 1
+        raise ValueError("コマンドの `${` が閉じていません")
 
     def single_quoted(self, i: int) -> int:
         """位置 `i` の `'…'` か `$'…'` を閉じる `'` の位置。`$'…'` だけはバックスラッシュが次の字を逃がす。"""
@@ -189,9 +224,10 @@ class _Parser:
     def heredoc(self, i: int, sink: list[str]) -> int | None:
         """位置 `i` が heredoc の演算子なら本文を待つ列に加え、区切りの語の次の位置を返す。違えば None。"""
         m = _HEREDOC.match(self.text, i)
-        if not m or m.group(2) not in (line.strip() for line in self.text[m.end():].split("\n")[1:]):
+        delimiter = m and (m["quoted"] or m["bare"])
+        if not delimiter or delimiter not in (line.strip() for line in self.text[m.end():].split("\n")[1:]):
             return None
-        self.pending.append((m.group(2), sink))
+        self.pending.append((delimiter, sink))
         return m.end()
 
     def bodies(self, newline: int) -> int:
@@ -221,11 +257,11 @@ class _Parser:
         if not rest:
             return
         if rest[0] == "popd":
-            self.directory = self.pushed.pop() if self.pushed else None
+            *pushed, directory = self.cwd.pushed or (None,)
+            self.cwd = _Cwd(directory, tuple(pushed))
         elif rest[0] in ("cd", "pushd"):
             paths = [w for w in rest[1:] if w == "-" or not w.startswith("-")]
-            if rest[0] == "pushd":
-                self.pushed.append(self.directory)
-            self.directory = moved(self.directory, paths[0] if paths else "~")
+            pushed = self.cwd.pushed + ((self.cwd.directory,) if rest[0] == "pushd" else ())
+            self.cwd = _Cwd(resolved(self.cwd.directory, paths[0] if paths else "~"), pushed)
         elif os.path.basename(rest[0]) == self.program:
-            self.found.append(Call(rest[1:], self.directory, heredocs))
+            self.found.append(Call(rest[1:], self.cwd.directory, heredocs))

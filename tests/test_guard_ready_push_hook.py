@@ -90,7 +90,7 @@ def test_a_push_without_a_ready_open_pr_passes_quietly(repo: Path, pulls: list[d
     "command",
     ["ls -la", "git status", "git log --grep=push", 'echo "git push"', 'git commit -m "docs: git push の前に draft を確かめる"',
      "git stash push", "git help push", "true # git push", "cat <<'EOF' > note.md\ngit push\nEOF",
-     """git commit -m "$(cat <<'EOF'\ngit push\nEOF\n)\""""],
+     """git commit -m "$(cat <<'EOF'\ngit push\nEOF\n)\"""", "cat > note.md <<'PR-BODY'\ngit push\nPR-BODY"],
 )
 def test_a_command_that_does_not_push_reads_nothing(repo: Path, command: str) -> None:
     with guarded(repo, command, [READY]) as (proc, seen):
@@ -133,6 +133,7 @@ def test_a_command_that_does_not_push_reads_nothing(repo: Path, command: str) ->
         "env -u GITHUB_TOKEN git push",
         "time -p git push",
         "timeout 60 /usr/bin/git push",
+        "t=$(echo ${title%%(*}); git push",
         "nice -n 10 git push",
     ],
 )
@@ -185,6 +186,14 @@ def test_popd_goes_back_to_the_directory_before_pushd(tmp_path: Path, repo: Path
     with guarded(other, f"pushd {repo} && ls; popd; git push", [READY]) as (proc, seen):
         pass
     assert (proc.returncode, proc.stderr, seen) == (0, "", [])
+
+
+@pytest.mark.parametrize("command", ["cd {other} | cat; git push", "true | cd {other}; git push", "cd {other} & git push"])
+def test_a_cd_in_a_pipeline_or_in_the_background_does_not_move_the_push(tmp_path: Path, repo: Path, command: str) -> None:
+    other = make_repo(tmp_path / "other", "main")
+    with guarded(repo, command.format(other=other), [READY]) as (proc, _seen):
+        pass
+    assert proc.returncode == 2, proc.stderr
 
 
 def test_a_cd_inside_a_subshell_does_not_move_the_push_outside_it(tmp_path: Path, repo: Path) -> None:

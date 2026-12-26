@@ -168,6 +168,35 @@ class TestWrappedCall:
         cmd = """cat <<'EOF' | gh api repos/o/r/pulls --input -\n{"head": "claude/issue-672"}\nEOF"""
         assert head_of(bash(cmd)) == "claude/issue-672"
 
+    @pytest.mark.parametrize(
+        "rest",
+        [
+            '[ "$existing" = 0 ] && curl -sS -X POST https://api.github.com/repos/o/r/pulls -d @b.json',
+            "python3 - <<'PY'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls', '--input', 'b.json'])\nPY",
+        ],
+        ids=["curl", "python"],
+    )
+    def test_a_check_before_a_creation_the_command_line_cannot_be_read_from_does_not_hide_it(self, rest: str) -> None:
+        cmd = 'existing="$(gh api "repos/o/r/pulls?head=o:claude/issue-5&state=open" --jq length)"\n' + rest
+        pr = json.dumps({"number": 9, "html_url": "u", "head": {"ref": "claude/issue-5"}})
+        assert bash(cmd, {"stdout": pr}) == PrCreation(head="claude/issue-5")
+
+    @pytest.mark.parametrize("delimiter", ["PR-BODY", "'PR-BODY'", '"PR BODY"', "\\PR.1"])
+    def test_a_heredoc_delimiter_with_punctuation_is_read(self, delimiter: str) -> None:
+        closing = delimiter.strip("'\"\\")
+        mention = f"cat > note.md <<{delimiter}\ngh api repos/o/r/pulls -f head=claude/issue-5\n{closing}"
+        assert bash(mention) is None
+        create = f'gh api repos/o/r/pulls --input - <<{delimiter}\n{{"head": "claude/issue-5"}}\n{closing}'
+        assert head_of(bash(create)) == "claude/issue-5"
+
+    def test_a_heredoc_piped_with_stderr_into_the_call_gives_the_head(self) -> None:
+        cmd = """cat <<EOF |& gh api repos/o/r/pulls --input -\n{"head": "claude/issue-5"}\nEOF"""
+        assert head_of(bash(cmd)) == "claude/issue-5"
+
+    def test_a_parenthesis_inside_a_parameter_expansion_does_not_open_a_subshell(self) -> None:
+        cmd = "t=$(echo ${title%%(*}); gh api repos/o/r/pulls -f head=claude/issue-5"
+        assert head_of(bash(cmd)) == "claude/issue-5"
+
 
 class TestInputFileDirectory:
     FILES = {"/work/pr.json": json.dumps({"head": "claude/issue-1"}), "/work/sub/pr.json": json.dumps({"head": "claude/issue-2"})}
@@ -178,6 +207,9 @@ class TestInputFileDirectory:
             ("cd sub && gh api repos/o/r/pulls --input pr.json", "claude/issue-2"),
             ("(cd sub); gh api repos/o/r/pulls --input pr.json", "claude/issue-1"),
             ('x="$(cd sub && pwd)"; gh api repos/o/r/pulls --input pr.json', "claude/issue-1"),
+            ("cd sub | cat; gh api repos/o/r/pulls --input pr.json", "claude/issue-1"),
+            ("true | cd sub; gh api repos/o/r/pulls --input pr.json", "claude/issue-1"),
+            ("cd sub & gh api repos/o/r/pulls --input pr.json", "claude/issue-1"),
         ],
     )
     def test_a_relative_input_file_is_read_from_the_directory_the_call_runs_in(self, cmd: str, head: str) -> None:
