@@ -85,6 +85,15 @@ closed issue・merged PR は、手順 1 で決めた操作手段で引く。ク�
 
 main の `docs/observations/`、手順 3 で除外した open の `observation` issue、オーナーが名指ししたほかのリポの、どれか 1 つでもあれば、[`observations.md`](./observations.md) に従って案を出す。無ければ飛ばす。
 
+### 6c. 自動で起票された issue の当たり外れを数える
+
+`retro-auto` は、[`retro-closeout`](../retro-closeout/SKILL.md) が承認なしで起票した issue に付くラベル。不要（`not_planned`・重複）で閉じた割合を出す。全 100 件と出たら `page` を進めて足し、0 件なら飛ばす。
+
+```bash
+gh api -X GET repos/{owner}/{repo}/issues -f labels=retro-auto -f state=all -f per_page=100 -f page=1 \
+  --jq '"全 \(length) 件、不要 \(map(select(.state == "closed" and (.state_reason == "not_planned" or .state_reason == "duplicate" or any(.labels[]; .name == "duplicate")))) | length) 件"'
+```
+
 ### 7. 出力する
 
 次の 2 セクションで出力し、**まとめて 1 回**ユーザーに承認を求める。承認されたぶんだけ、下の「2. 書き込み提案」を実行する。承認前に書き込みをしない。tracker へ書くコメントの署名・定型（attribution footer 等）は `docs/agents/issue-tracker.md` に従い、無ければ実行環境の既定の署名に従う。
@@ -98,6 +107,7 @@ main の `docs/observations/`、手順 3 で除外した open の `observation` 
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
    観察: 格上げ（起票）/ 減衰 / 移行 / 識別子の統一（ファイルの変更は 1 本の PR）
    末尾: 現在 deferred が N 件、観察の識別子が M 件、observation の issue が K 件（手順 3 で除外した他のラベルも同様に件数を出す）
+         retro-auto は N 件中 M 件（P%）が不要で閉じた。多ければ、起票を承認制に戻すかを決めてください   ← 手順 6c が 0 件なら出さない
 ```
 
 ---
