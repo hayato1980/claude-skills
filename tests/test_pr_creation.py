@@ -14,6 +14,8 @@ from pathlib import Path
 from conftest import PLUGIN, SHELL_WRAPPINGS
 
 from pr_creation import PrCreation, detect, issue_of, render
+from session_closeout.judge import IssueState, PullSummary
+from stub_github import StubGitHub, pull_of
 
 CWD = "/work"
 
@@ -37,7 +39,7 @@ def head_of(result: PrCreation | None) -> str | None:
 
 class TestMcpCreate:
     def test_head_comes_from_the_tool_input(self) -> None:
-        assert mcp("claude/issue-1429") == PrCreation(head="claude/issue-1429")
+        assert mcp("claude/issue-1429") == PrCreation(head="claude/issue-1429", repo="o/r")
 
     @pytest.mark.parametrize(
         "response",
@@ -53,7 +55,7 @@ class TestMcpCreate:
 
     @pytest.mark.parametrize("response", [None, {"id": 1, "url": "u"}, "not json", []])
     def test_a_creation_without_a_readable_head_is_still_a_creation(self, response: object) -> None:
-        assert mcp(None, response) == PrCreation(head=None)
+        assert mcp(None, response) == PrCreation(head=None, repo="o/r")
 
     def test_other_tools_are_not_creations(self) -> None:
         assert detect("Read", {"file_path": "x"}, None, cwd=CWD, read_file=lambda p: None) is None
@@ -179,7 +181,7 @@ class TestWrappedCall:
     def test_a_check_before_a_creation_the_command_line_cannot_be_read_from_does_not_hide_it(self, rest: str) -> None:
         cmd = 'existing="$(gh api "repos/o/r/pulls?head=o:claude/issue-5&state=open" --jq length)"\n' + rest
         pr = json.dumps({"number": 9, "html_url": "u", "head": {"ref": "claude/issue-5"}})
-        assert bash(cmd, {"stdout": pr}) == PrCreation(head="claude/issue-5")
+        assert bash(cmd, {"stdout": pr}) == PrCreation(head="claude/issue-5", repo="o/r", number=9)
 
     @pytest.mark.parametrize("delimiter", ["PR-BODY", "'PR-BODY'", '"PR BODY"', "\\PR.1"])
     def test_a_heredoc_delimiter_with_punctuation_is_read(self, delimiter: str) -> None:
@@ -217,7 +219,7 @@ class TestInputFileDirectory:
 
     def test_an_unknown_directory_leaves_the_head_to_the_response(self) -> None:
         cmd = 'cd "$DIR" && gh api repos/o/r/pulls --input pr.json'
-        assert bash(cmd, files=self.FILES) == PrCreation(head=None)
+        assert bash(cmd, files=self.FILES) == PrCreation(head=None, repo="o/r")
         pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
         assert head_of(bash(cmd, {"stdout": pr}, files=self.FILES)) == "claude/issue-76"
 
@@ -232,7 +234,7 @@ class TestHeadSources:
         assert head_of(bash("gh api repos/o/r/pulls --input=/x/pr.json", files=files)) == "claude/issue-75"
 
     def test_an_unreadable_input_file_falls_back_to_the_response(self) -> None:
-        assert bash("gh api repos/o/r/pulls --input missing.json") == PrCreation(head=None)
+        assert bash("gh api repos/o/r/pulls --input missing.json") == PrCreation(head=None, repo="o/r")
 
     @pytest.mark.parametrize(
         "cmd",
@@ -250,13 +252,13 @@ class TestHeadSources:
     @pytest.mark.parametrize("head", ["$BR", "${BR}", "`git branch --show-current`", "claude/issue-$N"])
     def test_a_variable_head_in_a_heredoc_body_is_unreadable(self, head: str) -> None:
         cmd = f'gh api repos/o/r/pulls --input - <<EOF\n{{"head": "{head}"}}\nEOF'
-        assert bash(cmd) == PrCreation(head=None)
+        assert bash(cmd) == PrCreation(head=None, repo="o/r")
         pr = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
         assert head_of(bash(cmd, {"stdout": pr})) == "claude/issue-76"
 
     def test_a_variable_head_in_the_input_file_is_unreadable(self) -> None:
         files = {"/work/pr.json": json.dumps({"head": "$BR"})}
-        assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None)
+        assert bash("gh api repos/o/r/pulls --input pr.json", files=files) == PrCreation(head=None, repo="o/r")
 
     PR_JSON = json.dumps({"number": 5, "head": {"ref": "claude/issue-76"}})
 
@@ -269,7 +271,7 @@ class TestHeadSources:
         ],
     )
     def test_a_call_the_command_line_cannot_be_read_from_is_read_when_the_response_is_the_created_pr(self, cmd: str) -> None:
-        assert bash(cmd, {"stdout": self.PR_JSON}) == PrCreation(head="claude/issue-76")
+        assert bash(cmd, {"stdout": self.PR_JSON}) == PrCreation(head="claude/issue-76", repo="o/r", number=5)
 
     @pytest.mark.parametrize(
         "response",
@@ -302,7 +304,7 @@ class TestHeadSources:
 
     def test_a_created_pr_in_a_wrapper_delivered_as_a_string_is_read(self) -> None:
         cmd = "python - <<'EOF2'\nsubprocess.run(['gh', 'api', 'repos/o/r/pulls'])\nEOF2"
-        assert bash(cmd, json.dumps({"stdout": self.PR_JSON})) == PrCreation(head="claude/issue-76")
+        assert bash(cmd, json.dumps({"stdout": self.PR_JSON})) == PrCreation(head="claude/issue-76", repo="o/r", number=5)
 
     @pytest.mark.parametrize(
         "cmd",
@@ -324,7 +326,7 @@ class TestHeadSources:
         assert bash(cmd, {"stdout": "[main abc] fix\n"}) is None
 
     def test_a_shell_variable_head_without_a_response_is_unknown(self) -> None:
-        assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None)
+        assert bash('gh api repos/o/r/pulls -f head="$BR"') == PrCreation(head=None, repo="o/r")
 
     def test_head_is_read_from_a_heredoc_body(self) -> None:
         cmd = ('gh api -X POST repos/o/r/pulls --input - --jq .html_url <<EOF\n'
@@ -343,7 +345,7 @@ class TestHeadSources:
         assert head_of(bash(cmd)) == "claude/issue-116"
 
     def test_a_creation_without_a_readable_head(self) -> None:
-        assert bash("gh api repos/o/r/pulls -X POST --input -", {"stdout": "{}"}) == PrCreation(head=None)
+        assert bash("gh api repos/o/r/pulls -X POST --input -", {"stdout": "{}"}) == PrCreation(head=None, repo="o/r")
 
 
 class TestFailedCreation:
@@ -438,6 +440,79 @@ class TestIssueOf:
         assert issue_of(head) is None
 
 
+class TestTargetRepo:
+    """作った先の owner/repo。本文を読みに行くリポを決める。読めなければ None（hook は作業ディレクトリの origin を使う）。"""
+
+    @pytest.mark.parametrize(
+        "endpoint, repo",
+        [
+            ("repos/acme/widgets/pulls", "acme/widgets"),
+            ("/repos/acme/my.repo_2/pulls?per_page=1", "acme/my.repo_2"),
+            ("'repos/{owner}/{repo}/pulls'", None),
+            ('"repos/$REPO/$NAME/pulls"', None),
+        ],
+    )
+    def test_the_repo_comes_from_the_endpoint(self, endpoint: str, repo: str | None) -> None:
+        result = bash(f"gh api {endpoint} -f head=claude/issue-1")
+        assert result is not None and result.repo == repo
+
+    def test_a_call_the_command_line_cannot_be_read_from_keeps_the_repo(self) -> None:
+        response = json.dumps({"number": 5, "head": {"ref": "claude/issue-1"}})
+        result = bash("""python3 -c "import subprocess; subprocess.run(['gh','api','repos/acme/widgets/pulls'])\"""", response)
+        assert result is not None and result.repo == "acme/widgets"
+
+    def test_a_mcp_input_without_owner_or_repo_has_none(self) -> None:
+        assert detect("mcp__github__create_pull_request", {"head": "claude/issue-1"}, None, cwd=CWD, read_file=lambda p: None) == PrCreation(head="claude/issue-1")
+
+
+class TestCreatedPrInTheResponse:
+    """応答に作った PR の URL・番号があれば、そこから読む。URL はリポも持つので、エンドポイントより優先する。"""
+
+    CMD = "gh api 'repos/{owner}/{repo}/pulls' -f head=claude/issue-1"
+    URL = "https://github.com/acme/widgets/pull/12"
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param({"stdout": json.dumps({"number": 12, "html_url": URL, "body": "https://github.com/o/r/pull/3"})}, id="full-json"),
+            pytest.param({"stdout": URL + "\n"}, id="jq-html-url"),
+            pytest.param({"stdout": f"pushed\n{URL}\n{URL}\n"}, id="same-url-twice-among-other-lines"),
+        ],
+    )
+    def test_the_repo_and_number_come_from_the_url(self, response: object) -> None:
+        result = bash(self.CMD, response)
+        assert result is not None and (result.repo, result.number) == ("acme/widgets", 12)
+
+    def test_the_url_of_the_mcp_response_is_read(self) -> None:
+        result = mcp("claude/issue-1", {"id": "1", "url": self.URL})
+        assert result is not None and (result.repo, result.number) == ("acme/widgets", 12)
+
+    def test_a_number_without_a_url_keeps_the_repo_of_the_endpoint(self) -> None:
+        result = bash("gh api repos/o/r/pulls -f head=claude/issue-1", {"stdout": '{"number": 12}'})
+        assert result is not None and (result.repo, result.number) == ("o/r", 12)
+
+    @pytest.mark.parametrize(
+        "stdout",
+        ["", "12\n", "see https://github.com/acme/widgets/pull/12\n",
+         "https://github.com/acme/widgets/pull/12\nhttps://github.com/acme/widgets/pull/3\n"],
+    )
+    def test_an_output_that_does_not_name_one_pr_gives_no_number(self, stdout: str) -> None:
+        result = bash("gh api repos/o/r/pulls -f head=claude/issue-1", {"stdout": stdout})
+        assert result is not None and (result.repo, result.number) == ("o/r", None)
+
+    @pytest.mark.parametrize(
+        "cmd, directory",
+        [
+            (CMD, CWD),
+            ("cd /other && " + CMD, "/other"),
+            ('cd "$DIR" && ' + CMD, None),
+        ],
+    )
+    def test_an_unreadable_repo_is_left_to_the_directory_of_the_call(self, cmd: str, directory: str | None) -> None:
+        result = bash(cmd)
+        assert result is not None and (result.repo, result.directory) == (None, directory)
+
+
 class TestWorkInProgressMark:
     """題の先頭の `[WIP]` は、途中経過の draft PR の印（#352）。`detect` が題を読み、`render` が「今すぐ」を「完了したと判断したら」に替える。"""
 
@@ -457,21 +532,21 @@ class TestWorkInProgressMark:
         ],
     )
     def test_gh_api_title(self, cmd: str, wip: bool) -> None:
-        assert bash(cmd) == PrCreation(head="claude/issue-1", wip=wip)
+        assert bash(cmd) == PrCreation(head="claude/issue-1", wip=wip, repo="o/r")
 
     def test_the_title_in_the_input_file_is_read(self) -> None:
         body = json.dumps({"head": "claude/issue-1", "title": "[WIP] 直す"})
-        assert bash("gh api repos/o/r/pulls --input pr.json", files={"/work/pr.json": body}) == PrCreation(head="claude/issue-1", wip=True)
+        assert bash("gh api repos/o/r/pulls --input pr.json", files={"/work/pr.json": body}) == PrCreation(head="claude/issue-1", wip=True, repo="o/r")
 
     def test_an_empty_title_in_the_command_falls_back_to_the_response_like_the_mcp_input(self) -> None:
         response = json.dumps({"number": 5, "title": "[WIP] 直す", "head": {"ref": "claude/issue-1"}})
-        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=", response) == PrCreation(head="claude/issue-1", wip=True)
+        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=", response) == PrCreation(head="claude/issue-1", wip=True, repo="o/r", number=5)
         mcp_result = detect("mcp__github__create_pull_request", {"head": "claude/issue-1", "title": ""}, response, cwd=CWD, read_file=lambda p: None)
-        assert mcp_result == PrCreation(head="claude/issue-1", wip=True)
+        assert mcp_result == PrCreation(head="claude/issue-1", wip=True, number=5)
 
     def test_the_title_comes_from_the_response_when_the_command_has_none(self) -> None:
         response = json.dumps({"number": 5, "title": "[WIP] 直す", "head": {"ref": "claude/issue-1"}})
-        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1", response) == PrCreation(head="claude/issue-1", wip=True)
+        assert bash("gh api repos/o/r/pulls -f head=claude/issue-1", response) == PrCreation(head="claude/issue-1", wip=True, repo="o/r", number=5)
 
 
 class TestRender:
@@ -550,8 +625,11 @@ class TestHookMain:
 
         from pr_creation.__main__ import main
 
+        opened = PullSummary(number=12, state="open", merged=False, draft=True)
+        github = StubGitHub(issue=lambda _n: IssueState(state="open", prs=[opened]),
+                            pull=lambda n: pull_of(n, head="claude/issue-9", body="Closes #9"))
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
-        code = main(["hook", "--plugin-root", str(plugin_root)])
+        code = main(["hook", "--plugin-root", str(plugin_root)], github=github)
         captured = capsys.readouterr()
         return code, captured.out, captured.err
 

@@ -45,6 +45,11 @@ def _git(cwd: str, *args: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def origin_repo(cwd: str) -> str:
+    """`cwd` の origin の owner/repo。読めなければ `ValueError`。"""
+    return repo_from_remote_url(_git(cwd, "remote", "get-url", "origin"))
+
+
 def issue_on_branch(cwd: str) -> int | None:
     return issue_of(_git(cwd, "symbolic-ref", "--short", "-q", "HEAD"))
 
@@ -64,7 +69,7 @@ def opens_a_pr(skill: str, cwd: str) -> bool:
 def already_merged(issue: int, cwd: str, github: GitHub | None, prog: str) -> bool:
     """ブランチの PR がマージ済みで、open の PR も無い。確かめられないときは False（stderr に理由を出す）。"""
     try:
-        port = github or from_env(repo_from_remote_url(_git(cwd, "remote", "get-url", "origin")))
+        port = github or from_env(origin_repo(cwd))
         prs = port.issue(issue).prs
     except Exception as e:  # どの失敗でも差し込みを止めない
         print(f"{prog}: PR の状態を確かめられませんでした ({type(e).__name__}: {e})。差し込みます。", file=sys.stderr)

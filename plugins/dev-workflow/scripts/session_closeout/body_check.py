@@ -23,6 +23,7 @@ from collections.abc import Callable
 
 from .bundles import issue_of
 from .environment import git_in_repo
+from .notes import CLOSING_KEYWORD_MISSING
 from .port import GitHub
 
 ReadFile = Callable[[str], str]  # HEAD でのファイルの中身
@@ -114,20 +115,21 @@ def numeric_mismatches(body: str, diff: str, changed: list[str], read_file: Read
 
 
 def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
-    """head が `claude/issue-<N>` なのに、本文に #N を閉じるキーワードが無いか。コードスパンの中の記述では GitHub は閉じないので数えない。"""
+    """head が `claude/issue-<N>` なのに、本文に #N を閉じるキーワードが無いか。`body` は生の本文。コードブロックとコードスパンの中の記述では GitHub は閉じないので数えない。"""
     issue = issue_of(head)
-    if issue is None or re.search(rf"{CLOSING_KEYWORD}(?:{re.escape(repo)})?#{issue}(?!\d)", CODE_SPAN.sub("\\0", body), re.IGNORECASE):
+    prose = CODE_SPAN.sub("\\0", FENCE.sub("", body))
+    if issue is None or re.search(rf"{CLOSING_KEYWORD}(?:{re.escape(repo)})?#{issue}(?!\d)", prose, re.IGNORECASE):
         return []
-    return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
+    return [CLOSING_KEYWORD_MISSING.format(issue=issue, head=head)]
 
 
 def check(body: str, diff: str, made_on_the_way: str, changed: list[str], touched: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
-    body = FENCE.sub("", body)  # コードブロックを除くのはここ 1 か所（閉じるキーワードの検査は、さらにコードスパンも除く）
+    prose = FENCE.sub("", body)
     return (
-        missing_identifiers(body, diff, base, made_on_the_way, in_head)
-        + unchanged_claims(body, touched)
-        + numeric_mismatches(body, diff, changed, read_file)
-        + missing_closing_keyword(body, head, repo)
+        missing_identifiers(prose, diff, base, made_on_the_way, in_head)
+        + unchanged_claims(prose, touched)
+        + numeric_mismatches(prose, diff, changed, read_file)
+        + missing_closing_keyword(body, head, repo)  # hook（pr_creation）も同じ関数を呼ぶので、除外は関数の中で行う
     )
 
 
