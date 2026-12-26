@@ -251,8 +251,6 @@ def run_seam(skill: str | None, *, cwd: Path | None, env_extra: dict[str, str] |
     if cwd is not None:
         payload["cwd"] = str(cwd)
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
-    # dev-workflow:* の発動は版の比較と更新に回る（tests/test_update_plugins_hook.py）。ここでは実物の更新を走らせない。
-    env["DEV_WORKFLOW_SKIP_PLUGIN_UPDATE"] = "1"
     env.update(env_extra or {})
     return subprocess.run(["bash", str(SEAM_HOOK)], input=stdin_override if stdin_override is not None else json.dumps(payload),
                           capture_output=True, text=True, check=False, env=env)
