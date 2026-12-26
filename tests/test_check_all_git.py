@@ -144,17 +144,23 @@ def untracked_while_the_config_hides_it(s: Setup) -> None:
     write(s.work, "new.txt", "new")
 
 
-def unreadable_status(s: Setup) -> None:
-    (s.work / ".git" / "index").write_text("broken", encoding="utf-8")
-
-
-@pytest.mark.parametrize("dirty", [modify_tracked, stage_new, untracked_while_the_config_hides_it, unreadable_status])
+@pytest.mark.parametrize("dirty", [modify_tracked, stage_new, untracked_while_the_config_hides_it])
 def test_every_kind_of_uncommitted_state_fails_the_run(tmp_path: Path, dirty: Callable[[Setup], None]) -> None:
     s = Setup(tmp_path)
     dirty(s)
     result = s.run()
     assert result.returncode == 1, result.stdout + result.stderr
     assert result.stderr.splitlines()[-1] == UNCOMMITTED_LINE
+
+
+def test_an_unreadable_status_fails_the_run_without_asking_to_commit(tmp_path: Path) -> None:
+    s = Setup(tmp_path)
+    (s.work / ".git" / "index").write_text("broken", encoding="utf-8")
+    result = s.run()
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stderr.splitlines()[-1] == UNCOMMITTED_LINE
+    assert "git status に失敗しました" in result.stderr
+    assert "commit してから" not in result.stderr, "変更があるとは分かっておらず、commit しても直らない"
 
 
 def test_uncommitted_changes_are_allowed_when_no_diff_is_checked(tmp_path: Path) -> None:

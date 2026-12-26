@@ -88,11 +88,16 @@ diff_check() {
 # 差分を見る検査は commit 済みの中身しか見ないので、未コミットの変更があると何も見ずに通る。
 # 検査が作るファイルを数えないよう、どの検査よりも前に作業ツリーを読み、結果は出力の末尾に残るように最後に出す。
 uncommitted=""
+status_failed=0
 if [[ "$(diff_base)" != skip ]]; then
-  uncommitted="$(git status --porcelain --untracked-files=normal)" || uncommitted="git status に失敗しました"
+  uncommitted="$(git status --porcelain --untracked-files=normal)" || status_failed=1
 fi
 
 no_uncommitted_changes() {
+  if ((status_failed)); then
+    echo "git status に失敗しました。未コミットの変更の有無を確かめられません" >&2
+    return 1
+  fi
   [[ -z "${uncommitted}" ]] && return 0
   printf '%s\n' "${uncommitted}" >&2
   echo "未コミットの変更があります。差分を見る検査は commit 済みの中身しか見ないので、commit してから流してください" >&2
