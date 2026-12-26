@@ -189,6 +189,41 @@ class TestPrReviewDispatchHookClosingKeyword:
             proc = run_dispatch(payload, extra_env={"GITHUB_API_URL": api})
         assert "PR #12 の本文に #5 を閉じるキーワードが無い" in dispatch_context(proc)
 
+    def test_a_cd_before_a_placeholder_endpoint_reads_the_origin_of_that_directory(self, tmp_path: Path) -> None:
+        here, there = make_repo(tmp_path / "here", "claude/issue-5"), make_repo(tmp_path / "there", "claude/issue-5")
+        git(here, "remote", "add", "origin", "https://github.com/acme/other")
+        git(there, "remote", "add", "origin", "https://github.com/acme/widgets")
+        cmd = f"cd {there} && gh api 'repos/{{owner}}/{{repo}}/pulls' -f title=t -f head=claude/issue-5 -f base=main"
+        with serve_routes(pr_routes("直した。", issue=5, repo="acme/widgets")) as (api, _):
+            proc = run_dispatch({**bash_payload(cmd), "cwd": str(here)}, extra_env={"GITHUB_API_URL": api})
+        assert "PR #12 の本文に #5 を閉じるキーワードが無い" in dispatch_context(proc)
+
+    def test_an_unknown_directory_is_not_guessed(self, tmp_path: Path) -> None:
+        here = make_repo(tmp_path / "here", "claude/issue-5")
+        git(here, "remote", "add", "origin", "https://github.com/acme/widgets")
+        cmd = "cd \"$DIR\" && gh api 'repos/{owner}/{repo}/pulls' -f title=t -f head=claude/issue-5 -f base=main"
+        with serve_routes(pr_routes("直した。", issue=5, repo="acme/widgets")) as (api, seen):
+            proc = run_dispatch({**bash_payload(cmd), "cwd": str(here)}, extra_env={"GITHUB_API_URL": api})
+        assert "閉じるキーワード" not in dispatch_context(proc) and seen == []
+        assert "作った先のリポを読めない" in proc.stderr
+
+    def test_the_pr_named_by_the_response_is_read_without_the_list(self) -> None:
+        # 一覧にまだ載っていない・ほかの open の PR がある、のどちらでも、作った PR を読む。
+        routes = pr_routes("直した。", issue=5)
+        only_the_pr = {key: value for key, value in routes.items() if key[1].endswith("/pulls/12")}
+        cmd = "gh api repos/o/r/pulls -f title=t -f head=claude/issue-5 -f base=main --jq .html_url"
+        with serve_routes(only_the_pr) as (api, seen):
+            proc = run_dispatch(bash_payload(cmd, {"stdout": "https://github.com/o/r/pull/12\n"}), extra_env={"GITHUB_API_URL": api})
+        assert "PR #12 の本文に #5 を閉じるキーワードが無い" in dispatch_context(proc)
+        assert [r.path for r in seen] == ["/repos/o/r/pulls/12"]
+
+    def test_without_a_number_in_the_response_the_newest_open_pr_is_read(self) -> None:
+        listed = [{"number": n, "state": state, "merged_at": None, "draft": True} for n, state in ((11, "open"), (13, "closed"), (12, "open"))]
+        routes = {**pr_routes("直した。", issue=5), ("GET", "/repos/o/r/pulls"): (200, listed)}
+        with serve_routes(routes) as (api, _):
+            proc = run_dispatch(mcp_payload("claude/issue-5"), extra_env={"GITHUB_API_URL": api})
+        assert "PR #12 の本文に" in dispatch_context(proc)
+
     @pytest.mark.parametrize("body", ["Closes #5", "直した。\n\nfixes o/r#5"])
     def test_a_body_with_the_keyword_adds_nothing(self, body: str) -> None:
         with serve_routes(pr_routes(body, issue=5)) as (api, _):

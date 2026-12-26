@@ -1,9 +1,14 @@
-"""PostToolUse の入力から、PR を作ったか・head は何かを読む。
+"""PostToolUse の入力から、PR を作ったか・head は何か・どのリポの何番かを読む。
 
 - MCP の `create_pull_request`: `tool_input.head`、無ければ応答の `head.ref`。
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。コマンド文字列の読み方は
   `shell_calls` が持つ。`--input` の相対パスは、呼び出しの作業ディレクトリ（`cd` の後）から読む。
+
+作った PR の owner/repo と番号: 応答に PR の URL（`https://github.com/<o>/<r>/pull/<N>`）があれば両方ともそこから読む。JSON の
+オブジェクトなら `html_url`・`url` の値、そうでなければ URL だけの行（`--jq .html_url`。行が違う PR を指し合うときは読まない）。
+URL が無ければ、番号は JSON の `number`、リポは MCP の `owner`・`repo` か Bash のエンドポイントから読む。変数・`{owner}` の
+エンドポイントはリポが読めないので、`gh` がリポを解決する呼び出しの作業ディレクトリ（`cd` の後）を `directory` に残す。
 
 途中経過の印: 題が `WIP_MARK`（`[WIP]`。大文字・先頭・角括弧つき。印はこの 1 つだけ）で始まる PR は、途中経過の draft として
 `PrCreation.wip` を立てる。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
@@ -39,7 +44,8 @@ MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
-_REPO_IN_ENDPOINT = re.compile(r"/?repos/([\w.-]+/[\w.-]+)/pulls")  # 変数・`{owner}` のプレースホルダは合わない
+_REPO_IN_ENDPOINT = re.compile(r"/?repos/([\w.-]+/[\w.-]+)/pulls")
+_PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([0-9]+)")
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 _HTTP_ERROR = r"HTTP [45][0-9]{2}"
@@ -52,7 +58,9 @@ _JSON_START = re.compile(r"[{\[]")
 class PrCreation:
     head: str | None  # None = 作成はしたが head が読めない
     wip: bool = False  # 題が `WIP_MARK` で始まる（途中経過の draft）
-    repo: str | None = None  # 作った先の owner/repo。入力から読めなければ None
+    repo: str | None = None  # 作った先の owner/repo
+    number: int | None = None  # 作った PR の番号
+    directory: str | None = None  # repo が読めない Bash の呼び出しだけ: その作業ディレクトリ
 
 
 ReadFile = Callable[[str], "str | None"]
@@ -81,7 +89,8 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     if not creation.is_creation or _failed_or_pending(tool_response):
         return None
     return _created(_readable(_from_command(creation, "head", _head_ref, read_file)),
-                    _from_command(creation, "title", _title_text, read_file), tool_response, _repo_of(creation.endpoint))
+                    _from_command(creation, "title", _title_text, read_file), tool_response,
+                    _repo_of(creation.endpoint), creation.directory)
 
 
 def _repo_of(endpoint: str) -> str | None:
@@ -89,9 +98,14 @@ def _repo_of(endpoint: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _created(head: str | None, title: str | None, response: Any, repo: str | None = None) -> PrCreation:
-    """コマンド（または MCP の入力）から読めた head・題を優先し、空・読めなければ応答で補う。head・題の空の扱いはここで 1 つにそろえる。"""
-    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)), repo=repo)
+def _created(head: str | None, title: str | None, response: Any, repo: str | None = None,
+             directory: str | None = None) -> PrCreation:
+    """コマンド（または MCP の入力）から読めた head・題を優先し、空・読めなければ応答で補う。head・題の空の扱いはここで 1 つにそろえる。
+    リポと番号は、応答の URL を優先する。"""
+    url_repo, number = _pr_from_response(response)
+    repo = url_repo or repo
+    return PrCreation(head=head or _head_from_response(response), wip=_marked(title or _title_from_response(response)),
+                      repo=repo, number=number, directory=None if repo else directory)
 
 
 # --- コマンドの読み取り ---
@@ -243,6 +257,28 @@ def _title_from_response(response: Any) -> str | None:
     except ValueError:
         return None
     return _title_text(body)
+
+
+def _pr_from_response(response: Any) -> tuple[str | None, int | None]:
+    """応答が指す PR の (owner/repo, 番号)。読み方は module docstring。"""
+    text = _response_text(response)
+    if text is None:
+        return None, None
+    try:
+        body = results.payload(text)
+    except ValueError:
+        body = {}
+    for key in ("html_url", "url"):
+        value = body.get(key)
+        if isinstance(value, str) and (m := _PR_URL.fullmatch(value)):
+            return m.group(1), int(m.group(2))
+    if isinstance(body.get("number"), int):
+        return None, body["number"]
+    named = {m.groups() for line in text.splitlines() if (m := _PR_URL.fullmatch(line.strip()))}
+    if len(named) != 1:
+        return None, None
+    repo, number = named.pop()
+    return repo, int(number)
 
 
 def _pr_head(body: Any) -> str | None:

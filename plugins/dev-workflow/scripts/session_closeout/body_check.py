@@ -23,6 +23,7 @@ from collections.abc import Callable
 
 from .bundles import issue_of
 from .environment import git_in_repo
+from .notes import CLOSING_KEYWORD_MISSING
 from .port import GitHub
 
 ReadFile = Callable[[str], str]  # HEAD でのファイルの中身
@@ -119,7 +120,7 @@ def missing_closing_keyword(body: str, head: str, repo: str) -> list[str]:
     prose = CODE_SPAN.sub("\\0", FENCE.sub("", body))
     if issue is None or re.search(rf"{CLOSING_KEYWORD}(?:{re.escape(repo)})?#{issue}(?!\d)", prose, re.IGNORECASE):
         return []
-    return [f"本文に #{issue} を閉じるキーワードが無い（head が {head}。閉じるなら `Closes #{issue}` を書く）"]
+    return [CLOSING_KEYWORD_MISSING.format(issue=issue, head=head)]
 
 
 def check(body: str, diff: str, made_on_the_way: str, changed: list[str], touched: list[str], read_file: ReadFile, in_head: Has, base: str, head: str, repo: str) -> list[str]:
