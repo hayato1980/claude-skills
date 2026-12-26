@@ -133,6 +133,28 @@ def test_skip_env_does_not_call_the_update(tmp_path: Path) -> None:
     assert calls == []
 
 
+def test_a_hook_run_with_the_inherited_environment_does_not_start_the_update(tmp_path: Path) -> None:
+    # 新しいテストが `os.environ` を引き継いで hook を走らせても、本物の `claude plugin update` が動かないこと（#556）。
+    # 偽の claude を PATH の先頭に置くので、歯止めが無くても本物は動かない。
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "claude").write_text(STUB_CLAUDE)
+    (bindir / "claude").chmod(0o755)
+    log = tmp_path / "calls.log"
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        "CLAUDE_PROJECT_DIR": str(tmp_path),
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"),
+        "STUB_LOG": str(log),
+        "DEV_WORKFLOW_PLUGIN_UPDATE_LOCK": str(tmp_path / "update.lock"),
+        "DEV_WORKFLOW_PLUGIN_UPDATE_LOG": str(tmp_path / "update.log"),
+    }
+    proc = subprocess.run(["bash", str(HOOK)], input="{}", env=env, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert not log.exists(), log.read_text()
+
+
 def test_second_run_is_skipped_while_lock_is_held(tmp_path: Path) -> None:
     lock = tmp_path / "update.lock"
     holder = subprocess.Popen(["flock", str(lock), "sleep", "5"])

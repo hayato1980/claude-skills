@@ -9,6 +9,10 @@ from pathlib import Path
 
 import pytest
 
+# hook を `os.environ` を引き継いで走らせるテストが、本物の `claude plugin update` を起動しないようにする（#556）。
+# 外の環境の値は使わず上書きする。更新の動きを確かめるテストは、env を一から組んで偽の claude を置く。
+os.environ["DEV_WORKFLOW_SKIP_PLUGIN_UPDATE"] = "1"
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LIB = REPO_ROOT / "lib"
 PLUGIN = REPO_ROOT / "plugins" / "dev-workflow"
