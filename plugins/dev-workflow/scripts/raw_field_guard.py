@@ -13,32 +13,12 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections.abc import Iterator
 
+from gh_api import arguments
 from shell_calls import calls
 
-# 値を取るオプション（`gh api`）。短いものは、値を続けて書ける（`-fbody=…`・`-f=body=…`）。
-_SHORT_VALUE_OPTIONS = frozenset("XfFHqtp")
-_LONG_VALUE_OPTIONS = frozenset({"--method", "--input", "--raw-field", "--field", "--header", "--jq", "--template", "--hostname",
-                                 "--cache", "--preview"})
 _FILE_VALUE = re.compile(r"@[^\s、。！？]+")
 _SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")  # 内側に括弧の無い置換
-
-
-def _options(args: list[str]) -> Iterator[tuple[str, str]]:
-    """値を取るオプションを (名前, 値) で返す。短いオプションは、続けて書いた値のないオプション（`-if`）の後ろも読む。"""
-    words = iter(args)
-    for word in words:
-        if word.startswith("--"):
-            name, eq, value = word.partition("=")
-            if name in _LONG_VALUE_OPTIONS:
-                yield name, value if eq else next(words, "")
-        elif word.startswith("-"):
-            for i, letter in enumerate(word[1:], start=1):
-                if letter in _SHORT_VALUE_OPTIONS:
-                    value = word[i + 1:].removeprefix("=") if word[i + 1:] else next(words, "")
-                    yield f"-{letter}", value
-                    break
 
 
 def _names_a_file(value: str) -> bool:
@@ -53,7 +33,7 @@ def file_as_raw_field(command: str, cwd: str) -> str | None:
     for call in calls(command, "gh", cwd):
         if call.args[:1] != ["api"]:
             continue
-        for name, field in _options(call.args[1:]):
+        for name, field in arguments(call.args[1:]):
             if name in ("-f", "--raw-field") and _names_a_file(field.partition("=")[2]):
                 return field
     return None

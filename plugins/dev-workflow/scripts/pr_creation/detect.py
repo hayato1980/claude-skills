@@ -37,12 +37,12 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from gh_api import arguments
 from session_closeout import results
 from shell_calls import Call, calls, resolved
 
 MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
-_VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
 _REPO_IN_ENDPOINT = re.compile(r"/?repos/([\w.-]+/[\w.-]+)/pulls")
 _PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/([0-9]+)")
@@ -146,38 +146,24 @@ def _creation_in(command: str, cwd: str) -> _Creation | None:
     return others[0] if others else None
 
 
-def _flag(arg: str) -> tuple[str, str | None]:
-    """`--name=value` を (name, value) に分ける。`=` の無い引数は (arg, None)。短い `-X=…` も同じ。"""
-    name, eq, inline = arg.partition("=")
-    return (name, inline) if eq and name.startswith("-") else (arg, None)
-
-
 def _read_call(call: Call) -> _Creation | None:
     """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
     endpoint = method = input_target = None
     fields: dict[str, str] = {}
     has_field = False
-    args = call.args[1:]  # `api` の後ろ
-    i = 0
-    while i < len(args):
-        name, inline = _flag(args[i])
-        takes_value = name in ({"-X", "--method", "--input"} | _FIELD_FLAGS | _VALUE_FLAGS)
-        if takes_value:
-            value = inline if inline is not None else (args[i + 1] if i + 1 < len(args) else "")
-            i += 1 if inline is not None else 2
-            if name in ("-X", "--method"):
-                method = method or value
-            elif name == "--input":
-                has_field, input_target = True, input_target or value
-            elif name in _FIELD_FLAGS:
-                has_field = True
-                key, eq, field_value = value.partition("=")
-                if eq and key in ("head", "title"):
-                    fields.setdefault(key, field_value)
-        else:
-            if endpoint is None and _ENDPOINT.fullmatch(args[i]):
-                endpoint = args[i]
-            i += 1
+    for name, value in arguments(call.args[1:]):  # `api` の後ろ
+        if name is None:
+            if endpoint is None and _ENDPOINT.fullmatch(value):
+                endpoint = value
+        elif name in ("-X", "--method"):
+            method = method or value
+        elif name == "--input":
+            has_field, input_target = True, input_target or value
+        elif name in _FIELD_FLAGS:
+            has_field = True
+            key, eq, field_value = value.partition("=")
+            if eq and key in ("head", "title"):
+                fields.setdefault(key, field_value)
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field

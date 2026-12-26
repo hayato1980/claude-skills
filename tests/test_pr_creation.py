@@ -80,10 +80,17 @@ class TestGhApiSpellings:
             "gh api repos/o/r/pulls -f body='see -X GET' -f head=claude/issue-74",
             "(gh api repos/o/r/pulls -f head=claude/issue-74)",
             "gh api repos/o/r/pulls -f head=claude/issue-74 2>&1 | tail -1",
+            "gh api repos/o/r/pulls -fhead=claude/issue-74 -ftitle=x",
+            "gh api repos/o/r/pulls -Fhead=claude/issue-74",
+            "gh api repos/o/r/pulls -XPOST -if head=claude/issue-74",
         ],
     )
     def test_the_head_is_read(self, cmd: str) -> None:
         assert head_of(bash(cmd)) == "claude/issue-74"
+
+    def test_the_title_is_read_from_a_field_with_an_attached_value(self) -> None:
+        result = bash("gh api repos/o/r/pulls -fhead=claude/issue-74 '-ftitle=[WIP] x'")
+        assert result == PrCreation(head="claude/issue-74", wip=True, repo="o/r")
 
     def test_an_owner_prefix_is_kept_for_issue_of_to_strip(self) -> None:
         assert head_of(bash("gh api repos/o/r/pulls -f head=hayato1980:claude/issue-74")) == "hayato1980:claude/issue-74"
@@ -105,6 +112,7 @@ class TestGhApiSpellings:
             "gh api repos/o/r/pulls",
             "gh api repos/o/r/pulls -q '.[].number'",
             "gh api repos/o/r/pulls -f body='x' -X GET",
+            "gh api repos/o/r/pulls -XGET -fhead=claude/issue-74",
         ],
     )
     def test_everything_else_is_not_a_creation(self, cmd: str) -> None:
