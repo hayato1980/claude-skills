@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh\""
           }
         ]
       },
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh\""
           }
         ]
       }
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh\""
           }
         ]
       }
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/guard-ready-push.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-ready-push.sh\""
           }
         ]
       }
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh\""
           }
         ]
       },
@@ -56,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh\""
           }
         ]
       },
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh\""
           }
         ]
       },
@@ -74,7 +74,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh\""
           }
         ]
       },
@@ -83,7 +83,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-triggers.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-triggers.sh\""
           }
         ]
       },
@@ -92,7 +92,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh\""
           }
         ]
       },
@@ -101,7 +101,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh\""
           }
         ]
       }
