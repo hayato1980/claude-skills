@@ -80,6 +80,9 @@ class TestGhApiSpellings:
             "gh api repos/o/r/pulls -f body='see -X GET' -f head=claude/issue-74",
             "(gh api repos/o/r/pulls -f head=claude/issue-74)",
             "gh api repos/o/r/pulls -f head=claude/issue-74 2>&1 | tail -1",
+            "gh api repos/o/r/pulls -fhead=claude/issue-74 -ftitle=x",
+            "gh api repos/o/r/pulls -Fhead=claude/issue-74",
+            "gh api repos/o/r/pulls -if head=claude/issue-74",
         ],
     )
     def test_the_head_is_read(self, cmd: str) -> None:
@@ -105,6 +108,7 @@ class TestGhApiSpellings:
             "gh api repos/o/r/pulls",
             "gh api repos/o/r/pulls -q '.[].number'",
             "gh api repos/o/r/pulls -f body='x' -X GET",
+            "gh api repos/o/r/pulls -XGET -fhead=claude/issue-74",
         ],
     )
     def test_everything_else_is_not_a_creation(self, cmd: str) -> None:
@@ -526,6 +530,7 @@ class TestWorkInProgressMark:
         [
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f 'title=[WIP] 直す'", True),
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=直す", False),
+            ("gh api repos/o/r/pulls -fhead=claude/issue-1 '-ftitle=[WIP] 直す'", True),
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f body='[WIP] と書いた本文' -f title=直す", False),
             ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "[WIP] 直す"}\nEOF', True),
             ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "直す"}\nEOF', False),
