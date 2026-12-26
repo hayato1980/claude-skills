@@ -222,6 +222,26 @@ def serve_routes(routes: dict[tuple[str, str], Response | Callable[[str], Respon
         yield f"http://127.0.0.1:{port}", seen
 
 
+@contextmanager
+def serve_refused_endpoint() -> Iterator[tuple[str, list[str]]]:
+    """token を送ってはいけない向き先を待ち受け、(URL, 届いた path の列) を返す。届いた要求には 404 を返す。
+
+    127.0.0.2 は loopback 帯だが、許すのは 127.0.0.1 と localhost だけ。"""
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _handle(self) -> None:
+            seen.append(self.path)
+            _reply(self, 404, {"message": "unexpected"})
+
+        do_GET = do_POST = _handle
+
+        log_message = _quiet
+
+    with serve_handler(Handler, host="127.0.0.2") as port:
+        yield f"http://127.0.0.2:{port}", seen
+
+
 def run_script(repo: Path, api: str, *args: str, extra_env: dict[str, str | None] | None = None, script: Path = SCRIPT) -> subprocess.CompletedProcess[str]:
     # PRECHECK_DELAY の既定は 30 秒（本番の待ち）。待ちを見るテストは extra_env で上書きする。値が None の名前は環境から外す。
     env = {**os.environ, "GH_TOKEN": "t", "READY_MERGE_PRECHECK_DELAY": "0", "READY_MERGE_REPO_ROOT": str(repo), "READY_MERGE_GH_API": api, **(extra_env or {})}

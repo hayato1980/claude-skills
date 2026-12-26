@@ -8,11 +8,10 @@ bash は `ready_wait_merge.sh` の `READY_MERGE_GH_API`、Python は `session_cl
 from __future__ import annotations
 
 import os
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
-from fake_github import run_script, serve_handler
+from fake_github import run_script, serve_refused_endpoint
 
 from session_closeout import github
 from session_closeout.__main__ import main
@@ -79,20 +78,9 @@ def test_bash_follows_the_endpoint_table(value: str, allowed: bool, repo: Path, 
 
 
 def test_python_cli_sends_no_request_to_a_refused_endpoint(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    seen: list[str] = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            seen.append(self.path)
-            self.send_response(404)
-            self.end_headers()
-
-        def log_message(self, *_args: object) -> None:
-            pass
-
     monkeypatch.setenv("GH_TOKEN", "tok")
-    with serve_handler(Handler, host="127.0.0.2") as port:
-        monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.2:{port}")
+    with serve_refused_endpoint() as (url, seen):
+        monkeypatch.setenv("GITHUB_API_URL", url)
         code = main(["threads", "--pr", str(PR), "--role", "fixer", "--repo", "acme/widgets"])
 
     assert code == 1
