@@ -88,10 +88,6 @@ class TestGhApiSpellings:
     def test_the_head_is_read(self, cmd: str) -> None:
         assert head_of(bash(cmd)) == "claude/issue-74"
 
-    def test_the_title_is_read_from_a_field_with_an_attached_value(self) -> None:
-        result = bash("gh api repos/o/r/pulls -fhead=claude/issue-74 '-ftitle=[WIP] x'")
-        assert result == PrCreation(head="claude/issue-74", wip=True, repo="o/r")
-
     def test_an_owner_prefix_is_kept_for_issue_of_to_strip(self) -> None:
         assert head_of(bash("gh api repos/o/r/pulls -f head=hayato1980:claude/issue-74")) == "hayato1980:claude/issue-74"
 
@@ -534,6 +530,7 @@ class TestWorkInProgressMark:
         [
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f 'title=[WIP] 直す'", True),
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f title=直す", False),
+            ("gh api repos/o/r/pulls -fhead=claude/issue-1 '-ftitle=[WIP] 直す'", True),
             ("gh api repos/o/r/pulls -f head=claude/issue-1 -f body='[WIP] と書いた本文' -f title=直す", False),
             ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "[WIP] 直す"}\nEOF', True),
             ('gh api repos/o/r/pulls --input - <<EOF\n{"head": "claude/issue-1", "title": "直す"}\nEOF', False),

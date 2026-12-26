@@ -3,7 +3,7 @@
 - MCP の `create_pull_request`: `tool_input.head`、無ければ応答の `head.ref`。
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
   コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。コマンド文字列の読み方は
-  `shell_calls` が持つ。`--input` の相対パスは、呼び出しの作業ディレクトリ（`cd` の後）から読む。
+  `shell_calls`、`gh api` のオプションの読み方は `gh_api` が持つ。`--input` の相対パスは、呼び出しの作業ディレクトリ（`cd` の後）から読む。
 
 作った PR の owner/repo と番号: 応答に PR の URL（`https://github.com/<o>/<r>/pull/<N>`）があれば両方ともそこから読む。JSON の
 オブジェクトなら `html_url`・`url` の値、そうでなければ URL だけの行（`--jq .html_url`。行が違う PR を指し合うときは読まない）。
