@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from call_answerer import Answer, Detail, Page, answer_calls
-from conftest import SCRIPTS
+from conftest import SCRIPTS, unmarked
 from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
@@ -53,7 +53,7 @@ def _merged(issue: int) -> IssueState:
 def test_missing_pages_returns_incomplete_with_after_id(capsys: pytest.CaptureFixture[str]) -> None:
     rc = answer_calls(capsys, ["--repo", REPO], [_page([], has_more=True, last_id="session_X")], github=StubGitHub(issue=_merged))
     assert rc == 2
-    assert capsys.readouterr().out.splitlines() == [f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},"after_id":"session_X"}}', "rerun --cursor start"]
+    assert unmarked(capsys.readouterr().out.splitlines()) == [f'call list_sessions {{"mine":true,"limit":{CLOSEOUT_LIST_SESSIONS_LIMIT},"after_id":"session_X"}}', "rerun --cursor start"]
 
 
 def test_after_id_follows_the_last_page_given(capsys: pytest.CaptureFixture[str]) -> None:
@@ -180,7 +180,7 @@ class TestCompletionFromGetSession:
     def test_asks_for_get_session_on_the_ids_that_need_it(self, capsys: pytest.CaptureFixture[str]) -> None:
         page = _page(self._rows(), has_more=False, last_id="rev")
         assert answer_calls(capsys, ["--repo", REPO], [page], github=StubGitHub(issue=_merged)) == 2
-        assert capsys.readouterr().out.splitlines() == [
+        assert unmarked(capsys.readouterr().out.splitlines()) == [
             'call get_session {"session_id":"impl"}', 'call get_session {"session_id":"rev"}', "rerun --cursor start"]
 
     def test_bundles_with_role_from_the_completed_revision(self, capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,7 +195,7 @@ class TestCompletionFromGetSession:
         page = _page(self._rows(), has_more=False, last_id="rev")
         d1 = _detail("impl", None)
         assert answer_calls(capsys, ["--repo", REPO], [d1, page], github=StubGitHub(issue=_merged)) == 2
-        assert capsys.readouterr().out.splitlines() == ['call get_session {"session_id":"rev"}', "rerun --cursor start"]
+        assert unmarked(capsys.readouterr().out.splitlines()) == ['call get_session {"session_id":"rev"}', "rerun --cursor start"]
 
 
 class TestTruncation:

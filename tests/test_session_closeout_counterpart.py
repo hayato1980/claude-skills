@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import next_steps, unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.counterpart import Target
@@ -87,7 +87,7 @@ def test_candidate_asks_for_get_session_even_when_it_is_the_only_one(
     page = _page([_row("session_a", ["issue-49"])])
     rc, out, _ = _run(["--want", "reviewer", "--issue", "49"], capsys, [page])
     assert rc == EXIT_CALL
-    assert out.splitlines() == ['call get_session {"session_id":"session_a"}', "rerun --cursor start"]
+    assert unmarked(out.splitlines()) == ['call get_session {"session_id":"session_a"}', "rerun --cursor start"]
 
 
 def test_wants_reviewer_finds_the_session_on_the_issue_branch(capsys: pytest.CaptureFixture[str]) -> None:

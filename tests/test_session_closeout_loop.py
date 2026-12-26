@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
@@ -46,7 +47,7 @@ def test_first_run_asks_for_get_session_and_names_the_cursor_to_rerun_with(
     write_transcript(tmp_path, monkeypatch, [START, tool_call("list_events", "t0"), tool_result("t0", "ok")])
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
     assert rc == 2
-    assert out == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-t0"]
+    assert unmarked(out) == ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-t0"]
 
 
 def _row(sid: str, tags: list[str], *, created_at: str = "2026-12-06T06:00:00Z") -> dict[str, Any]:
@@ -143,7 +144,7 @@ def test_results_before_the_cursor_are_not_counted(
     old = _exchange("old", "get_session", {}, _self_detail())
     write_transcript(tmp_path, monkeypatch, [*old, START])
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49")
-    assert (rc, out) == (2, ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"])
+    assert (rc, unmarked(out)) == (2, ["call get_session {}", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor start"])
 
 
 def test_a_call_with_different_arguments_is_handed_to_a_human_showing_the_actual_input(
@@ -271,10 +272,11 @@ def test_a_rerun_without_the_first_arguments_is_told_to_give_them_again(
     events = [START, bash_call("b0", "session_closeout.sh counterpart")]
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _counterpart(capsys, "--issue", "49", *first)
-    assert (rc, out[-1]) == (2, "rerun --cursor u-b0")
+    assert (rc, unmarked(out)[-1]) == (2, "rerun --cursor u-b0")
+    cursor = out[-1].split()[1:]
     events += [tool_result("b0", "\n".join(out)), *_exchange("d", *called, _detail("session_rev", ISSUE_BRANCH, parent="session_me"))]
     write_transcript(tmp_path, monkeypatch, events)
-    rc, out, err = _counterpart(capsys, "--issue", "49", *dropped, "--cursor", "u-b0")
+    rc, out, err = _counterpart(capsys, "--issue", "49", *dropped, *cursor)
     assert (rc, out) == (1, [])
     assert err.splitlines()[-1] == REDO
 
@@ -314,7 +316,7 @@ def test_following_the_redo_step_gets_out_after_a_wrong_rerun_has_already_been_a
     rc, out, err = _counterpart(capsys, *args, "--cursor", "start")
     assert (rc, out, err.splitlines()[-1]) == (1, [], REDO)
     rc, out, _ = _counterpart(capsys, *args)
-    assert (rc, out) == (2, [f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-g"])
+    assert (rc, unmarked(out)) == (2, [f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-g"])
 
 
 def test_an_unreadable_call_line_in_an_earlier_output_keeps_the_reason_for_the_handoff(
@@ -338,3 +340,39 @@ def test_a_subcommand_that_takes_no_cursor_is_not_told_to_redo(argv: list[str], 
     with pytest.raises(SystemExit):
         main([*argv, "--cursor", "start"])
     assert "次:" not in capsys.readouterr().err
+
+
+def test_a_rerun_without_head_is_told_to_give_the_first_arguments_instead_of_answering_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 落としても呼ぶ呼び出しは変わらず、対象ブランチだけが claude/issue-49 に戻る形。
+    args = ["--want", "reviewer", "--issue", "49", "--head", "feature/widgets"]
+    events = [START]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, *args)
+    assert rc == 2
+    cursor = out[-1].split()[1:]
+    events += [*_exchange("g", "get_session", {}, _self_detail()),
+               *_exchange("c", "list_sessions", {"children": True, "limit": LIST_SESSIONS_LIMIT}, envelope({"has_more": False})),
+               *_exchange("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])])),
+               *_exchange("d", "get_session", {"session_id": "session_rev"}, _detail("session_rev", "feature/widgets"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", *cursor)
+    assert (rc, out, err.splitlines()[-1]) == (1, [], REDO)
+    rc, out, _ = _counterpart(capsys, *args, *cursor)
+    assert (rc, out) == (0, ["found session_rev"])
+
+
+def test_a_rerun_with_the_first_arguments_is_still_handed_to_a_human_after_the_same_calls_are_asked_three_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--want", "reviewer", "--issue", "49"]
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _counterpart(capsys, *args)
+    assert rc == 2
+    command = " ".join(["session_closeout.sh counterpart", *args, out[-1].removeprefix("rerun ")])
+    reruns = [e for i in range(3) for e in (bash_call(f"b{i}", command), tool_result(f"b{i}", "\n".join(out)))]
+    write_transcript(tmp_path, monkeypatch, [START, *reruns])
+    rc, second, err = _counterpart(capsys, *args, *out[-1].split()[1:])
+    assert (rc, second) == (1, [])
+    assert "3 回頼んだ" in err and err.splitlines()[-1] == "次: 機械では進められない。上の理由を伝えて人へ渡す"

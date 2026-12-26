@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import next_steps, unmarked
 
 from session_closeout.__main__ import main
 
@@ -85,7 +85,7 @@ def test_unfinished_paging_asks_for_the_next_page_with_exit_2(capsys: pytest.Cap
     page = Triggers({"data": [_trigger("他人宛て", "session_other")], "has_more": True, "next_cursor": "CUR1"})
     rc = answer_calls(capsys, ["self-archive", "--pr", "95"], [page])
     cap = capsys.readouterr()
-    assert (rc, cap.out.splitlines()) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "rerun --cursor start"])
+    assert (rc, unmarked(cap.out.splitlines())) == (2, ['call list_triggers {"enabled":true,"limit":100,"cursor":"CUR1"}', "rerun --cursor start"])
 
 
 def test_trigger_on_a_later_page_is_not_missed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -113,7 +113,7 @@ def test_first_run_asks_for_the_trigger_list_and_names_the_cursor_to_rerun_with(
 ) -> None:
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, _ = _self_archive(capsys)
-    assert (rc, out) == (2, [CALL_PAGE_1, "rerun --cursor start"])
+    assert (rc, unmarked(out)) == (2, [CALL_PAGE_1, "rerun --cursor start"])
 
 
 def test_a_call_says_to_call_the_lines_and_rerun_with_the_rerun_arguments(

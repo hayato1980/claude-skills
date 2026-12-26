@@ -11,9 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .environment import default_repo, default_self_id
-from .loop import HANDOFF_ERRORS, Solve, TranscriptResults, drive, hand_off, require_self_id
+from .loop import (HANDOFF_ERRORS, REDO_STEP, Handoff, Solve, TranscriptResults, arguments_changed, arguments_mark, drive, hand_off,
+                   require_self_id)
 
-CURSOR_HELP = "記録の起点（直前の `rerun --cursor <uuid>` が出した値）。初回は付けない（記録の最後のイベントを起点にする）"
+CURSOR_HELP = "記録の起点と初回の引数の指紋（直前の `rerun` 行の値をそのまま渡し、ほかの引数は最初の実行と同じにする）。初回は付けない（記録の最後のイベントを起点にする）"
 
 
 @dataclass(frozen=True)
@@ -41,9 +42,15 @@ def declare_common(ap: argparse.ArgumentParser, *, repo: bool = True, self_id_he
 
 
 def launch(args: argparse.Namespace, setup: Callable[[Env], tuple[TranscriptResults, Solve]], *, note: str = "", with_verdict_steps: bool = False) -> int:
-    """`setup` で記録の読みと `solve` を得て `drive` する。失敗は、`setup` でも `solve` でも handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。"""
+    """`setup` で記録の読みと `solve` を得て `drive` する。失敗は、`setup` でも `solve` でも handoff（`note` を末尾に足す）。`with_verdict_steps` は `drive` と同じ。
+    再実行の引数が初回と違えば、`setup` の前に打ち直しを言う（引数を落とした再実行は、呼び足しが食い違わないまま違う判定になりうる）。"""
+    mark = arguments_mark(args)
+    if arguments_changed(args.cursor, mark):
+        return hand_off(Handoff("再実行の引数が最初の実行と違う", step=REDO_STEP), note, True)
     try:
         results, solve = setup(Env(args.self_id, getattr(args, "repo", None)))
     except HANDOFF_ERRORS as e:
         return hand_off(e, note, with_verdict_steps)
+    if not args.cursor:
+        results.stamp(mark)
     return drive(solve, results, with_verdict_steps=with_verdict_steps, note=note)

@@ -2,13 +2,15 @@
 
 結果は記録（jsonl）の起点より後からだけ読む（`TranscriptResults`）。
 `solve` は状態を持たない（ディスクにも置かない）。既定の締めだけは、MCP の結果が揃った後に GitHub の REST を読む。毎回、頼んだ結果が揃っているかを最初から確かめ直す（ディスクに状態を置かない。→ 判断 0018）。
-stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <uuid>` / 判定（`found` `none` `ambiguous` `pass` `stop`）。
+stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <値>` / 判定（`found` `none` `ambiguous` `pass` `stop`）。
 既定の締めだけは、判定が表 / JSON（`Report`）で、行頭の語で始まらない出力が終了コード 0 で返る。
 終了コード: 0 = 判定（既定の締めは表 / JSON）/ 4 = `gate` が止まる / 1 = 人へ渡す / 2 = 呼び足しが要る。
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import sys
 from collections.abc import Callable, Iterable
@@ -75,6 +77,21 @@ class Need:
             return cls(tool, json.loads(raw))
         except json.JSONDecodeError:
             return None
+
+
+MARK_SEP = ":"  # `--cursor` の値の中で、起点と初回の引数の指紋を区切る
+
+
+def arguments_mark(args: argparse.Namespace) -> str:
+    """初回の引数の指紋。`--cursor` 以外の解釈後の値から作るので、引数を並べる順には依らない。"""
+    given = sorted((k, v) for k, v in vars(args).items() if k != "cursor")
+    return hashlib.sha256(json.dumps(given).encode()).hexdigest()[:12]
+
+
+def arguments_changed(cursor: str | None, mark: str) -> bool:
+    """再実行の引数が初回と違うか。初回（`cursor` が無い）と、指紋を持たない起点は、違うと言わない。"""
+    _, sep, first = (cursor or "").partition(MARK_SEP)
+    return bool(sep) and first != mark
 
 
 def rerun_line(cursor: str) -> str:
@@ -214,7 +231,7 @@ class TranscriptResults:
     def __init__(self, record: transcript.Record, cursor: str) -> None:
         self.cursor = cursor
         self._record = record
-        self._since = record.after(cursor)
+        self._since = record.after(cursor.partition(MARK_SEP)[0])
         self._asked: list[Need] = []
 
     @classmethod
@@ -223,6 +240,10 @@ class TranscriptResults:
         if start is None:
             raise Handoff("記録にイベントが無く、起点を決められない")
         return cls(record, start)
+
+    def stamp(self, mark: str) -> None:
+        """初回の引数の指紋を起点の値に足す。`rerun` 行が次の実行へ持っていく。"""
+        self.cursor = f"{self.cursor}{MARK_SEP}{mark}"
 
     def get(self, need: Need) -> Body | None:
         """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗は Handoff。"""

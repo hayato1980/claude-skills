@@ -20,6 +20,9 @@ class _Results:
     def rerun(self, needs: list[Need]) -> str:
         return "rerun"
 
+    def stamp(self, mark: str) -> None:
+        pass
+
 
 def _parser(*, repo: bool = True) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
