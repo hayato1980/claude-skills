@@ -230,6 +230,19 @@ def test_a_push_whose_target_cannot_be_read_does_not_block_and_says_so(repo: Pat
     assert_passed_saying_it_could_not_check(proc)
 
 
+@pytest.mark.parametrize(
+    "command",
+    ["gh api repos/o/r/issues/1/comments -F body=@note.md && git push",
+     # gh api の門が読めないと言っても、push の門は働く
+     "git push; echo 'gh api @"],
+)
+def test_the_gh_api_check_does_not_hide_the_push_check(repo: Path, command: str) -> None:
+    with guarded(repo, command, [READY]) as (proc, _seen):
+        pass
+    assert proc.returncode == 2, proc.stderr
+    assert "push を止めました" in proc.stderr
+
+
 def test_an_unreadable_push_does_not_hide_a_ready_one(repo: Path) -> None:
     with guarded(repo, f"git push nowhere {BRANCH}; git push", [READY]) as (proc, _seen):
         pass
