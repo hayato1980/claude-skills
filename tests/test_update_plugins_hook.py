@@ -30,7 +30,7 @@ exit 0
 def run(
     tmp_path: Path, *, with_claude: bool = True, fail_on: str = "", config: str | None = None,
     foreground: bool = True, path: str | None = None, stub: str = STUB_CLAUDE, extra_env: dict[str, str] | None = None,
-    hook_input: str = "{}", script: Path = HOOK,
+    hook_input: str = "{}", script: Path = HOOK, inherit: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
@@ -44,6 +44,7 @@ def run(
         stub_path.write_text(stub)
         stub_path.chmod(0o755)
     env = {
+        **(os.environ if inherit else {}),  # 隔離用の下の値が勝つ
         "PATH": path if path is not None else f"{bindir}:/usr/bin:/bin",
         "HOME": str(tmp_path),
         "CLAUDE_PROJECT_DIR": str(project),
@@ -136,23 +137,12 @@ def test_skip_env_does_not_call_the_update(tmp_path: Path) -> None:
 def test_a_hook_run_with_the_inherited_environment_does_not_start_the_update(tmp_path: Path) -> None:
     # 新しいテストが `os.environ` を引き継いで hook を走らせても、本物の `claude plugin update` が動かないこと（#556）。
     # 偽の claude を PATH の先頭に置くので、歯止めが無くても本物は動かない。
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "claude").write_text(STUB_CLAUDE)
-    (bindir / "claude").chmod(0o755)
-    log = tmp_path / "calls.log"
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
-        "CLAUDE_PROJECT_DIR": str(tmp_path),
-        "CLAUDE_CONFIG_DIR": str(tmp_path / "cfg"),
-        "STUB_LOG": str(log),
-        "DEV_WORKFLOW_PLUGIN_UPDATE_LOCK": str(tmp_path / "update.lock"),
-        "DEV_WORKFLOW_PLUGIN_UPDATE_LOG": str(tmp_path / "update.log"),
-    }
-    proc = subprocess.run(["bash", str(HOOK)], input="{}", env=env, capture_output=True, text=True, check=False)
+    proc, calls = run(
+        tmp_path, foreground=False, inherit=True, path=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        extra_env={"CLAUDE_CONFIG_DIR": str(tmp_path / "cfg")},
+    )
     assert proc.returncode == 0, proc.stderr
-    assert not log.exists(), log.read_text()
+    assert calls == []
 
 
 def test_second_run_is_skipped_while_lock_is_held(tmp_path: Path) -> None:
