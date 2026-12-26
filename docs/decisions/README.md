@@ -29,3 +29,4 @@
 | [0023](./0023-doc-changes-go-to-writing-for-agents-and-get-reviewed.md) | 文書を直す依頼は `writing-for-agents`（ADR・GLOSSARY は `domain-modeling`）に回し、`tdd` はコードと実行できるテストがあるときだけ。`writing-for-agents` もレビュー dispatch の対象にする（「レビューの重さ」の項は `small-diff` の仕組みを消したため外した） |
 | [0024](./0024-context-size-budget-is-checked-against-the-base-branch.md) | 手順書と hook の差し込み文の合計サイズに予算を置き、超えたら CI が落とす。予算は `main` の値と比べ、上げられるのはオーナーのラベルだけ（許容幅の読み方とラベルの名前を決め、上げる量の指定をラベルから PR 本文の 1 行に改めた。セッションが付けたラベルは検査で見分けられない限界と、セッションは付けない決まりを追加） |
 | [0025](./0025-observations-are-files-in-the-repo-being-worked-on.md) | 観察の記録は、GitHub の issue・コメントではなく、作業していたリポの `docs/observations/` のファイルに置き、作業の PR に含める |
+| [0026](./0026-retro-closeout-runs-reversible-actions-without-approval.md) | `retro-closeout` は、戻せて、公開範囲が広がらず、お金のかかる作業が始まらない操作を、承認なしで実行する（`session-closeout` と dispatch は承認制のまま） |
