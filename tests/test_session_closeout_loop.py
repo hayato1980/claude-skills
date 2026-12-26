@@ -19,6 +19,7 @@ REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
 ISSUE_BRANCH = "claude/issue-49"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
+REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
 
 
 @pytest.fixture(autouse=True)
@@ -240,3 +241,100 @@ def test_a_multi_stage_flow_reaches_a_verdict_even_with_many_reruns(
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
     assert (rc, out) == (0, ["found session_rev"])
+
+
+@pytest.mark.parametrize("argv", [
+    pytest.param(["counterpart", "--want", "reviewer", "--issue", "49", "rerun", "--cursor", "start"], id="appended"),
+    pytest.param(["counterpart", "rerun", "--cursor", "start"], id="in-place-of-the-arguments"),
+    pytest.param(["rerun", "--cursor", "start"], id="in-place-of-the-command"),
+    pytest.param(["roundtrip", "wait", "--pr", "1", "--role", "fixer", "rerun", "--cursor", "start"], id="roundtrip"),
+    pytest.param(["self-archive", "--pr", "1", "rerun", "--cursor", "start"], id="self-archive"),
+])
+def test_a_rerun_that_keeps_the_word_rerun_is_told_how_to_type_it(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(argv)
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (2, "")
+    assert cap.err.splitlines()[-1] == REDO
+
+
+@pytest.mark.parametrize(("first", "dropped", "called"), [
+    pytest.param(["--want", "reviewer", "--child", "session_rev", "--since", "2026-12-06T05:40:36Z"], ["--want", "reviewer"],
+                 ("get_session", {"session_id": "session_rev"}), id="child-and-since"),
+    pytest.param(["--want", "fixer", "--parent", "session_rev"], ["--want", "fixer"],
+                 ("get_session", {"session_id": "session_rev"}), id="parent"),
+])
+def test_a_rerun_without_the_first_arguments_is_told_to_give_them_again(
+    first: list[str], dropped: list[str], called: tuple[str, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 起点は初回の Bash 呼び出しの行になる。初回の出力は起点より後に結果だけが並ぶ。
+    events = [START, bash_call("b0", "session_closeout.sh counterpart")]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--issue", "49", *first)
+    assert (rc, out[-1]) == (2, "rerun --cursor u-b0")
+    events += [tool_result("b0", "\n".join(out)), *_exchange("d", *called, _detail("session_rev", ISSUE_BRANCH, parent="session_me"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--issue", "49", *dropped, "--cursor", "u-b0")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == REDO
+
+
+def test_a_call_no_run_asked_for_is_still_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 前の実行の出力が記録にあっても、そこで頼んでいない引数の呼び出しは、呼び方の誤りにしない。
+    events = [START, bash_call("b0", "session_closeout.sh counterpart"), tool_result("b0", "call get_session {}\nrerun --cursor start"),
+              *_exchange("g", "get_session", {"session_id": "session_other"}, _detail("session_other", "main"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == "次: 機械では進められない。上の理由を伝えて人へ渡す"
+
+
+def test_a_pr_rerun_without_head_is_told_to_give_the_arguments_again(capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--pr", "95", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == REDO
+
+
+def test_following_the_redo_step_gets_out_after_a_wrong_rerun_has_already_been_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 引数を落とした再実行が新しい call 行を出し、呼び手がそれも呼んだ後。同じ起点のままでは、その結果が残り続ける。
+    args = ["--want", "reviewer", "--issue", "49", "--since", "2026-12-06T05:40:36Z"]
+    children = {"children": True, "limit": LIST_SESSIONS_LIMIT}
+    events = [START, bash_call("b0", "counterpart"),
+              tool_result("b0", f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}\nrerun --cursor start'),
+              *_exchange("c", "list_sessions", children, envelope({"has_more": False})),
+              *_exchange("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT}, _listing([_row("session_rev", ["issue-49"])])),
+              bash_call("b1", "counterpart"), tool_result("b1", "call get_session {}\nrerun --cursor start"),
+              *_exchange("g", "get_session", {}, _self_detail())]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, *args, "--cursor", "start")
+    assert (rc, out, err.splitlines()[-1]) == (1, [], REDO)
+    rc, out, _ = _counterpart(capsys, *args)
+    assert (rc, out) == (2, [f'call list_sessions {{"children":true,"limit":{LIST_SESSIONS_LIMIT}}}', "rerun --cursor r-g"])
+
+
+def test_an_unreadable_call_line_in_an_earlier_output_keeps_the_reason_for_the_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    events = [START, bash_call("b0", "counterpart"), tool_result("b0", 'call get_session {"session_id":"sess\nrerun --cursor start'),
+              *_exchange("g", "get_session", {"session_id": "session_other"}, _detail("session_other", "main"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert "引数が書き換えられた" in err and err.splitlines()[-1] == "次: 機械では進められない。上の理由を伝えて人へ渡す"
+
+
+@pytest.mark.parametrize("argv", [
+    pytest.param(["body-check", "--pr", "1"], id="body-check"),
+    pytest.param(["threads", "--pr", "1", "--role", "fixer"], id="threads"),
+    pytest.param(["dispatch-args", "--issue", "1", "--flow", "tdd"], id="dispatch-args"),
+    pytest.param(["dispatch-record", "--issue", "1", "--session", "s", "--flow", "tdd"], id="dispatch-record"),
+])
+def test_a_subcommand_that_takes_no_cursor_is_not_told_to_redo(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main([*argv, "--cursor", "start"])
+    assert "次:" not in capsys.readouterr().err
