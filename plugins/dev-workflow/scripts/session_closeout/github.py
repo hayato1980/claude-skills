@@ -14,12 +14,12 @@ import re
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict
 from typing import Any
 
 from .bundles import issue_branch
 from .dispatch_record import DispatchRecord, parse as parse_records
-from .judge import IssueState, PullRequest
+from .judge import IssueState, PullRequest, PullSummary
 from .threads import ReviewThread, ThreadComment
 
 API = "https://api.github.com"
@@ -64,8 +64,14 @@ def _request(api: str, path: str, token: str, data: dict[str, Any] | None = None
         return json.load(resp)
 
 
+def _summary(p: dict[str, Any]) -> PullSummary:
+    return PullSummary(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
+
+
 def _pull(p: dict[str, Any]) -> PullRequest:
-    return PullRequest(number=p["number"], state=p["state"], merged=p.get("merged_at") is not None, draft=p["draft"])
+    """`GET /pulls/{n}` の応答。一覧の応答は `mergeable_state` を持たないので、ここには渡せない。"""
+    return PullRequest(**asdict(_summary(p)), head=p["head"]["ref"], title=p["title"], body=p.get("body") or "",
+                       labels=frozenset(label["name"] for label in p["labels"]), mergeable_state=p["mergeable_state"])
 
 
 def _guarded(what: str, call: Callable[[], Any]) -> Any:
@@ -93,7 +99,7 @@ class RestGitHub:
         def read() -> IssueState:
             info = self._get(f"/issues/{number}")
             query = urllib.parse.urlencode({"head": f"{self._repo.split('/')[0]}:{issue_branch(number)}", "state": "all", "per_page": 100})
-            prs = [_pull(p) for p in self._get(f"/pulls?{query}")]
+            prs = [_summary(p) for p in self._get(f"/pulls?{query}")]
             return IssueState(state=info["state"], prs=prs)
 
         return _guarded(f"#{number} の issue / PR を取れない", read)
@@ -131,19 +137,7 @@ class RestGitHub:
         return _guarded(f"#{number} のイベントを取れない", lambda: self._pages(f"/issues/{number}/events"))
 
     def pull(self, number: int) -> PullRequest:
-        """PR を 1 本で引いたときだけ head と title を読む（PR 束の役割判定に使う。`issue` の PR 一覧には載せない）。"""
-        return _guarded(f"PR #{number} を取れない",
-                        lambda: replace(_pull(p := self._get(f"/pulls/{number}")), head=p["head"]["ref"], title=p["title"]))
-
-    def pull_labels(self, number: int) -> frozenset[str]:
-        return _guarded(f"PR #{number} のラベルを取れない",
-                        lambda: frozenset(label["name"] for label in self._get(f"/pulls/{number}")["labels"]))
-
-    def pull_mergeable_state(self, number: int) -> str:
-        return _guarded(f"PR #{number} の mergeable_state を取れない", lambda: self._get(f"/pulls/{number}")["mergeable_state"])
-
-    def pull_body(self, number: int) -> str:
-        return _guarded(f"PR #{number} の本文を取れない", lambda: self._get(f"/pulls/{number}").get("body") or "")
+        return _guarded(f"PR #{number} を取れない", lambda: _pull(self._get(f"/pulls/{number}")))
 
     def review_threads(self, number: int) -> list[ReviewThread]:
         """`ccr/review_threads` の各行を、各 comment の本文（`pulls/comments/<id>`）を引いて `ReviewThread` に詰める。"""

@@ -11,7 +11,7 @@ from session_closeout.judge import (
     READ_CONVERSATION,
     UNFINISHED,
     IssueState,
-    PullRequest,
+    PullSummary,
     judge,
 )
 
@@ -21,9 +21,9 @@ def _s(bucket: str = "COMPLETED") -> Session:
                    tags=("issue-1",), revision=None, repo_url=None, title="t")
 
 
-_MERGED = PullRequest(number=10, state="closed", merged=True, draft=False)
-_CLOSED = PullRequest(number=11, state="closed", merged=False, draft=False)
-_DRAFT = PullRequest(number=12, state="open", merged=False, draft=True)
+_MERGED = PullSummary(number=10, state="closed", merged=True, draft=False)
+_CLOSED = PullSummary(number=11, state="closed", merged=False, draft=False)
+_DRAFT = PullSummary(number=12, state="open", merged=False, draft=True)
 
 
 class TestPrecedingRows:
@@ -54,7 +54,7 @@ class TestPrIssueTable:
             ("open", [], READ_CONVERSATION, True),
         ],
     )
-    def test_rows(self, issue: str, prs: list[PullRequest], kind: str, candidate: bool) -> None:
+    def test_rows(self, issue: str, prs: list[PullSummary], kind: str, candidate: bool) -> None:
         v = judge([_s("REVIEW_READY")], IssueState(issue, prs))
         assert (v.kind, v.issue_is_candidate) == (kind, candidate)
 

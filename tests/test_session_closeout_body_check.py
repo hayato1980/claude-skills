@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from gitrepo import commit, git, write
-from stub_github import StubGitHub
+from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
 from session_closeout.judge import PullRequest
@@ -36,14 +35,10 @@ def _change(repo: Path, files: dict[str, str | bytes]) -> None:
     commit(repo, "change")
 
 
-def _pull_on(head: str) -> Callable[[int], PullRequest]:
-    return lambda number: PullRequest(number=number, state="open", merged=False, draft=True, head=head)
-
-
 def _check(repo: Path, body: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str = "main", head: str = "feature") -> tuple[int, str]:
     """(終了コード, 標準出力)。差分の基準は既定で `main`。"""
     monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(repo))
-    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base], github=StubGitHub(pull_body=lambda number: body, pull=_pull_on(head)))
+    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", base], github=StubGitHub(pull=lambda number: pull_of(number, head=head, body=body)))
     return code, capsys.readouterr().out
 
 
@@ -302,14 +297,28 @@ def test_exit_code_is_3_when_the_diff_cannot_be_read(work: Path, monkeypatch: py
 
 
 def test_exit_code_is_3_when_the_pull_request_body_cannot_be_read(work: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    def failing(number: int) -> str:
-        raise ValueError(f"PR #{number} の本文を取れない: boom")
+    def failing(number: int) -> PullRequest:
+        raise ValueError(f"PR #{number} を取れない: boom")
 
     monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(work))
-    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", "main"], github=StubGitHub(pull_body=failing))
+    code = main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", "main"], github=StubGitHub(pull=failing))
 
     assert code == 3
-    assert f"PR #{PR} の本文を取れない" in capsys.readouterr().err
+    assert f"PR #{PR} を取れない" in capsys.readouterr().err
+
+
+def test_reads_the_pull_request_once(work: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _change(work, {"a.py": "x = 1\n"})
+    seen: list[int] = []
+
+    def pull(number: int) -> PullRequest:
+        seen.append(number)
+        return pull_of(number, body="本文", head="feature")
+
+    monkeypatch.setenv("SESSION_CLOSEOUT_REPO_ROOT", str(work))
+    main(["body-check", "--pr", str(PR), "--repo", REPO, "--base", "main"], github=StubGitHub(pull=pull))
+
+    assert seen == [PR]
 
 
 NOT_CLOSING = "本文に #511 を閉じるキーワードが無い（head が claude/issue-511。閉じるなら `Closes #511` を書く）\n"

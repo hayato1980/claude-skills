@@ -201,6 +201,12 @@ def paged(items: list[dict[str, object]]):
     return route
 
 
+def pull_response(body: str | None, *labels: str) -> dict[str, object]:
+    """`GET /pulls/{n}` の応答。"""
+    return {"number": PR, "state": "open", "merged_at": None, "draft": True, "head": {"ref": "claude/x"}, "title": "t", "body": body,
+            "labels": [{"name": name} for name in labels], "mergeable_state": "draft"}
+
+
 POSTED = {("POST", f"{API_PREFIX}/issues/{PR}/comments"): (201, {"id": 1})}
 
 
@@ -233,15 +239,26 @@ def check_pr(
     *,
     attached: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    pull = {"number": PR, "body": body, "labels": [{"name": "budget-raise"}] if attached else []}
+    return check_pr_requests(repo, body, events, comments, attached=attached)[0]
+
+
+def check_pr_requests(
+    repo: Path,
+    body: str | None,
+    events: list[dict[str, object]],
+    comments: list[dict[str, object]],
+    *,
+    attached: bool = True,
+) -> tuple[subprocess.CompletedProcess[str], list[Request]]:
+    pull = pull_response(body, *(["budget-raise"] if attached else []))
     routes = {
         ("GET", f"{API_PREFIX}/pulls/{PR}"): (200, pull),
         ("GET", f"{API_PREFIX}/issues/{PR}/events"): paged(events),
         ("GET", f"{API_PREFIX}/issues/{PR}/comments"): paged(comments),
     }
-    with serve_routes(routes) as (url, _):
+    with serve_routes(routes) as (url, seen):
         env = clean_env(GITHUB_API_URL=url, GITHUB_TOKEN="t", GITHUB_REPOSITORY=f"{OWNER}/widgets")
-        return check(repo, "--pr", str(PR), env=env)
+        return check(repo, "--pr", str(PR), env=env), seen
 
 
 def raised_repo(tmp_path: Path, total: int = 130, budget: int = 120) -> Path:
@@ -260,6 +277,13 @@ def test_the_owners_label_raises_the_budget_by_the_amount_in_the_body(tmp_path: 
     repo = raised_repo(tmp_path, total=total)
     proc = check_pr(repo, RAISE_20, [labeled()], [comment(record_of(tmp_path, RAISE_20))])
     assert proc.returncode == code, proc.stdout + proc.stderr
+
+
+def test_the_pull_request_is_read_once(tmp_path: Path) -> None:
+    repo = raised_repo(tmp_path)
+    proc, seen = check_pr_requests(repo, RAISE_20, [labeled()], [comment(record_of(tmp_path, RAISE_20))])
+    assert proc.returncode == 0, proc.stderr
+    assert [r.path for r in seen].count(f"{API_PREFIX}/pulls/{PR}") == 1
 
 
 @pytest.mark.parametrize("budget_in_pr", [100, 119, 121])
@@ -406,7 +430,7 @@ def test_the_repository_is_read_from_origin_when_the_environment_does_not_name_i
     repo = make_repo(tmp_path)
     git(repo, "remote", "add", "origin", f"https://github.com/{OWNER}/widgets.git")
     grow(repo, 200)
-    pull = {"number": PR, "body": "", "labels": []}
+    pull = pull_response("")
     with serve_routes({("GET", f"{API_PREFIX}/pulls/{PR}"): (200, pull)}) as (url, seen):
         proc = check(repo, "--pr", str(PR), env=clean_env(GITHUB_API_URL=url, GH_TOKEN="t"))
     assert proc.returncode == 1, proc.stderr

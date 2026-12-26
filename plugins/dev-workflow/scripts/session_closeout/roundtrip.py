@@ -5,8 +5,8 @@
 `hold owner-merge` / `hold owner`（修正側の `wait`。オーナー待ちで次を張らない）/ `conflict <説明>` / `unchecked <説明>`（修正側の `wait`。コンフリクトがある / 確かめられなかった）/ `warn <予約 id> <理由>`（`end` が拾えない、名前が規則の外で起動前の予約。往復のものなら手で消す）/ `none`（相手が居ないのでポークは無し）/ `give-up partner-gone|delivery-failed|exhausted|unanswered`（人へ渡す）/ `nothing <理由>`（`end` で消すものが無い。行頭の語は `nothing`）。
 `end --merged`（レビュー側がマージを確かめたあと）は、`close` と同じ規則で修正側を引き、retro-closeout 宛てのポーク（`do create_trigger`）を出してから自分のチェックインを消す（`do delete_trigger`）。相手が居なければ `none`、複数なら `ambiguous` で終了コード 1。成功済みのマージ通知のポークは張り直さない（ラウンドのポークとは `prompt` で見分ける）。
 修正側のこの PR で最初の `close`（記録に段 1 の `send_later` が無い）は、相手を探さず `none`（起動直後のレビュー側へ空のポークを張らない）。`close` は新しいポークを出すとき、自分がこの PR で張ったラウンドのポークのうち未起動のもの（`run_once_at` が今より後で、記録の中で消されていない）を先に消す（`do delete_trigger`）。起動済みのポークとマージ通知のポークは残す。`close` は常に段 1（1/4）でチェックインを張る（相手が返したときに 5 分へ戻る規則を構造で保証する）。`close --no-poke` はポークを張らず段 1 だけ張り直す（相手の返答を受けて待つとき）。`ambiguous` は `handoff` で終了コード 1。
-修正側の `wait` は毎回 PR のラベルを読み、`needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して相手を待つ判定だけを出し、それが `give-up` になるときは終了コード 1（打ち切りにしない）。
-相手を待つ判定を出す修正側の `wait` は、毎回 PR の `mergeable_state` を読み、`dirty` なら `conflict …`、`unknown` は少し待って取り直してもそのままか、読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは読まない）。判定が失敗で人へ渡すときは、同じ行を標準エラーの理由に添え、`次:` も足す。
+修正側の `wait` は毎回 PR を 1 回だけ読み（オーナー待ち・コンフリクトの有無・head をこの 1 回から決める）、ラベルに `needs-owner-merge`（`hold owner-merge`）か `ready-for-human`（`hold owner`）が付いていて未対応スレッドが 0 なら、相手や段に関わらず hold する（`--owner-merge-pending` を渡せば何も読まずに `hold owner-merge`）。読めなければ警告して相手を待つ判定だけを出し、それが `give-up` になるときは終了コード 1（打ち切りにしない）。
+相手を待つ判定を出す修正側の `wait` は、PR の `mergeable_state` が `dirty` なら `conflict …`、`unknown` は少し待って PR を 1 回だけ取り直してもそのままか、PR を読めなければ `unchecked …` を、最後の行（`next-checkin` / `give-up`）の前に足す（判定そのものは変えない。hold のときは読まない）。判定が失敗で人へ渡すときは、同じ行を標準エラーの理由に添え、`次:` も足す。
 修正側の `wait` は、段を使い切ったとき PR の未対応スレッド（`resolved=false`、承認依頼スレッドを除く。レビュー側の番も数える）を自分で数える（`--open-threads <数>` を渡せばそれを使い、取得しない）。残っていれば相手に `send_message` で確かめ（`do send_message`）、確認後の 1 段でも進まなければ `give-up unanswered`。0 件なら、打ち切る前にレビュー側の状態を見る（相手は `counterpart` と同じ規則で引き直す。`--issue` / `--head` が無ければ PR の head から）: 未起動（PENDING）なら起動の依頼を `do send_message` で往復に 1 通だけ出して同じ段で待ち、動いていれば（RUNNING）同じ段で 2 回まで待ち直し、それ以外と相手を引けないときは `give-up exhausted`。`wait` は自分の記録の最後の `send_later`（名前の段）と最後のポーク、`get_trigger` の `last_run` / `ended_reason` から次を決める。
 `close` / `end` が消す自分のチェックインは、記録の `send_later` の結果の予約 id から引く（`list_triggers` は呼ばない。#196）。
 `run_once_at` は +2 分（スケジューラは最大 60 秒遅れる）。`do` 行が最初に失敗した行で止め、残りは呼ばずに同じサブコマンドを再実行する（拒否を含む）。失敗した呼び出しは記録の事実に数えず（`round_facts.py`）、成功済みのポークは張り直さない。失敗が常に最後の行になるので、`wait` が前の段を消さずに次の段を張る前提も崩れない。
@@ -32,6 +32,7 @@ from .bundles import PENDING, RUNNING, issue_of
 from .counterpart import Options, Target
 from .counterpart import solve as solve_counterpart
 from .environment import current_session_id
+from .judge import PullRequest
 from .port import GitHub
 from .threads import count_open
 from .launch import Env, declare_common, launch
@@ -320,11 +321,25 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
                 return args.open_threads
             return count_open(make_github(env.repo).review_threads(args.pr))
 
+        @functools.cache
+        def first_read() -> PullRequest | ValueError:
+            try:
+                return make_github(env.repo).pull(args.pr)
+            except ValueError as e:
+                return e
+
+        def read_pull() -> PullRequest:
+            """この判定で使う PR の値。最初に要るときに 1 回だけ読み、読めなかったことも覚える（読み直すのは `conflict_note` の `unknown` だけ）。"""
+            got = first_read()
+            if isinstance(got, ValueError):
+                raise got
+            return got
+
         def owner_wait() -> str | None:
             """修正側がオーナー待ちなら出す行。待ちのラベルが無ければスレッドは読まない。"""
             if args.role != "fixer":
                 return None
-            labels = make_github(env.repo).pull_labels(args.pr)
+            labels = read_pull().labels
             line = next((line for label, line in OWNER_WAIT_LABELS.items() if label in labels), None)
             return line if line and count_open_threads() == 0 else None
 
@@ -332,7 +347,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             """相手の規則は counterpart.py。`--issue` / `--head` が無ければ（チェックインの文面の呼び方）、PR の head ブランチから対象を決める。"""
             issue, head = args.issue, args.head
             if issue is None and not head:
-                head = make_github(env.repo).pull(args.pr).head
+                head = read_pull().head
                 issue = issue_of(head)
             verdict = solve_counterpart(r, options("reviewer", issue, head))
             if verdict.kind == "ambiguous":  # 打ち切りの出力は変えず、引けなかった理由だけを残す
@@ -345,11 +360,10 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
                 return None
             unchecked = f"unchecked PR #{args.pr} のコンフリクトの有無を確かめられなかった"
             try:
-                github = make_github(env.repo)
-                state = github.pull_mergeable_state(args.pr)
+                state = read_pull().mergeable_state
                 if state == "unknown":
                     time.sleep(MERGEABLE_RECHECK_SECONDS)
-                    state = github.pull_mergeable_state(args.pr)
+                    state = make_github(env.repo).pull(args.pr).mergeable_state
             except ValueError as e:  # 読めないだけで、相手を待つ判定は止めない
                 print(f"mergeable_state を読めない: {e}", file=sys.stderr)
                 return f"{unchecked}（読み取りに失敗）"

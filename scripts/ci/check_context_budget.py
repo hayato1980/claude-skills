@@ -254,7 +254,8 @@ def github_for(root: Path) -> tuple[RestGitHub, str]:
 
 def approved_amount(github: RestGitHub, owner: str, number: int) -> int:
     """有効なラベルが承認した量。有効でなければ Void。"""
-    if LABEL not in github.pull_labels(number):
+    pull = github.pull(number)
+    if LABEL not in pull.labels:
         raise Void(f"PR にラベル `{LABEL}` がありません")
     events = [e for e in github.issue_events(number) if e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == LABEL]
     if not events or events[-1]["event"] != "labeled":
@@ -262,7 +263,7 @@ def approved_amount(github: RestGitHub, owner: str, number: int) -> int:
     actor = (events[-1]["actor"] or {}).get("login", "")
     if actor.lower() != owner.lower():
         raise Void(f"ラベルを付けた {actor} はオーナー（{owner}）ではありません")
-    current = amount_in(github.pull_body(number))
+    current = amount_in(pull.body)
     if current is None:
         raise Void(f"PR 本文に `{AMOUNT_FORM}` の行がちょうど 1 本ありません")
     recorded = _record_of(github, number, datetime.fromisoformat(events[-1]["created_at"])).amount

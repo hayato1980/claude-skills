@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from conftest import next_steps
-from stub_github import StubGitHub
+from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
@@ -102,12 +102,18 @@ def _mergeable(*states: str) -> Callable[[int], str]:
 def _roundtrip(capsys: pytest.CaptureFixture[str], action: str, *extra: str,
                review_threads: Callable[[int], list[ReviewThread]] | None = None,
                pull_labels: Callable[[int], frozenset[str]] = _labelled(),
-               pull: Callable[[int], PullRequest] | None = None,
-               mergeable_state: Callable[[int], str] | None = None) -> tuple[int, list[str], str]:
-    """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。`pull_labels` は既定でラベル無し、`mergeable_state` は既定で `clean` を返す。"""
+               head: str = BRANCH,
+               mergeable_state: Callable[[int], str] | None = None,
+               pull: Callable[[int], PullRequest] | None = None) -> tuple[int, list[str], str]:
+    """`review_threads` を渡さなければ、スレッドを読んだ時点で `StubGitHub` が失敗する（読まない前提のテスト）。
+    PR の読み 1 回の値は `pull_labels`（既定はラベル無し）・`head`・`mergeable_state`（既定は `clean`）から組み、どれかが `ValueError` を投げれば、その読みが失敗する。`pull` を渡せば、読みそのものを差し替える。"""
+    state = mergeable_state or (lambda _pr: "clean")
+
+    def composed(number: int) -> PullRequest:
+        return pull_of(number, head=head, labels=pull_labels(number), mergeable_state=state(number))
+
     rc = main(["roundtrip", action, "--repo", REPO, "--pr", "95", "--cursor", "start", "--now", NOW, *extra],
-              github=StubGitHub(pull_labels=pull_labels, review_threads=review_threads, pull=pull,
-                                pull_mergeable_state=mergeable_state or (lambda _pr: "clean")))
+              github=StubGitHub(pull=pull or composed, review_threads=review_threads))
     cap = capsys.readouterr()
     return rc, cap.out.splitlines(), cap.err
 
@@ -668,15 +674,11 @@ def _never_poked(*reviewers: tuple[str, str]) -> list[dict[str, Any]]:
     return [*_sent("s1", 1), *_sent("s2", 2), *_sent("s3", 3), *_sent("s4", 4), START, *_reviewers(*reviewers)]
 
 
-def _head(branch: str) -> Callable[[int], PullRequest]:
-    return lambda pr: PullRequest(number=pr, state="open", merged=False, draft=True, head=branch)
-
-
 def test_wait_looks_up_the_reviewer_it_has_never_poked_from_the_prs_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                          capsys: pytest.CaptureFixture[str]) -> None:
     # チェックインの文面どおり `--issue` を付けずに呼ぶ。
     write_transcript(tmp_path, monkeypatch, _never_poked(("session_rev", "SESSION_STATUS_PENDING")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", review_threads=_fetching([]), pull=_head(BRANCH))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", review_threads=_fetching([]), head=BRANCH)
     assert rc == 0
     assert _do(out[0]) == ("send_message", {"session_id": "session_rev", "message": START_REQUEST})
 
@@ -1341,13 +1343,15 @@ def test_wait_keeps_deciding_when_the_mergeable_state_cannot_be_read(tmp_path: P
     assert "mergeable_state を取れない" in err
 
 
-@pytest.mark.parametrize("role,labels", [("reviewer", ()), ("fixer", ("needs-owner-merge",))], ids=["レビュー側", "オーナー待ち"])
-def test_wait_does_not_read_the_mergeable_state_outside_a_fixer_waiting_for_the_reviewer(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str, labels: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("role,labels,states", [("reviewer", (), ()), ("fixer", ("needs-owner-merge",), ("dirty",))],
+                         ids=["レビュー側", "オーナー待ち"])
+def test_wait_says_nothing_about_conflicts_outside_a_fixer_waiting_for_the_reviewer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str, labels: tuple[str, ...],
+        states: tuple[str, ...]) -> None:
     record = [*_sent("s1", 1, "trig_c1"), START] if labels else _waiting(1, _trigger_state("SUCCEEDED"))
     write_transcript(tmp_path, monkeypatch, record)
     rc, out, _ = _roundtrip(capsys, "wait", "--role", role, "--issue", "49", pull_labels=_labelled(*labels),
-                            review_threads=_fetching([]), mergeable_state=_mergeable())  # 1 回でも読めば失敗する
+                            review_threads=_fetching([]), mergeable_state=_mergeable(*states))  # レビュー側は 1 回でも読めば失敗する
     assert rc == 0 and not any(line.startswith(("conflict ", "unchecked ")) for line in out)
 
 
@@ -1355,28 +1359,66 @@ def _failing_threads(pr: int) -> list[ReviewThread]:
     raise ValueError("PR #95 のレビュースレッドを取れない")
 
 
-@pytest.mark.parametrize("labels,threads,reason", [
-    pytest.param(_unreadable, _fetching([]), "ラベルを取れない", id="ラベルを読めず打ち切りになる"),
-    pytest.param(_labelled(), _failing_threads, "レビュースレッドを取れない", id="未対応の数を取れない"),
-])
-def test_wait_that_hands_off_still_tells_the_conflict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-                                                      labels: Callable[[int], frozenset[str]],
-                                                      threads: Callable[[int], list[ReviewThread]], reason: str) -> None:
+def test_wait_that_hands_off_still_tells_the_conflict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _used_up("SESSION_STATUS_IDLE"))
-    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=labels, review_threads=threads,
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", review_threads=_failing_threads,
                               mergeable_state=_mergeable("dirty"))
-    assert (rc, out) == (1, []) and reason in err
+    assert (rc, out) == (1, []) and "レビュースレッドを取れない" in err
     assert any(line.startswith("conflict ") and "dirty" in line for line in err.splitlines())
     conflict_step, hand_off_step = next_steps(err)
     assert "4. CI 赤・マージコンフリクトを自分で直す" in conflict_step and "人へ渡す" in hand_off_step
 
 
-def test_wait_with_unreadable_labels_still_tells_the_conflict_while_steps_remain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
+def _reading(*results: PullRequest | None) -> tuple[list[int], Callable[[int], PullRequest]]:
+    """読むたびに次の値を返す PR の読み（None は読み取りの失敗）と、読んだ番号の記録。渡した回数より多く読んだら失敗する。"""
+    seen: list[int] = []
+
+    def read(number: int) -> PullRequest:
+        assert len(seen) < len(results), "PR を読みすぎた"
+        result = results[len(seen)]
+        seen.append(number)
+        if result is None:
+            raise ValueError("PR #95 を取れない")
+        return result
+
+    return seen, read
+
+
+@pytest.mark.parametrize("states", [("clean",), ("unknown", "clean")], ids=["1 回", "unknown は取り直して 2 回"])
+def test_wait_decides_the_owner_wait_the_conflict_and_the_head_from_one_read_of_the_pr(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slept: list[float],
+        states: tuple[str, ...]) -> None:
+    # `--issue` を付けずに段を使い切ったので、ラベル・head・mergeable_state の 3 つとも要る。
+    write_transcript(tmp_path, monkeypatch, _never_poked(("session_rev", "SESSION_STATUS_PENDING")))
+    seen, pull = _reading(*(pull_of(95, head=BRANCH, mergeable_state=state) for state in states))
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", review_threads=_fetching([]), pull=pull)
+    assert rc == 0 and _do(out[0])[0] == "send_message"
+    assert len(seen) == len(states)
+
+
+def test_wait_with_an_unreadable_pr_says_unchecked_while_steps_remain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                      capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _waiting(2, _trigger_state("SUCCEEDED")))
-    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull_labels=_unreadable,
-                            mergeable_state=_mergeable("dirty"))
-    assert rc == 0 and out[1].startswith("conflict ")
+    seen, pull = _reading(None)  # 同じ判定の中で読み直さない
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49", pull=pull)
+    assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 3/4"
+    assert out[1].startswith("unchecked ") and len(seen) == 1
+
+
+@pytest.mark.parametrize("record,target", [
+    pytest.param(_used_up("SESSION_STATUS_IDLE"), ("--issue", "49"), id="相手は issue から引ける"),
+    pytest.param(_never_poked(("session_rev", "SESSION_STATUS_IDLE")), (), id="相手を引くのにも PR の head が要る"),
+])
+def test_wait_with_an_unreadable_pr_hands_off_instead_of_giving_up_and_says_unchecked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        record: list[dict[str, Any]], target: tuple[str, ...]) -> None:
+    write_transcript(tmp_path, monkeypatch, record)
+    seen, pull = _reading(None)
+    rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", *target, review_threads=_fetching([]), pull=pull)
+    assert (rc, out) == (1, []) and "PR #95 を取れない" in err and len(seen) == 1
+    assert any(line.startswith("unchecked ") for line in err.splitlines())
+    assert "人へ渡す" in next_steps(err)[-1]
 
 
 @pytest.mark.parametrize("state", ["clean", "blocked", "draft", "behind", "unstable"])

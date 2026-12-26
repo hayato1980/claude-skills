@@ -16,7 +16,7 @@ from conftest import next_steps
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT
-from session_closeout.judge import IssueState, PullRequest
+from session_closeout.judge import IssueState, PullSummary
 
 REPO = "acme/widgets"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
@@ -37,7 +37,7 @@ def _get_session(call_id: str, sid: str, revision: str | None = None) -> list[di
 
 
 def _merged(issue: int) -> IssueState:
-    return IssueState(state="closed", prs=[PullRequest(number=issue + 100, state="closed", merged=True, draft=False)])
+    return IssueState(state="closed", prs=[PullSummary(number=issue + 100, state="closed", merged=True, draft=False)])
 
 
 def _closeout(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
