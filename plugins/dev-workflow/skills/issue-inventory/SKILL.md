@@ -107,7 +107,7 @@ gh api -X GET repos/{owner}/{repo}/issues -f labels=retro-auto -f state=all -f p
    close / duplicate + 統合先コメント / deferred + 理由コメント / ラベル修正
    観察: 格上げ（起票）/ 減衰 / 移行 / 識別子の統一（ファイルの変更は 1 本の PR）
    末尾: 現在 deferred が N 件、観察の識別子が M 件、observation の issue が K 件（手順 3 で除外した他のラベルも同様に件数を出す）
-         retro-auto は N 件中 M 件（P%）が不要で閉じた。多ければ、起票を承認制に戻すかを決めてください   ← 手順 6c が 0 件なら出さない
+         retro-auto は全 A 件のうち B 件（P%）が不要で閉じた。多ければ、起票を承認制に戻すかを決めてください   ← 手順 6c が 0 件なら出さない
 ```
 
 ---
