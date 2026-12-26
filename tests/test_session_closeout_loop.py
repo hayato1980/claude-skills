@@ -240,3 +240,61 @@ def test_a_multi_stage_flow_reaches_a_verdict_even_with_many_reruns(
     write_transcript(tmp_path, monkeypatch, events)
     rc, out, _ = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
     assert (rc, out) == (0, ["found session_rev"])
+
+
+@pytest.mark.parametrize("argv", [
+    pytest.param(["counterpart", "--want", "reviewer", "--issue", "49", "rerun", "--cursor", "start"], id="appended"),
+    pytest.param(["counterpart", "rerun", "--cursor", "start"], id="in-place-of-the-arguments"),
+    pytest.param(["rerun", "--cursor", "start"], id="in-place-of-the-command"),
+    pytest.param(["roundtrip", "wait", "--pr", "1", "--role", "fixer", "rerun", "--cursor", "start"], id="roundtrip"),
+    pytest.param(["self-archive", "--pr", "1", "rerun", "--cursor", "start"], id="self-archive"),
+])
+def test_a_rerun_that_keeps_the_word_rerun_is_told_how_to_type_it(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(argv)
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (2, "")
+    assert cap.err.splitlines()[-1] == ("次: 呼び方の誤り（人へは渡さない）。最初の実行と同じ引数をすべて付け、"
+                                        "その後ろに `--cursor start` を足して再実行する（`rerun` の語は付けない）")
+
+
+@pytest.mark.parametrize(("first", "dropped", "called"), [
+    pytest.param(["--want", "reviewer", "--child", "session_rev", "--since", "2026-12-06T05:40:36Z"], ["--want", "reviewer"],
+                 ("get_session", {"session_id": "session_rev"}), id="child-and-since"),
+    pytest.param(["--want", "fixer", "--parent", "session_rev"], ["--want", "fixer"],
+                 ("get_session", {"session_id": "session_rev"}), id="parent"),
+])
+def test_a_rerun_without_the_first_arguments_is_told_to_give_them_again(
+    first: list[str], dropped: list[str], called: tuple[str, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 起点は初回の Bash 呼び出しの行になる。初回の出力は起点より後に結果だけが並ぶ。
+    events = [START, bash_call("b0", "session_closeout.sh counterpart")]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, _ = _counterpart(capsys, "--issue", "49", *first)
+    assert (rc, out[-1]) == (2, "rerun --cursor u-b0")
+    events += [tool_result("b0", "\n".join(out)), *_exchange("d", *called, _detail("session_rev", ISSUE_BRANCH, parent="session_me"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--issue", "49", *dropped, "--cursor", "u-b0")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == ("次: 呼び方の誤り（人へは渡さない）。最初の実行と同じ引数をすべて付け、"
+                                    "その後ろに `--cursor u-b0` を足して再実行する（`rerun` の語は付けない）")
+
+
+def test_a_call_no_run_asked_for_is_still_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 前の実行の出力が記録にあっても、そこで頼んでいない引数の呼び出しは、呼び方の誤りにしない。
+    events = [START, bash_call("b0", "session_closeout.sh counterpart"), tool_result("b0", "call get_session {}\nrerun --cursor start"),
+              *_exchange("g", "get_session", {"session_id": "session_other"}, _detail("session_other", "main"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--issue", "49", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == "次: 機械では進められない。上の理由を伝えて人へ渡す"
+
+
+def test_a_pr_rerun_without_head_is_told_to_give_the_arguments_again(capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, err = _counterpart(capsys, "--want", "reviewer", "--pr", "95", "--cursor", "start")
+    assert (rc, out) == (1, [])
+    assert err.splitlines()[-1] == ("次: 呼び方の誤り（人へは渡さない）。最初の実行と同じ引数をすべて付け、"
+                                    "その後ろに `--cursor start` を足して再実行する（`rerun` の語は付けない）")

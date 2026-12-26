@@ -49,6 +49,12 @@ FIRST_CLOSE_STEPS = {**ROUNDTRIP_STEPS, "none": f"{STEP_PREFIX} 最初の `close
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
+def redo_step(cursor: str) -> str:
+    """再実行の打ち方を誤ったとき（`rerun` の語を付けた・初回の引数を落とした）の次の動き。"""
+    return (f"{STEP_PREFIX} 呼び方の誤り（人へは渡さない）。最初の実行と同じ引数をすべて付け、"
+            f"その後ろに `--cursor {cursor}` を足して再実行する（`rerun` の語は付けない）")
+
+
 @dataclass(frozen=True)
 class Need:
     """次に呼んでほしい MCP の呼び出し。"""
@@ -191,6 +197,7 @@ class TranscriptResults:
 
     def __init__(self, record: transcript.Record, cursor: str) -> None:
         self.cursor = cursor
+        self._record = record
         self._since = record.after(cursor)
         self._asked: list[Need] = []
 
@@ -226,20 +233,38 @@ class TranscriptResults:
 
     def _reject_rewritten(self, needs: list[Need]) -> None:
         """足りないツールに、頼んでいない引数の呼び出しがあれば、引数が書き換えられたとみなす。
+        その呼び出しを前の実行の `call` 行が頼んでいたら、書き換わったのは呼び出しではなく再実行の引数なので、打ち直しを言う。
         頼んだものが全部分かるここで比べる（`get` の時点では、後から頼むものの呼び出しと区別できない）。"""
         for tool in dict.fromkeys(n.tool for n in needs):
             asked = [n.args for n in self._asked if n.tool == tool]
             for call in self._since.calls(tool):
                 if call.input not in asked:
+                    if self._asked_by_an_earlier_run(call):
+                        raise Handoff(f"前の実行が頼んだ {tool} の呼び出しを、今回の実行は頼んでいない（再実行の引数が前と違う）: "
+                                      f"{json.dumps(call.input, ensure_ascii=False)}", step=redo_step(self.cursor))
                     raise Handoff(f"頼んだ引数と違う {tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
+
+    def _asked_by_an_earlier_run(self, call: transcript.Call) -> bool:
+        """同じ起点の `rerun` 行を出した実行が、この呼び出しを `call` 行で頼んでいたか。
+        初回の Bash 呼び出しは起点より前にあることがあるので、記録全体から探す。"""
+        rerun, head = f"rerun --cursor {self.cursor}", f"call {call.tool} "
+        for output in (_shown_lines(c.text) for c in self._record.bash_calls()):
+            if rerun in output and any(line.startswith(head) and json.loads(line[len(head):]) == call.input for line in output):
+                return True
+        return False
+
+
+def _shown_lines(text: str) -> list[str]:
+    """出力（保存ファイルに落ちていれば、その中身）の行。読めない出力は空。"""
+    try:
+        return transcript.result_text(text).splitlines()
+    except (OSError, ValueError):
+        return []
 
 
 def _has_lines(text: str, lines: list[str]) -> bool:
-    """出力（保存ファイルに落ちていれば、その中身）に `lines` がすべて載っているか。読めない出力は「同じ呼び足しではない」として数えない。"""
-    try:
-        shown = transcript.result_text(text).splitlines()
-    except (OSError, ValueError):
-        return False
+    """出力に `lines` がすべて載っているか。読めない出力は「同じ呼び足しではない」として数えない。"""
+    shown = _shown_lines(text)
     return all(line in shown for line in lines)
 
 

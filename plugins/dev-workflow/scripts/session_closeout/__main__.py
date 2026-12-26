@@ -2,6 +2,7 @@
 
 どの問い合わせも、GitHub の読み書きは port.GitHub（本物は github.py の adapter。token は github.py が読む）を通す。対象リポは `--repo`、無ければ `git remote origin`。
 呼び出しは各リポの中継スクリプト経由（許可ルールが固定パスを指すため）。サブコマンドごとの引数・終了コードは、それぞれの `--help` が正本。
+`--cursor` を付けた再実行が引数の解釈で止まったら（終了コード 2）、usage に加えて、打ち方を言う `次:` 行を出す。
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from collections.abc import Callable
 from importlib import import_module
 
 from .github import from_env
+from .loop import redo_step, say_next_steps
 from .port import GitHub
 
 
@@ -52,10 +54,15 @@ def _help_epilog() -> str:
     return f"サブコマンド（先頭の語）。引数は `<サブコマンド> --help`（hook が呼ぶものは stdin を読むだけで、`--help` を持たない）:{names}"
 
 
-def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
-    """`github` を渡すと、対象リポを問わず、その port を全サブコマンドが使う（テストの差し替えの口。本番は渡さず、環境の token で `from_env`）。"""
-    make_github: Make = (lambda _repo: github) if github is not None else from_env
-    args_in = sys.argv[1:] if argv is None else argv
+EXIT_USAGE = 2  # argparse が使い方の誤りで終わるときの終了コード
+
+
+def _rerun_cursor(argv: list[str]) -> str | None:
+    """再実行（`--cursor <値>` が付いた呼び出し）なら、その値。"""
+    return next((value for flag, value in zip(argv, argv[1:]) if flag == "--cursor"), None)
+
+
+def _run(args_in: list[str], make_github: Make) -> int:
     name = args_in[0] if args_in else None
     if name in SUBCOMMANDS:
         run = import_module(f".{name.replace('-', '_')}", __package__).run
@@ -63,6 +70,20 @@ def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
     from .closeout import run as run_closeout
 
     return run_closeout(args_in, make_github, epilog=_help_epilog())
+
+
+def main(argv: list[str] | None = None, github: GitHub | None = None) -> int:
+    """`github` を渡すと、対象リポを問わず、その port を全サブコマンドが使う（テストの差し替えの口。本番は渡さず、環境の token で `from_env`）。"""
+    make_github: Make = (lambda _repo: github) if github is not None else from_env
+    args_in = sys.argv[1:] if argv is None else argv
+    try:
+        return _run(args_in, make_github)
+    except SystemExit as e:
+        cursor = _rerun_cursor(args_in)
+        if e.code != EXIT_USAGE or cursor is None:
+            raise
+        say_next_steps(True, redo_step(cursor))
+        return EXIT_USAGE
 
 
 if __name__ == "__main__":
