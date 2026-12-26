@@ -74,14 +74,12 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 <根>/scripts/runbook_section.py <base>/runbook.md "3. 本文の先頭に役割マーカーを置く"
 ```
 
-### 6. ポークと自己チェックインを張る
+### 6. ラウンドを閉じる
 
-投稿を終えたら、[「ラウンドの閉じ方」](./runbook.md#ラウンドの閉じ方両側共通)を実行してターンを終える。PR は購読しない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
+投稿を終えたら、次の節でラウンドを閉じる。PR は購読しない（→ [判断 0015](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0015-reviewer-does-not-subscribe-to-the-pr.md)）:
 
 ```bash
-<根>/scripts/runbook_section.py <base>/runbook.md "1. 相手を引く"
-<根>/scripts/runbook_section.py <base>/runbook.md "2. 相手を起こす（ポーク）"
-<根>/scripts/runbook_section.py <base>/runbook.md "3. 自己チェックインを張り直す"
+<根>/scripts/runbook_section.py <base>/runbook.md "ラウンドの閉じ方（両側共通）"
 ```
 
 以降の往復は、起きた場面に合う節だけを引く（[レビュー側の手順](./runbook.md#レビュー側の手順)）:

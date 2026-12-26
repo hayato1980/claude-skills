@@ -124,10 +124,54 @@ def _do(line: str) -> tuple[str, dict[str, Any]]:
     return tool, json.loads(payload)
 
 
+def test_the_reviewers_close_only_resets_its_checkin_without_poking_or_looking_up_the_fixer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 3, "trig_old"), START])  # 相手を引く結果は記録に無い
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    assert rc == 0
+    assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
+    assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4" and out[2:] == ["next-checkin 2026-12-12T10:05:00Z"]
+
+
+@pytest.mark.parametrize("action,role,extra", [("close", "fixer", []), ("wait", "reviewer", []), ("end", "reviewer", []),
+                                               ("close", "reviewer", ["--no-poke"])])
+def test_poke_is_only_for_a_close_by_the_reviewer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+                                                  action: str, role: str, extra: list[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), START])
+    rc, out, err = _roundtrip(capsys, action, "--role", role, "--issue", "49", "--poke", *extra)
+    assert (rc, out) == (1, []) and "--poke" in err
+
+
+@pytest.mark.parametrize("label", ["needs-owner-merge", "ready-for-human"])
+def test_the_reviewers_close_pokes_on_a_pr_labelled_as_waiting_for_the_owner(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], label: str) -> None:
+    """このラベルがあると、修正側の `wait` は `hold` してチェックインを消している。"""
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", labels=_labelled(label))
+    assert rc == 0
+    assert [_do(line)[0] for line in out[:-1]] == ["create_trigger", "send_later"]
+    assert _do(out[0])[1]["persistent_session_id"] == "session_fix"
+
+
+def test_the_reviewers_close_pokes_when_the_labels_cannot_be_read(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, _fixer_found())
+    rc, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", labels=_unreadable)
+    assert rc == 0 and _do(out[0])[0] == "create_trigger"
+    assert "ラベルを読めない" in err
+
+
+def test_the_reviewers_close_with_no_poke_does_not_poke_a_labelled_pr(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", "--no-poke", pull=_reading(None)[1])
+    assert rc == 0 and [line.split(" ", 2)[:2] for line in out[:-1]] == [["do", "send_later"]]
+
+
 def test_close_pokes_the_counterpart_and_always_sets_the_first_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     tool, poke = _do(out[0])
     assert (tool, poke["name"], poke["persistent_session_id"], poke["run_once_at"]) == ("create_trigger", "[往復] PR #95 → 修正側", "session_fix", "2026-12-12T10:02:00Z")
@@ -148,7 +192,7 @@ def test_close_deletes_my_old_checkin_first_even_when_it_was_at_a_later_step(tmp
                                                                               capsys: pytest.CaptureFixture[str]) -> None:
     old = [*_sent("s1", 3, "trig_old"), *_sent("s2", 1, "trig_other", pr=9)]
     write_transcript(tmp_path, monkeypatch, [*old, *_fixer_found()])
-    _, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    _, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert not any(line.startswith("call ") for line in out)  # list_triggers を頼まない（#196）
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert _do(out[1])[0] == "create_trigger" and _do(out[2])[1]["name"].endswith("チェックイン 1/4") and len(out) == 4
@@ -176,7 +220,7 @@ def _round_poke(call_id: str, tid: str, run_once_at: str = AFTER_NOW, *, pr: int
 def test_close_deletes_the_round_poke_that_has_not_fired_before_poking_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                              capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_round_poke("k1", "trig_poke1"), *_sent("s1", 1, "trig_c1"), *_fixer_found()])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     assert [_do(line)[0] for line in out[:-1]] == ["delete_trigger", "delete_trigger", "create_trigger", "send_later"]
     assert [_do(line)[1]["trigger_id"] for line in out[:2]] == ["trig_c1", "trig_poke1"]
@@ -192,7 +236,7 @@ def test_close_deletes_the_round_poke_that_has_not_fired_before_poking_again(tmp
 def test_close_leaves_pokes_that_are_not_an_unfired_round_poke_of_this_pr(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], earlier: list[dict[str, Any]]) -> None:
     write_transcript(tmp_path, monkeypatch, [*earlier, *_sent("s1", 1, "trig_c1"), *_fixer_found()])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     assert [_do(line)[0] for line in out[:-1]] == ["delete_trigger", "create_trigger", "send_later"]
     assert _do(out[0])[1] == {"trigger_id": "trig_c1"}
@@ -221,7 +265,7 @@ def test_close_with_two_candidates_hands_off_without_poking(tmp_path: Path, monk
                                                               capsys: pytest.CaptureFixture[str]) -> None:
     listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
     write_transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}))
-    rc, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert (rc, out) == (1, [])
     assert "ambiguous" in err and "session_a,session_b" in err
 
@@ -565,6 +609,18 @@ def test_wait_without_a_poke_just_advances_the_ladder(tmp_path: Path, monkeypatc
     assert rc == 0 and _do(out[0])[1]["name"] == "[往復] PR #95 チェックイン 2/4"
 
 
+@pytest.mark.parametrize("step", [1, 2, 3, 4])
+def test_the_reviewers_wait_without_a_poke_record_climbs_the_ladder_without_judging_the_fixer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], step: int) -> None:
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", step), START])
+    rc, out, _ = _roundtrip(capsys, "wait", "--role", "reviewer", "--issue", "49")
+    assert rc == 0 and not any(line.startswith(("call ", "do create_trigger", "give-up partner-gone")) for line in out)
+    if step == 4:
+        assert out == ["give-up exhausted"]
+    else:
+        assert _do(out[0])[1]["name"] == f"[往復] PR #95 チェックイン {step + 1}/4"
+
+
 def test_wait_without_any_checkin_in_the_record_hands_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START])
     rc, out, err = _roundtrip(capsys, "wait", "--role", "fixer", "--issue", "49")
@@ -764,7 +820,7 @@ def test_head_overrides_the_issue_branch_while_the_issue_tag_still_finds_the_par
     events = [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix")),
               *_x("p", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"]))]
     write_transcript(tmp_path, monkeypatch, events)
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49", "--head", "feature/owner-branch")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49", "--head", "feature/owner-branch")
     assert rc == 0 and _do(out[0])[1]["persistent_session_id"] == "session_fix"
 
 
@@ -800,7 +856,8 @@ def test_the_fixers_first_close_says_why_nobody_is_poked(
     rc, out, err = _roundtrip(capsys, "close", "--role", "fixer", "--issue", "49")
     assert (rc, out[0]) == (0, "none")
     step = next_steps(err)[0]
-    assert "最初の `close`" in step and "相手を探さず" in step and "R1 の投稿後" in step and "相手はいない" not in step
+    assert "最初の `close`" in step and "相手を探さず" in step and "PR の購読で起きる" in step and "相手はいない" not in step
+    assert "ポークする" not in step  # レビュー側は R1 の投稿後もポークしない
 
 
 def test_a_first_close_on_another_pr_does_not_count_as_this_prs_earlier_round(
@@ -813,7 +870,7 @@ def test_a_first_close_on_another_pr_does_not_count_as_this_prs_earlier_round(
 def test_close_asks_for_the_parent_as_soon_as_my_own_session_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [START, *_x("g", "get_session", {}, _self_detail(parent="session_fix"))])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert (rc, out) == (2, ['call get_session {"session_id":"session_fix"}', "rerun --cursor start"])
 
 
@@ -874,10 +931,19 @@ def test_end_says_nothing_when_the_only_send_later_is_not_a_checkin(tmp_path: Pa
 def test_close_says_to_call_the_do_lines_in_order_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                             capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
-    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     steps = next_steps(err)
     assert len(steps) == 2 and "引数のまま" in steps[0] and "run_once_at" in steps[0] and "next-checkin" in steps[1] and "要約" in steps[1]
+
+
+def test_the_reviewers_close_without_poke_says_the_fixer_is_woken_by_its_subscription(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    _, out, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    waiting = [step for step in next_steps(err) if "next-checkin" in step]
+    assert out[-1].startswith("next-checkin ") and len(waiting) == 1
+    assert "ポークしていない" in waiting[0] and "PR の購読" in waiting[0] and "ポーク済み" not in waiting[0]
 
 
 def test_close_without_a_partner_says_the_poke_is_skipped_and_the_do_lines_are_called(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -899,7 +965,7 @@ def test_close_asks_say_to_call_and_rerun(tmp_path: Path, monkeypatch: pytest.Mo
 def test_ambiguous_handoff_ends_with_the_hand_off_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     listing = [_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])]
     write_transcript(tmp_path, monkeypatch, _no_counterpart(listing, {"session_a": "main", "session_b": "main"}))
-    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 1
     assert len(next_steps(err)) == 1 and "人へ渡す" in err.splitlines()[-1]
 
@@ -1100,7 +1166,7 @@ def test_close_rerun_does_not_poke_again_when_the_poke_succeeded_but_the_checkin
                  *_x("k1", "create_trigger", {**POKE_ARGS, "name": "[往復] PR #95 → 修正側", "persistent_session_id": "session_fix"}, envelope({"trigger": {"id": "trig_poke1"}})),
                  *_failed_send_later("s1", 1)]
     write_transcript(tmp_path, monkeypatch, [*first_run, *_fixer_found()])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     assert [_do(line)[0] for line in out if line.startswith("do ")] == ["send_later"]
     assert out[-1] == "next-checkin 2026-12-12T10:05:00Z"
@@ -1123,7 +1189,7 @@ def test_close_rerun_after_a_failed_delete_deletes_the_same_checkin_and_pokes_on
     # 1 回目の `close` は最初の `delete_trigger` が失敗して止まった記録（ポークと 1/4 は呼んでいない）。
     first_run = [*_sent("s0", 3, "trig_old"), *_failed("del", "delete_trigger", {"trigger_id": "trig_old"})]
     write_transcript(tmp_path, monkeypatch, [*first_run, *_fixer_found()])
-    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    rc, out, _ = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert rc == 0
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert [_do(line)[0] for line in out if line.startswith("do ")] == ["delete_trigger", "create_trigger", "send_later"]
@@ -1132,7 +1198,7 @@ def test_close_rerun_after_a_failed_delete_deletes_the_same_checkin_and_pokes_on
 def test_the_do_lines_next_step_says_to_stop_at_the_first_failed_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                        capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, _fixer_found())
-    _, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--issue", "49")
+    _, _, err = _roundtrip(capsys, "close", "--role", "reviewer", "--poke", "--issue", "49")
     assert "最初に失敗した" in next_steps(err)[0]
 
 
@@ -1148,7 +1214,7 @@ def test_end_merged_pokes_the_fixer_for_retro_closeout_then_deletes_my_checkin(t
     assert _do(out[1]) == ("delete_trigger", {"trigger_id": "trig_a"})
 
 
-@pytest.mark.parametrize("action,extra,prompt", [("end", ["--merged"], MERGED_PROMPT), ("close", [], ROUND_PROMPT)])
+@pytest.mark.parametrize("action,extra,prompt", [("end", ["--merged"], MERGED_PROMPT), ("close", ["--poke"], ROUND_PROMPT)])
 def test_the_poke_goes_to_the_tagged_fixer_not_to_the_parent_without_any_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                              capsys: pytest.CaptureFixture[str],
                                                                              action: str, extra: list[str], prompt: str) -> None:

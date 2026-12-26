@@ -18,23 +18,24 @@ dispatch された `review-dialogue` セッションと、その PR を作った
 
 ## ラウンドの閉じ方（両側共通）
 
-**自分の番を終えるたびに、次の 3 手を行ってからターンを終える**（→ [判断 0002](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0002-review-rounds-wake-the-counterpart-directly.md)）。
+**自分の番を終えるたびに、`roundtrip close` を実行してからターンを終える**。
 
 ### 1. 相手を引く
 
 **`<根>`**: このスキルの base directory の `../..`（プラグインの根）の絶対パス。
 
-相手引き・ポーク・自己チェックインは、手順 2 の `roundtrip close` が 1 回で出す。**相手をスクリプトを通さず自分で決めない**（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。相手を引けずに人へ渡すとき（中継が無い・失敗するときも）は、「相手を引けなかった」と明示する。
+要る手順だけを `roundtrip close` が 1 回で出す。**相手をスクリプトを通さず自分で決めない**（→ [判断 0008](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0008-counterpart-rule-lives-in-one-script.md)）。相手を引けずに人へ渡すとき（中継が無い・失敗するときも）は、「相手を引けなかった」と明示する。
 
 ### 2. 相手を起こす（ポーク）
 
 ```bash
-scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--cursor <直前の rerun 行の値>]
+scripts/ci/session_closeout.sh --plugin-root <根> roundtrip close --pr <PR 番号> --role <fixer|reviewer> [--issue <番号>] [--head <PR の head ブランチ>] [--child <レビュー側の id>] [--poke] [--cursor <直前の rerun 行の値>]
 ```
 
+- **レビュー側は往復中ポークしない**（修正側は PR の購読で起きる）。`needs-owner-merge` か `ready-for-human` の付いた PR では `close` がポークする。`--poke` を付けるのは、[オーナー待ち](#8-1-オーナー待ち)のラベルを外した直後と、dispatch し直し（投稿前から `[レビュー]` か `[修正] 打ち切り` がある）の、最初の `close` だけ。
 - 出力の `次:` 行に従う。中継は `bash` を前置せず単独で呼ぶ（許可ルールが固定パスを指すため）。
 - `--head` は、head が `claude/issue-<番号>` でない PR と、issue を持たない PR（`--issue` を付けない）で渡す。
-- `--child` は、自分が dispatch したレビュー側の id を知っている修正側が渡す（`--role fixer` だけ）。相手を引く呼び足しが減る。知らなければ付けない。
+- `--child` は、自分が dispatch したレビュー側の id を知っている修正側が渡す（`--role fixer` だけ）。
 - **`fire_trigger`・`ListAgents`・`SendMessage`（ハーネスのピアメッセージ）は使わない。** 相手に届かない（→ [実測の記録](https://github.com/hayato1980/claude-skills/blob/main/docs/research/review-dialogue-environment-facts.md)。手順を変える前に読む）。
 
 ### 3. 自己チェックインを張り直す
@@ -279,7 +280,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 手順はどれも同じ:
 
 1. PR 本体に、上の表のサマリを 1 本
-2. **打ち切りのときは、起床がどこで切れたかを 3 点とも書く** —— 相手を引けたか／ポークを張れたか／`last_run` が何だったか。無いと「相手が死んでいる」のか「相手を引けていなかった」のか区別できない
+2. **打ち切りのときは、起床がどこで切れたかを 3 点とも書く** —— 相手を引けたか／ポークを張れたか／`last_run` が何だったか。無いと「相手が死んでいる」のか「相手を引けていなかった」のか区別できない。ポークしていないレビュー側は `counterpart` で相手を引き「ポークなし」と書く
 3. PR に `ready-for-human` ラベル
 4. **セッションの応答にも書く**
 5. **PR は draft のまま**にする
@@ -288,8 +289,8 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 #### 8-1. オーナー待ち
 
 - **オーナーに聞くのは、渡した側だけ**（`needs-owner-merge` のマージの依頼は、7-2a で止めたレビュー側）。もう一方は、待っていることだけを応答に書き、`WrapUp` の `ask` を出さない。`give-up` が出ても重ねて渡さず、`roundtrip end` して待つ。
-- **判断は、渡した側のセッションに返してもらう**（PR のサマリと応答にそう書く）。返ったら、PR 本体に役割マーカー付きで 1 行残し、`ready-for-human` を外し、`roundtrip close … --no-poke` でチェックインを張り直してから、止まった手順を続ける。
-- **もう一方に判断が届いたら**、同じ形で残し（PR のコメントなら不要）、`roundtrip close` で渡した側を起こす。
+- **判断は、渡した側のセッションに返してもらう**（PR のサマリと応答にそう書く）。返ったら、PR 本体に役割マーカー付きで 1 行残し、`ready-for-human` を外し、`roundtrip close … --no-poke` でチェックインを張り直してから、止まった手順を続ける（レビュー側が次に閉じるときは `--poke`）。
+- **もう一方に判断が届いたら**、同じ形で残し（PR のコメントなら不要）、`roundtrip close`（レビュー側は `--poke`）で渡した側を起こす。
 - レビュー側のセッションがアーカイブされているときだけ、オーナーが `ready-for-human` を外し、`/create-ccw-session #<番号> review-dialogue` でレビューを dispatch し直す。
 
 ---
@@ -316,7 +317,7 @@ ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（�
 
 ### 2. PR を作ったら購読し、必ず自己チェックインを張る
 
-まず `mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)` を 1 回呼ぶ。CI 赤・コンフリクト・オーナーのマージ（merged イベント）で自分から起きるため。購読はこの 1 回で足りる（呼び直すたびに長い通知で起こされる）。
+まず `mcp__claude-code-remote__subscribe_pr_activity(owner, repo, pullNumber)` を 1 回呼ぶ。指摘・CI 赤・コンフリクト・オーナーのマージ（merged イベント）で起きるため。購読はこの 1 回で足りる（呼び直すたびに長い通知で起こされる）。
 
 修正側は、レビューが dispatch されたことを自分では観測できない（親は dispatch した子の往復を監視しない。→ [dispatch したあと](../create-ccw-session/after-dispatch.md)）。**PR を作ったら、レビューの有無によらず必ず**[ラウンドの閉じ方](#ラウンドの閉じ方両側共通)を実行してからターンを終える。
 
