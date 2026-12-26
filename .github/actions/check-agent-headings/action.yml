@@ -1,5 +1,5 @@
 name: check-agent-headings
-description: 共有スキルが読む docs/agents/*.md の見出しが呼び出し側のリポにあるか、ccw-dispatch.md のモデル表・effort 表の行が読めるか、呼び出し側の CI が draft の PR で回らない構成かを確かめる（呼び出し側で checkout 済みであること）
+description: 共有スキルが読む docs/agents/*.md の見出しが呼び出し側のリポにあるか、ccw-dispatch.md のモデル表・effort 表の行が読めるか（この 2 つは PR が触った文書の違反だけ落とす）、呼び出し側の CI が draft の PR で回らない構成かを確かめる（呼び出し側で checkout 済みであること）
 inputs:
   root:
     description: 呼び出し側リポの作業ディレクトリ
@@ -22,11 +22,13 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         ROOT: ${{ inputs.root }}
         IGNORE: ${{ inputs.ignore }}
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
+        # PR が触った文書の違反だけ ::error で落とし、触っていない文書の違反と PR でない実行は ::warning にする。
         # IGNORE の分割は python 側で行う（シェルで展開すると glob がカレントに対して展開される）。
         python3 "$ACTION_PATH/check_agent_headings.py" \
           --spec "$ACTION_PATH/../../../plugins/dev-workflow/agent-headings.json" \
-          --root "$ROOT" --ignore-list "$IGNORE"
+          --root "$ROOT" --ignore-list "$IGNORE" --event "$GITHUB_EVENT_PATH"
 
     # 見出しが欠けていても、こちらの結果も出す（直す側が 1 周で両方わかるように）。
     - name: Check that CI does not run on draft PRs

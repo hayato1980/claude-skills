@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import CLOSING_FENCES, NON_CLOSING_FENCES, PLUGIN, REPO_ROOT, SCRIPTS
+from conftest import CLOSING_FENCES, NON_CLOSING_FENCES, PLUGIN, REPO_ROOT, SCRIPTS, make_doc
 
 SCRIPT = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "check_agent_headings.py"
 SPEC = PLUGIN / "agent-headings.json"
@@ -31,12 +31,6 @@ def make_spec(tmp_path: Path, files: list[dict[str, object]]) -> Path:
     spec = tmp_path / "spec.json"
     spec.write_text(json.dumps({"files": files}, ensure_ascii=False), encoding="utf-8")
     return spec
-
-
-def make_doc(root: Path, name: str, body: str) -> None:
-    path = root / "docs" / "agents" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
 
 
 ONE = [{"path": "docs/agents/a.md", "headings": ["見出し甲", "見出し乙"]}]
