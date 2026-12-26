@@ -2,7 +2,8 @@
 
 - MCP の `create_pull_request`: `tool_input.head`、無ければ応答の `head.ref`。
 - Bash: `gh api repos/<o>/<r>/pulls` の POST（または -f/-F/--field/--raw-field/--input 付き）。head は
-  コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。
+  コマンドの `head=`、`--input` のファイル、`--input -` の heredoc 本文、作成された PR の応答の順に読む。コマンド文字列の読み方は
+  `shell_calls` が持つ。`--input` の相対パスは、呼び出しの作業ディレクトリ（`cd` の後）から読む。
 
 途中経過の印: 題が `WIP_MARK`（`[WIP]`。大文字・先頭・角括弧つき。印はこの 1 つだけ）で始まる PR は、途中経過の draft として
 `PrCreation.wip` を立てる。題は head と同じ経路（`title=`・`--input` のファイル・heredoc 本文・応答）で読み、読めなければ印なしとして扱う。
@@ -10,16 +11,15 @@
 規則の経緯（旧 hook `pr-review-dispatch.sh` から引き継いだもの。形はすべて tests/test_pr_creation.py の表で固定してある）:
 
 - #74: GitHub MCP が使えない環境では PR を `gh api` で作る。Bash の入力でも作成を拾う。
-- #116: heredoc の演算子と本文を除き、行継続をつないだ 1 行ずつを見る。改行区切りの 2 行目以降や先行する heredoc の後ろの
-  `gh api` も作成と見なし、heredoc 本文の中の `gh api …/pulls` や `"head"` は拾わない。
-  head の本文は、それを開いた行（`--input -`）のものだけを読む。
+- #116: 改行区切りの 2 行目以降や先行する heredoc の後ろの `gh api` も作成と見なし、heredoc 本文の中の `gh api …/pulls` や
+  `"head"` は拾わない。head の本文は、その呼び出し（`--input -`）とパイプの上流が開いた heredoc だけを読む。
 - #146（B1）: `head="$BR"` の `$BR` は変数の名前でありブランチ名ではない。値に `$`・バッククォートを含む head は、
   どの経路（`head=`・`--input` のファイル・heredoc 本文）でも読めない扱いにして、応答の確認へ回す。
 - 応答に作成された PR（`number` と head を持つ単一のオブジェクト）があれば作成。無ければ、失敗した応答（stderr の HTTP 4xx/5xx、
   stdout・文字列の応答の gh のエラー行、number の無い message だけの JSON）は作成と見なさない。
 - バックグラウンドへ回った呼び出し（`backgroundTaskId` のある応答）は、まだ結果が無いので作成と見なさない。
 
-コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶ・呼び出しが複数行に分かれる）: コマンド全体に
+コマンド行から読めない形（Python の heredoc の中や `python -c` から呼ぶなど）: コマンド全体に
 `…/pulls` のエンドポイントがあり、応答が作成された PR（`number` と head を持つ単一のオブジェクト）のときだけ作成と見なす。
 head は応答から読む。スクリプトのファイルから実行する形・エンドポイントを変数に入れた形は、コマンドに文字列が無いので拾えない。
 """
@@ -27,21 +27,18 @@ head は応答から読む。スクリプトのファイルから実行する形
 from __future__ import annotations
 
 import json
-import posixpath
 import re
-import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 from session_closeout import results
+from shell_calls import Call, calls, moved
 
 MCP_CREATE = "mcp__github__create_pull_request"
 _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _VALUE_FLAGS = frozenset({"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
 _ENDPOINT = re.compile(r"/?repos/[^/\s]+/[^/\s]+/pulls(?:\?\S*)?")
-_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_HEREDOC = re.compile(r"""<<-?[ \t]*('[A-Za-z_][A-Za-z0-9_]*'|"[A-Za-z_][A-Za-z0-9_]*"|\\?[A-Za-z_][A-Za-z0-9_]*)""")
 WIP_MARK = "[WIP]"
 _ENDPOINT_IN_TEXT = re.compile(_ENDPOINT.pattern + r"(?![\w/])")
 _HTTP_ERROR = r"HTTP [45][0-9]{2}"
@@ -71,7 +68,7 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
     if not isinstance(command, str):
         return None
     try:
-        creation = _creation_in(command)
+        creation = _creation_in(command, cwd)
     except ValueError:
         # 閉じていない引用などでコマンドが読めない。コマンドだけでは作成とみなさず、応答に作成された PR が写っているかで決める。
         return None if _failed_or_pending(tool_response) or _head_from_response(tool_response) is None else _created(None, None, tool_response)
@@ -79,8 +76,8 @@ def detect(tool_name: str, tool_input: Any, tool_response: Any, *, cwd: str, rea
         return _creation_in_unparsed_command(command, tool_response)
     if not creation.is_creation or _failed_or_pending(tool_response):
         return None
-    return _created(_readable(_from_command(creation, "head", _head_ref, cwd, read_file)),
-                    _from_command(creation, "title", _title_text, cwd, read_file), tool_response)
+    return _created(_readable(_from_command(creation, "head", _head_ref, read_file)),
+                    _from_command(creation, "title", _title_text, read_file), tool_response)
 
 
 def _created(head: str | None, title: str | None, response: Any) -> PrCreation:
@@ -106,73 +103,18 @@ class _Creation:
     is_creation: bool
     fields: dict[str, str]  # -f head=… / -f title=… の値（最初のもの）
     input_target: str | None  # --input の値（`-` は標準入力）
-    bodies: list[str]  # その行が開いた heredoc の本文
+    directory: str | None  # 呼び出しの作業ディレクトリ。字面から決まらなければ None
+    bodies: list[str]  # 呼び出しの heredoc の本文
 
 
-def _logical_lines(command: str) -> list[tuple[str, list[str]]]:
-    """heredoc の演算子と本文を除き、行継続をつないだ行。本文はそれを開いた行に結び付ける。"""
-    out: list[tuple[str, list[str]]] = []
-    pending: list[str] = []  # 閉じ待ちの heredoc の目印
-    current = ""
-    owner: list[str] = []  # いま本文を読んでいる heredoc を開いた行の本文の置き場
-    body: list[str] = []
-    for line in command.split("\n"):
-        if pending:
-            if line == pending[0] or line.lstrip(" \t") == pending[0]:
-                pending.pop(0)
-                owner.append("\n".join(body))
-                body = []
-            else:
-                body.append(line)
-            continue
-        text = line.replace("<<<", "   ")
-        opened = []
-        while m := _HEREDOC.search(text):
-            opened.append(m.group(1).strip("'\"\\"))
-            text = text[: m.start()] + text[m.end():]
-        if text.endswith("\\") and not opened:
-            current += text[:-1] + " "
-            continue
-        owner = []
-        out.append((current + text, owner))
-        current = ""
-        pending = opened
-    if current:
-        out.append((current, []))
-    if pending:  # 閉じていない heredoc: 読めた分までを本文とする
-        owner.append("\n".join(body))
-    return out
-
-
-def _simple_commands(line: str) -> list[list[str]]:
-    """1 行を `; & | ( )` で単純コマンドに分ける。閉じていない引用は ValueError。"""
-    lex = shlex.shlex(line, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    lex.commenters = ""
-    commands: list[list[str]] = [[]]
-    for token in lex:
-        if token and set(token) <= set(";&|()"):
-            commands.append([])
-        else:
-            commands[-1].append(token)
-    return [c for c in commands if c]
-
-
-def _creation_in(command: str) -> _Creation | None:
+def _creation_in(command: str, cwd: str) -> _Creation | None:
     """`gh api …/pulls` の呼び出しのうち、作成の最初のもの。作成が無く、作成でない呼び出しだけ読めたときはその 1 件（`is_creation` が偽）。読めなければ None。引用が閉じていなければ ValueError。"""
     seen: _Creation | None = None  # 読めたが作成でない呼び出し（GET・`--jq` 付きなど）
-    for line, bodies in _logical_lines(command):
-        for tokens in _simple_commands(line):
-            i = 0
-            while i < len(tokens) and _ASSIGN.match(tokens[i]):
-                i += 1
-            if tokens[i : i + 2] != ["gh", "api"]:
-                continue
-            args = [t for t in tokens[i + 2 :] if not set(t) <= set("<>")]
-            if call := _read_call(args, bodies):
-                if call.is_creation:
-                    return call
-                seen = seen or call
+    for call in calls(command, "gh", cwd):
+        if call.args[:1] == ["api"] and (read := _read_call(call)):
+            if read.is_creation:
+                return read
+            seen = seen or read
     return seen
 
 
@@ -182,11 +124,12 @@ def _flag(arg: str) -> tuple[str, str | None]:
     return (name, inline) if eq and name.startswith("-") else (arg, None)
 
 
-def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
+def _read_call(call: Call) -> _Creation | None:
     """1 回の走査で endpoint・method・field・input をまとめて読み、`…/pulls` の呼び出しなら `_Creation`（作成かどうかは `is_creation`）、そうでなければ None。"""
     endpoint = method = input_target = None
     fields: dict[str, str] = {}
     has_field = False
+    args = call.args[1:]  # `api` の後ろ
     i = 0
     while i < len(args):
         name, inline = _flag(args[i])
@@ -210,7 +153,7 @@ def _read_call(args: list[str], bodies: list[str]) -> _Creation | None:
     if endpoint is None:
         return None
     created = method.upper() == "POST" if method else has_field
-    return _Creation(created, fields, input_target, bodies)
+    return _Creation(created, fields, input_target, call.directory, call.heredocs)
 
 
 def _readable(head: str | None) -> str | None:
@@ -218,7 +161,7 @@ def _readable(head: str | None) -> str | None:
     return None if not head or "$" in head or "`" in head else head
 
 
-def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str | None], cwd: str, read_file: ReadFile) -> str | None:
+def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str | None], read_file: ReadFile) -> str | None:
     """コマンドから `name`（head・title）の値を読む。`-f name=…`、`--input -` の heredoc 本文、`--input` のファイルの順。`extract` はファイルの JSON から値を取り出す。"""
     if name in creation.fields:
         return creation.fields[name]
@@ -228,7 +171,8 @@ def _from_command(creation: _Creation, name: str, extract: Callable[[Any], str |
     if target == "-":
         pattern = re.compile(rf'"{name}"\s*:\s*"((?:[^"\\]|\\.)*)"')
         return next((_loads(f'"{m.group(1)}"') or m.group(1) for body in creation.bodies if (m := pattern.search(body))), None)
-    text = read_file(target if posixpath.isabs(target) else posixpath.join(cwd, target))
+    path = moved(creation.directory, target)
+    text = None if path is None else read_file(path)
     return extract(_loads(text)) if text is not None else None
 
 

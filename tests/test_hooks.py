@@ -95,6 +95,11 @@ class TestPrReviewDispatchHook:
         ctx = dispatch_context(run_dispatch(bash_payload(cmd)))
         assert "#74" in ctx and "claude/issue-74" in ctx
 
+    def test_a_creation_captured_in_a_variable_gets_the_dispatch_reminder(self) -> None:
+        cmd = 'url="$(gh api repos/o/r/pulls -X POST -f title=t -f head=claude/issue-672 --jq .html_url)"'
+        ctx = dispatch_context(run_dispatch(bash_payload(cmd, {"stdout": "", "stderr": ""})))
+        assert "#672" in ctx and "claude/issue-672" in ctx
+
     @pytest.mark.parametrize("command", ["ls -la", "git push -u origin claude/issue-74", "gh api repos/o/r/pulls/5"])
     def test_a_bash_input_without_a_creation_is_dropped_quietly(self, command: str) -> None:
         # `pulls` を含まない入力は python を起動せずに捨てる。含むが作成でないものは python が捨てる。

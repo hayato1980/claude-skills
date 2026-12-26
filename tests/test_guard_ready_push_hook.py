@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from conftest import HOOKS
+from conftest import HOOKS, SHELL_WRAPPINGS
 
 from fake_github import Request, serve_routes
 from gitrepo import commit, git
@@ -89,7 +89,8 @@ def test_a_push_without_a_ready_open_pr_passes_quietly(repo: Path, pulls: list[d
 @pytest.mark.parametrize(
     "command",
     ["ls -la", "git status", "git log --grep=push", 'echo "git push"', 'git commit -m "docs: git push の前に draft を確かめる"',
-     "git stash push", "git help push", "true # git push", "cat <<'EOF' > note.md\ngit push\nEOF"],
+     "git stash push", "git help push", "true # git push", "cat <<'EOF' > note.md\ngit push\nEOF",
+     """git commit -m "$(cat <<'EOF'\ngit push\nEOF\n)\""""],
 )
 def test_a_command_that_does_not_push_reads_nothing(repo: Path, command: str) -> None:
     with guarded(repo, command, [READY]) as (proc, seen):
@@ -137,6 +138,13 @@ def test_a_command_that_does_not_push_reads_nothing(repo: Path, command: str) ->
 )
 def test_the_forms_of_a_push_to_the_current_issue_branch_are_blocked(repo: Path, command: str) -> None:
     with guarded(repo, command, [READY]) as (proc, _seen):
+        pass
+    assert proc.returncode == 2, proc.stderr
+
+
+@pytest.mark.parametrize("wrapping", SHELL_WRAPPINGS)
+def test_a_wrapped_push_is_blocked(repo: Path, wrapping: str) -> None:
+    with guarded(repo, wrapping.format("git push"), [READY]) as (proc, _seen):
         pass
     assert proc.returncode == 2, proc.stderr
 
