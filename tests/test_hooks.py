@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from conftest import HOOKS, PLUGIN
+from conftest import HOOKS, PLUGIN, registered_command
 from fake_github import serve_routes
 from gitrepo import git
 from relays import HOOK_NAMES
@@ -217,16 +217,16 @@ class TestHooksJson:
         submit = cfg["UserPromptSubmit"][0]["hooks"][0]["command"]
         pre = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PreToolUse"]}
         post = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PostToolUse"]}
-        assert submit == '"${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh"'
-        assert pre == {"Bash": '"${CLAUDE_PLUGIN_ROOT}/hooks/guard-ready-push.sh"'}
+        assert submit == registered_command("deny-mattpocock-implement")
+        assert pre == {"Bash": registered_command("guard-ready-push")}
         assert post == {
-            "mcp__github__create_pull_request": '"${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh"',
-            "Bash": '"${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh"',
-            "mcp__claude-code-remote__list_sessions": '"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh"',
-            "mcp__claude-code-remote__list_events": '"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh"',
-            "mcp__claude-code-remote__list_triggers": '"${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-triggers.sh"',
-            "mcp__claude-code-remote__create_session": '"${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh"',
-            "Skill": '"${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh"',
+            "mcp__github__create_pull_request": registered_command("pr-review-dispatch"),
+            "Bash": registered_command("pr-review-dispatch"),
+            "mcp__claude-code-remote__list_sessions": registered_command("trim-list-sessions"),
+            "mcp__claude-code-remote__list_events": registered_command("trim-list-events"),
+            "mcp__claude-code-remote__list_triggers": registered_command("trim-list-triggers"),
+            "mcp__claude-code-remote__create_session": registered_command("record-dispatch"),
+            "Skill": registered_command("tdd-seam-policy"),
         }
 
     def test_every_command_starts_from_a_plugin_root_with_a_space(self, tmp_path: Path) -> None:

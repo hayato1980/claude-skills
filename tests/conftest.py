@@ -17,6 +17,11 @@ HOOKS = PLUGIN / "hooks"
 TEMPLATES = PLUGIN / "templates"
 
 
+def registered_command(name: str) -> str:
+    """hooks.json に書く、hook の中継を起動する command。パスは空白で分割されないように引用符で囲む。"""
+    return f'"${{CLAUDE_PLUGIN_ROOT}}/hooks/{name}.sh"'
+
+
 # origin（remote の URL）から owner/repo を読む規則の入力表。規則は 2 か所にある:
 # bash の `ready_wait_merge.sh`（sed）と Python の `session_closeout.bundles.repo_from_remote_url`。
 # 両側のテストがこの表を使うので、片方だけ形を足す・ずれる、ができない。
