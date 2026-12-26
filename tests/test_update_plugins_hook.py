@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import HOOKS
+from conftest import HOOKS, registered_command
 
 HOOK = HOOKS / "impl" / "update-plugins.sh"
 
@@ -188,7 +188,7 @@ def test_hooks_json_registers_session_start() -> None:
     hooks = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
     assert [e["matcher"] for e in hooks["SessionStart"]] == ["startup", "compact"]
     commands = [h["command"] for entry in hooks["SessionStart"] for h in entry["hooks"]]
-    assert commands == ["${CLAUDE_PLUGIN_ROOT}/hooks/update-plugins.sh"] * 2
+    assert commands == [registered_command("update-plugins")] * 2
     assert os.access(HOOK, os.X_OK)
 
 

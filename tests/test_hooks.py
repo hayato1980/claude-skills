@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from conftest import HOOKS, PLUGIN
+from conftest import HOOKS, PLUGIN, registered_command
 from fake_github import serve_routes
 from gitrepo import git
 from relays import HOOK_NAMES
@@ -217,17 +217,36 @@ class TestHooksJson:
         submit = cfg["UserPromptSubmit"][0]["hooks"][0]["command"]
         pre = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PreToolUse"]}
         post = {entry["matcher"]: entry["hooks"][0]["command"] for entry in cfg["PostToolUse"]}
-        assert submit == "${CLAUDE_PLUGIN_ROOT}/hooks/deny-mattpocock-implement.sh"
-        assert pre == {"Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/guard-ready-push.sh"}
+        assert submit == registered_command("deny-mattpocock-implement")
+        assert pre == {"Bash": registered_command("guard-ready-push")}
         assert post == {
-            "mcp__github__create_pull_request": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
-            "Bash": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-review-dispatch.sh",
-            "mcp__claude-code-remote__list_sessions": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-sessions.sh",
-            "mcp__claude-code-remote__list_events": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-events.sh",
-            "mcp__claude-code-remote__list_triggers": "${CLAUDE_PLUGIN_ROOT}/hooks/trim-list-triggers.sh",
-            "mcp__claude-code-remote__create_session": "${CLAUDE_PLUGIN_ROOT}/hooks/record-dispatch.sh",
-            "Skill": "${CLAUDE_PLUGIN_ROOT}/hooks/tdd-seam-policy.sh",
+            "mcp__github__create_pull_request": registered_command("pr-review-dispatch"),
+            "Bash": registered_command("pr-review-dispatch"),
+            "mcp__claude-code-remote__list_sessions": registered_command("trim-list-sessions"),
+            "mcp__claude-code-remote__list_events": registered_command("trim-list-events"),
+            "mcp__claude-code-remote__list_triggers": registered_command("trim-list-triggers"),
+            "mcp__claude-code-remote__create_session": registered_command("record-dispatch"),
+            "Skill": registered_command("tdd-seam-policy"),
         }
+
+    def test_every_command_starts_from_a_plugin_root_with_a_space(self, tmp_path: Path) -> None:
+        # #618: 登録した command をシェルに評価させる。hook の代わりに、起動された自分のパスを出す stub を置く。
+        root = tmp_path / "with space" / "plugin"
+        (root / "hooks").mkdir(parents=True)
+        for name in HOOK_NAMES:
+            stub = root / "hooks" / f"{name}.sh"
+            stub.write_text('#!/usr/bin/env bash\necho "$0"\n')
+            stub.chmod(0o755)
+        cfg = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
+        commands = [h["command"] for entries in cfg.values() for entry in entries for h in entry["hooks"]]
+        assert commands
+        started = set()
+        for command in commands:
+            proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False,
+                                  env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)})
+            assert proc.returncode == 0, f"{command}: {proc.stderr}"
+            started.add(proc.stdout.strip())
+        assert started == {str(root / "hooks" / f"{name}.sh") for name in HOOK_NAMES}
 
     def test_registered_scripts_exist_and_are_executable(self) -> None:
         for name in HOOK_NAMES:
