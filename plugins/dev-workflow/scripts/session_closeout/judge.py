@@ -15,13 +15,28 @@ _STUCK = (BUCKET_FAILED, BUCKET_BLOCKED)
 
 
 @dataclass(frozen=True)
-class PullRequest:
+class PullSummary:
+    """issue から引く PR の一覧の 1 件。"""
+
     number: int
     state: str  # "open" | "closed"
     merged: bool
     draft: bool
-    head: str = ""  # head ブランチ名（PR 束の役割判定に使う）
-    title: str = ""  # PR を 1 本で引いたときだけ入る
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    """1 本で引いた PR。1 回の読みで全部そろう。"""
+
+    number: int
+    state: str  # "open" | "closed"
+    merged: bool
+    draft: bool
+    head: str  # head ブランチ名（PR 束の役割判定に使う）
+    title: str
+    body: str  # 本文が無ければ空文字
+    labels: frozenset[str]  # ラベル名
+    mergeable_state: str  # コンフリクトは `dirty`、GitHub が計算中なら `unknown`
 
 
 @dataclass(frozen=True)
@@ -29,7 +44,7 @@ class IssueState:
     """束の issue と PR の状態。取得は CLI 側（ここはネットワークに触らない）。"""
 
     state: str  # "open" | "closed"
-    prs: list[PullRequest]
+    prs: list[PullSummary]
 
 
 @dataclass(frozen=True)

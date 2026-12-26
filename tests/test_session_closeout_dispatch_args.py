@@ -14,12 +14,11 @@ from typing import Any
 import pytest
 
 from call_answerer import Detail, Page, answer_calls
-from stub_github import StubGitHub
+from stub_github import StubGitHub, pull_of
 from transcript_fixture import write_transcript
 
 from session_closeout.__main__ import main
 from session_closeout.dispatch_record import parse
-from session_closeout.judge import PullRequest
 
 REPO = "acme/widgets"
 SOURCE_URL = "https://github.com/acme/widgets"
@@ -119,7 +118,7 @@ def test_the_title_is_the_issue_title_verbatim(capsys: pytest.CaptureFixture[str
 
 
 def test_the_review_of_a_pr_without_an_issue_works_on_its_head_branch(capsys: pytest.CaptureFixture[str]) -> None:
-    github = StubGitHub(pull=lambda _n: PullRequest(number=91, state="open", merged=False, draft=True, head="claude/some-work", title=TITLE))
+    github = StubGitHub(pull=lambda _n: pull_of(91, title=TITLE))
     call = _call(capsys, "--pr", "91", "--flow", "review-dialogue", "--tag", "skill", github=github)
 
     assert call == {
@@ -333,7 +332,7 @@ def test_the_output_leaves_a_record_and_the_review_is_recognised_as_the_reviewer
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], number: list[str]
 ) -> None:
     github = StubGitHub(issue_title=lambda _n: TITLE,
-                        pull=lambda n: PullRequest(number=n, state="open", merged=False, draft=True, head="claude/some-work", title=TITLE))
+                        pull=lambda n: pull_of(n, title=TITLE))
     call = _call(capsys, *number, "--flow", "review-dialogue", "--tag", "skill", github=github)
 
     # dispatch の記録: issue の形は 1 件残り、issue を持たない PR の形は残さない。

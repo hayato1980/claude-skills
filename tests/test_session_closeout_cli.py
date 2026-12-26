@@ -11,11 +11,11 @@ import pytest
 
 from call_answerer import Answer, Detail, Page, answer_calls
 from conftest import SCRIPTS
-from stub_github import StubGitHub
+from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
-from session_closeout.judge import IssueState, PullRequest
+from session_closeout.judge import IssueState, PullSummary
 
 
 pytestmark = pytest.mark.usefixtures("record")
@@ -47,7 +47,7 @@ def _page(rows: list[dict[str, Any]], *, has_more: bool, last_id: str) -> Page:
 
 
 def _merged(issue: int) -> IssueState:
-    return IssueState(state="closed", prs=[PullRequest(number=issue + 100, state="closed", merged=True, draft=False)])
+    return IssueState(state="closed", prs=[PullSummary(number=issue + 100, state="closed", merged=True, draft=False)])
 
 
 def test_missing_pages_returns_incomplete_with_after_id(capsys: pytest.CaptureFixture[str]) -> None:
@@ -235,7 +235,7 @@ class TestPrBundle:
         return [page, *_details({"impl": "main", "rev": self.HEAD})]
 
     def _pr(self, *, merged: bool, state: str = "closed", draft: bool = False) -> Any:
-        return lambda n: PullRequest(number=n, state=state, merged=merged, draft=draft, head=self.HEAD)
+        return lambda n: pull_of(n, state=state, merged=merged, draft=draft, head=self.HEAD)
 
     def test_merged_pr_bundle_is_done_with_roles_from_head_branch(
         self, capsys: pytest.CaptureFixture[str]
@@ -273,6 +273,17 @@ class TestPrBundle:
         page = _page([_row("a", ["pr-36"]), _row("b", ["pr-37"])], has_more=False, last_id="b")
         assert answer_calls(capsys, ["--repo", REPO, "--pr", "37"], [page, *_details({"b": None})], github=StubGitHub(issue=_merged, pull=self._pr(merged=True))) == 0
         assert "対象外: a — 引数で指定した issue / PR ではない" in capsys.readouterr().out
+
+
+def test_closeout_json_lists_the_same_pr_items_for_both_kinds_of_bundles(capsys: pytest.CaptureFixture[str]) -> None:
+    # 締めの JSON は PR の値をそのまま書き出す。PR の値に項目が増えても、出力の項目は増えない。
+    page = _page([_row("a", ["issue-7"]), _row("b", ["pr-36"])], has_more=False, last_id="b")
+    pull = lambda n: pull_of(n, state="closed", merged=True, draft=False, head="claude/x", title="題", body="本文", labels=frozenset({"l"}))
+    assert answer_calls(capsys, ["--repo", REPO, "--format", "json"], [page, *_details({"a": None, "b": None})],
+                        github=StubGitHub(issue=_merged, pull=pull)) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["bundles"][0]["prs"] == [{"number": 107, "state": "closed", "merged": True, "draft": False, "head": "", "title": ""}]
+    assert out["pr_bundles"][0]["pr_state"] == {"number": 36, "state": "closed", "merged": True, "draft": False, "head": "claude/x", "title": "題"}
 
 
 def test_closeout_follow_up_call_uses_the_closeout_limit(capsys: pytest.CaptureFixture[str]) -> None:

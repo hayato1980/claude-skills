@@ -14,12 +14,12 @@ from gitrepo import git
 from pr_creation import render
 from pr_creation.__main__ import main
 from runbook_section import read_section
-from session_closeout.judge import IssueState, PullRequest
+from session_closeout.judge import IssueState, PullSummary
 from stub_github import StubGitHub
 
-MERGED = PullRequest(number=1, state="closed", merged=True, draft=False)
-OPEN = PullRequest(number=2, state="open", merged=False, draft=True)
-CLOSED = PullRequest(number=3, state="closed", merged=False, draft=False)
+MERGED = PullSummary(number=1, state="closed", merged=True, draft=False)
+OPEN = PullSummary(number=2, state="open", merged=False, draft=True)
+CLOSED = PullSummary(number=3, state="closed", merged=False, draft=False)
 FLOW = "mattpocock-skills:writing-for-agents"
 RULES = read_section(PLUGIN / "skills" / "review-dialogue" / "runbook.md", "hook が差し込む最低限").strip()
 
@@ -31,7 +31,7 @@ def branch_repo(path: Path, branch: str = "claude/issue-570") -> Path:
     return path
 
 
-def github_with(*prs: PullRequest) -> StubGitHub:
+def github_with(*prs: PullSummary) -> StubGitHub:
     return StubGitHub(issue=lambda _n: IssueState(state="open", prs=list(prs)))
 
 

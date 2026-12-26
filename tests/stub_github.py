@@ -18,6 +18,13 @@ def gate_github(issue: Callable[[int], IssueState] | None = None, records: tuple
     return StubGitHub(issue=issue or (lambda _n: IssueState(state="open", prs=[])), dispatch_records=lambda _n: records)
 
 
+def pull_of(number: int, *, state: str = "open", merged: bool = False, draft: bool = True, head: str = "claude/some-work",
+            title: str = "", body: str = "", labels: frozenset[str] = frozenset(), mergeable_state: str = "clean") -> PullRequest:
+    """`pull` が返す値。指定しない項目は、本文もラベルも無い open の draft で、コンフリクトも無い。"""
+    return PullRequest(number=number, state=state, merged=merged, draft=draft, head=head, title=title, body=body, labels=labels,
+                       mergeable_state=mergeable_state)
+
+
 class StubGitHub:
     def __init__(
         self,
@@ -26,16 +33,11 @@ class StubGitHub:
         dispatch_records: Callable[[int], tuple[DispatchRecord, ...]] | None = None,
         issue_title: Callable[[int], str] | None = None,
         pull: Callable[[int], PullRequest] | None = None,
-        pull_labels: Callable[[int], frozenset[str]] | None = None,
-        pull_body: Callable[[int], str] | None = None,
         review_threads: Callable[[int], list[ReviewThread]] | None = None,
-        pull_mergeable_state: Callable[[int], str] | None = None,
         post_comment: Callable[[int, str], None] | None = None,
     ) -> None:
         self._issue, self._dispatch_records, self._pull = issue, dispatch_records, pull
-        self._pull_body, self._review_threads, self._post_comment = pull_body, review_threads, post_comment
-        self._pull_labels = pull_labels
-        self._pull_mergeable_state = pull_mergeable_state
+        self._review_threads, self._post_comment = review_threads, post_comment
         self._issue_title = issue_title
 
     def issue(self, number: int) -> IssueState:
@@ -53,18 +55,6 @@ class StubGitHub:
     def pull(self, number: int) -> PullRequest:
         assert self._pull is not None, "PR を読むはずがない"
         return self._pull(number)
-
-    def pull_labels(self, number: int) -> frozenset[str]:
-        assert self._pull_labels is not None, "PR のラベルを読むはずがない"
-        return self._pull_labels(number)
-
-    def pull_mergeable_state(self, number: int) -> str:
-        assert self._pull_mergeable_state is not None, "PR の mergeable_state を読むはずがない"
-        return self._pull_mergeable_state(number)
-
-    def pull_body(self, number: int) -> str:
-        assert self._pull_body is not None, "PR の本文を読むはずがない"
-        return self._pull_body(number)
 
     def review_threads(self, number: int) -> list[ReviewThread]:
         assert self._review_threads is not None, "PR のレビュースレッドを読むはずがない"

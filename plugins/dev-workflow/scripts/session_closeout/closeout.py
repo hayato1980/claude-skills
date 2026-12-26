@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 
 from .bundles import CLOSEOUT_LIST_SESSIONS_LIMIT, Grouping, bucket_short
-from .judge import IssueState, PullRequest, Verdict, judge, judge_pr
+from .judge import IssueState, PullRequest, PullSummary, Verdict, judge, judge_pr
 from .launch import Env, declare_common, launch
 from .listing import read_bundles
 from .loop import Report, Solve, TranscriptResults, open_results
@@ -42,6 +42,12 @@ def _render_table(grouping: Grouping, states: dict[int, IssueState], verdicts: d
     return "\n".join(lines)
 
 
+def _pr_json(p: PullSummary | PullRequest) -> dict[str, object]:
+    """JSON に出す PR の項目はここに並べたものだけ（本文などは出さない）。issue の一覧の PR は head・title を持たないので空文字で出す。"""
+    head, title = (p.head, p.title) if isinstance(p, PullRequest) else ("", "")
+    return {"number": p.number, "state": p.state, "merged": p.merged, "draft": p.draft, "head": head, "title": title}
+
+
 def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: dict[int, Verdict],
                  prs: dict[int, PullRequest], pr_verdicts: dict[int, Verdict]) -> str:
     out = {
@@ -49,7 +55,7 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
             {
                 "issue": n,
                 "issue_state": states[n].state,
-                "prs": [asdict(p) for p in states[n].prs],
+                "prs": [_pr_json(p) for p in states[n].prs],
                 "verdict": asdict(verdicts[n]),
                 "sessions": [{"id": s.id, "role": s.role(n), "status": s.status, "bucket": s.bucket,
                               "revision": s.revision, "title": s.title} for s in sessions],
@@ -59,7 +65,7 @@ def _render_json(grouping: Grouping, states: dict[int, IssueState], verdicts: di
         "pr_bundles": [
             {
                 "pr": n,
-                "pr_state": asdict(prs[n]),
+                "pr_state": _pr_json(prs[n]),
                 "verdict": asdict(pr_verdicts[n]),
                 "sessions": [{"id": s.id, "role": s.role_on(prs[n].head), "status": s.status, "bucket": s.bucket,
                               "revision": s.revision, "title": s.title} for s in sessions],

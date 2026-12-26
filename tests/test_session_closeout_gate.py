@@ -17,7 +17,7 @@ from conftest import next_steps
 
 from session_closeout.__main__ import main
 from session_closeout.dispatch_record import DispatchRecord
-from session_closeout.judge import IssueState, PullRequest
+from session_closeout.judge import IssueState, PullSummary
 from stub_github import gate_github
 
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
@@ -119,7 +119,7 @@ class TestSpecIssue:
 
     @staticmethod
     def _merged_but_open(issue: int) -> IssueState:
-        return IssueState(state="open", prs=[PullRequest(number=90, state="closed", merged=True, draft=False)])
+        return IssueState(state="open", prs=[PullSummary(number=90, state="closed", merged=True, draft=False)])
 
     def test_open_issue_with_a_merged_pr_is_a_spec_and_stops_with_the_to_tickets_hint(
         self, capsys: pytest.CaptureFixture[str]
@@ -135,14 +135,14 @@ class TestSpecIssue:
 
     def test_open_issue_whose_pr_is_not_merged_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
         def draft_only(issue: int) -> IssueState:
-            return IssueState(state="open", prs=[PullRequest(number=90, state="open", merged=False, draft=True)])
+            return IssueState(state="open", prs=[PullSummary(number=90, state="open", merged=False, draft=True)])
 
         rc, out, _ = _gate(capsys, "tdd", issue=draft_only)
         assert (rc, out.strip()) == (0, "pass")
 
     def test_closed_issue_with_a_merged_pr_passes(self, capsys: pytest.CaptureFixture[str]) -> None:
         def done(issue: int) -> IssueState:
-            return IssueState(state="closed", prs=[PullRequest(number=90, state="closed", merged=True, draft=False)])
+            return IssueState(state="closed", prs=[PullSummary(number=90, state="closed", merged=True, draft=False)])
 
         rc, out, _ = _gate(capsys, "tdd", issue=done)
         assert (rc, out.strip()) == (0, "pass")

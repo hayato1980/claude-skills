@@ -13,6 +13,7 @@ from session_closeout.dispatch_record import DispatchRecord
 REPO = "acme/widgets"
 RECORD = "<!-- dispatch-record " + json.dumps({"session": "session_A", "flow": "tdd", "at": "2026-12-18T03:00:00Z"}) + " -->"
 PR_ROW = {"number": 3, "title": "PR の行", "state": "closed", "merged_at": "2026-12-05T00:00:00Z", "draft": False, "head": {"ref": "claude/issue-72"}}
+PULL = {**PR_ROW, "body": "本文", "labels": [], "mergeable_state": "clean"}  # `GET /pulls/{n}` の応答（一覧の行に無い項目がある）
 ISSUE = ("GET", f"/repos/{REPO}/issues/72")
 PULLS = ("GET", f"/repos/{REPO}/pulls")
 COMMENTS = ("GET", f"/repos/{REPO}/issues/72/comments")
@@ -54,25 +55,25 @@ def test_dispatch_records_are_read_across_comment_pages() -> None:
 
 
 def test_pull_request_state_is_read_with_its_head_branch() -> None:
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, PR_ROW)}) as (api, _):
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, PULL)}) as (api, _):
         pr = github.RestGitHub(REPO, "tok", api=api).pull(3)
 
     assert (pr.number, pr.state, pr.merged, pr.draft, pr.head) == (3, "closed", True, False, "claude/issue-72")
 
 
-def test_pull_request_labels_are_read_by_name() -> None:
-    row = {**PR_ROW, "labels": [{"id": 1, "name": "needs-owner-merge"}, {"id": 2, "name": "bug"}]}
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, _):
-        labels = github.RestGitHub(REPO, "tok", api=api).pull_labels(3)
-
-    assert labels == {"needs-owner-merge", "bug"}
-
-
 def test_pull_request_body_is_empty_when_the_pr_has_none() -> None:
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "body": None})}) as (api, _):
-        assert github.RestGitHub(REPO, "tok", api=api).pull_body(3) == ""
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "body": "本文"})}) as (api, _):
-        assert github.RestGitHub(REPO, "tok", api=api).pull_body(3) == "本文"
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PULL, "body": None})}) as (api, _):
+        assert github.RestGitHub(REPO, "tok", api=api).pull(3).body == ""
+
+
+def test_one_read_of_a_pull_request_returns_every_value_the_callers_use() -> None:
+    row = {**PULL, "title": "PR の題", "labels": [{"id": 1, "name": "needs-owner-merge"}, {"id": 2, "name": "bug"}], "mergeable_state": "dirty"}
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, seen):
+        pr = github.RestGitHub(REPO, "tok", api=api).pull(3)
+
+    assert (pr.number, pr.state, pr.merged, pr.draft, pr.head, pr.title) == (3, "closed", True, False, "claude/issue-72", "PR の題")
+    assert (pr.body, pr.labels, pr.mergeable_state) == ("本文", {"needs-owner-merge", "bug"}, "dirty")
+    assert [r.path for r in seen] == [f"/repos/{REPO}/pulls/3"]
 
 
 def test_review_threads_are_read_with_the_body_of_each_comment() -> None:
@@ -124,12 +125,6 @@ def test_an_http_error_names_the_pull_request() -> None:
             github.RestGitHub(REPO, "tok", api=api).pull(3)
 
 
-def test_an_http_error_names_the_pull_request_whose_body_was_read() -> None:
-    with serve_routes({}) as (api, _):
-        with pytest.raises(ValueError, match="PR #3 の本文を取れない: HTTPError"):
-            github.RestGitHub(REPO, "tok", api=api).pull_body(3)
-
-
 def test_an_http_error_names_the_pull_request_whose_review_threads_were_read() -> None:
     with serve_routes({}) as (api, _):
         with pytest.raises(ValueError, match="PR #3 のレビュースレッドを取れない: HTTPError"):
@@ -150,7 +145,7 @@ def test_a_failed_post_is_a_value_error() -> None:
 
 
 def test_from_env_takes_the_token_and_the_endpoint_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, PR_ROW)}) as (api, seen):
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, PULL)}) as (api, seen):
         monkeypatch.setenv("GH_TOKEN", "tok")
         monkeypatch.setenv("GITHUB_API_URL", api)
         github.from_env(REPO).pull(3)
@@ -184,19 +179,15 @@ def test_a_pull_request_number_is_not_an_issue() -> None:
             github.RestGitHub(REPO, "tok", api=api).issue_title(72)
 
 
-def test_pull_request_is_read_with_its_title() -> None:
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "title": "PR の題"})}) as (api, _):
-        assert github.RestGitHub(REPO, "tok", api=api).pull(3).title == "PR の題"
-
-
-def test_a_pull_request_without_a_title_is_an_error() -> None:
-    row = {k: v for k, v in PR_ROW.items() if k != "title"}
+@pytest.mark.parametrize("key", ["title", "labels", "mergeable_state"])
+def test_a_pull_request_response_that_lacks_a_value_is_an_error(key: str) -> None:
+    row = {k: v for k, v in PULL.items() if k != key}
     with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, row)}) as (api, _):
-        with pytest.raises(ValueError, match="#3"):
+        with pytest.raises(ValueError, match="PR #3 を取れない: KeyError"):
             github.RestGitHub(REPO, "tok", api=api).pull(3)
 
 
 @pytest.mark.parametrize("state", ["dirty", "unknown", "clean"])
 def test_pull_request_mergeable_state_is_read_as_is(state: str) -> None:
-    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PR_ROW, "mergeable_state": state})}) as (api, _):
-        assert github.RestGitHub(REPO, "tok", api=api).pull_mergeable_state(3) == state
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3"): (200, {**PULL, "mergeable_state": state})}) as (api, _):
+        assert github.RestGitHub(REPO, "tok", api=api).pull(3).mergeable_state == state

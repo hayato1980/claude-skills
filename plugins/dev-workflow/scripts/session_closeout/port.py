@@ -29,19 +29,7 @@ class GitHub(Protocol):
         ...
 
     def pull(self, number: int) -> PullRequest:
-        """PR 1 本の state・head ブランチ・タイトル。"""
-        ...
-
-    def pull_labels(self, number: int) -> frozenset[str]:
-        """PR に付いているラベル名。"""
-        ...
-
-    def pull_mergeable_state(self, number: int) -> str:
-        """PR の `mergeable_state`（コンフリクトは `dirty`、GitHub が計算中なら `unknown`）。"""
-        ...
-
-    def pull_body(self, number: int) -> str:
-        """PR の本文（無ければ空文字）。"""
+        """PR 1 本の値（state・head・題・本文・ラベル・`mergeable_state` など）を 1 回の読みで返す。"""
         ...
 
     def review_threads(self, number: int) -> list[ReviewThread]:

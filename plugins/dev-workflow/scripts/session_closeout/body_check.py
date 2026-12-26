@@ -165,14 +165,13 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
 
         repo = args.repo or default_repo()
         github = make_github(repo)
-        body = github.pull_body(args.pr)
-        head = github.pull(args.pr).head
+        pull = github.pull(args.pr)
         span = f"{args.base}...HEAD"
         diff = git_in_repo("diff", "--no-color", "--no-ext-diff", "--no-renames", span)
         changed = git_in_repo("diff", "--name-only", "--no-ext-diff", span).splitlines()  # 改名は 1 件（GitHub の Files changed と同じ）
         touched = git_in_repo("diff", "--name-only", "--no-ext-diff", "--no-renames", span).splitlines()  # 改名は旧パスと新パスの 2 件
         warnings = check(
-            body=body,
+            body=pull.body,
             diff=diff,
             made_on_the_way=_made_on_the_way(f"{args.base}..HEAD"),
             changed=changed,
@@ -180,7 +179,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             read_file=lambda path: git_in_repo("show", f"HEAD:{path}"),
             in_head=_head_has(),
             base=args.base,
-            head=head,
+            head=pull.head,
             repo=repo,
         )
     except (OSError, ValueError) as e:
