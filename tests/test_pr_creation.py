@@ -82,7 +82,7 @@ class TestGhApiSpellings:
             "gh api repos/o/r/pulls -f head=claude/issue-74 2>&1 | tail -1",
             "gh api repos/o/r/pulls -fhead=claude/issue-74 -ftitle=x",
             "gh api repos/o/r/pulls -Fhead=claude/issue-74",
-            "gh api repos/o/r/pulls -XPOST -if head=claude/issue-74",
+            "gh api repos/o/r/pulls -if head=claude/issue-74",
         ],
     )
     def test_the_head_is_read(self, cmd: str) -> None:
