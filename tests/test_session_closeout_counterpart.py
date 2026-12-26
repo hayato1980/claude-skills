@@ -349,17 +349,59 @@ def test_a_parent_that_does_not_qualify_falls_back_to_reading_the_pages(
     assert '"after_id":"session_other"' in out
 
 
-def test_fixer_is_found_from_a_parent_without_any_tag(capsys: pytest.CaptureFixture[str]) -> None:
+def test_fixer_is_found_from_a_parent_without_any_tag_when_no_tagged_fixer_exists(capsys: pytest.CaptureFixture[str]) -> None:
     # 手元で開いたセッションが claude/issue-<番号> の PR を作り、タグを持たないとき、レビュー側の親がそのまま修正側（#353）。
-    detail = _parent_detail("session_hand", tags=[])
-    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand"], capsys, [_first_page_without_the_parent(), detail])
+    # タグ付きはレビュー側だけ。タグ付きの修正側がいないことは、ページを読み終えて分かる。
+    page = _page([_row("session_rev", ["issue-49"])])
+    answers = [_parent_detail("session_hand", tags=[]), page, _detail("session_rev", ISSUE_BRANCH)]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand"], capsys, answers)
     assert (rc, out.strip()) == (0, "found session_hand")
+
+
+def test_the_returned_parent_without_any_tag_is_not_also_reported_as_excluded(capsys: pytest.CaptureFixture[str]) -> None:
+    # list_sessions(mine=true) には親の行も載る。相手として返す id を「除外」とは言わない。
+    page = _page([_row("session_hand", [])])
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand"], capsys, [_parent_detail("session_hand", tags=[]), page])
+    assert (rc, out.strip()) == (0, "found session_hand")
+    assert "除外: session_hand" not in err
 
 
 def test_fixer_is_found_from_a_parent_without_any_tag_for_a_pr_without_an_issue(capsys: pytest.CaptureFixture[str]) -> None:
-    detail = _parent_detail("session_hand", tags=[])
-    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_hand"], capsys, [detail])
+    answers = [_parent_detail("session_hand", tags=[]), _page([])]
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_hand"], capsys, answers)
     assert (rc, out.strip()) == (0, "found session_hand")
+
+
+def test_a_parent_without_any_tag_is_not_returned_before_the_remaining_pages_are_read(capsys: pytest.CaptureFixture[str]) -> None:
+    # 続きのページにタグ付きの修正側がいるかもしれないので、親で打ち切らない。
+    answers = [_parent_detail("session_hand", tags=[]), _first_page_without_the_parent()]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand"], capsys, answers)
+    assert rc == EXIT_CALL
+    assert '"after_id":"session_other"' in out
+
+
+def test_a_tagged_fixer_wins_over_a_parent_without_any_tag(capsys: pytest.CaptureFixture[str]) -> None:
+    # レビューを dispatch しただけのタグの無い親より、対象のタグを持つ修正側を返す（#571）。
+    page = _page([_row("session_fix", ["issue-49"])])
+    answers = [_parent_detail("session_parent", tags=[]), page, _detail("session_fix", "main")]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent"], capsys, answers)
+    assert (rc, out.strip()) == (0, "found session_fix")
+
+
+def test_two_tagged_fixers_stay_ambiguous_instead_of_falling_back_to_the_parent_without_any_tag(
+    capsys: pytest.CaptureFixture[str]
+) -> None:
+    page = _page([_row("session_a", ["issue-49"]), _row("session_b", ["issue-49"])])
+    answers = [_parent_detail("session_parent", tags=[]), page, _detail("session_a", "main"), _detail("session_b", "main")]
+    rc, out, _ = _run(["--want", "fixer", "--issue", "49", "--parent", "session_parent"], capsys, answers)
+    assert (rc, out.strip()) == (0, "ambiguous session_a,session_b")
+
+
+def test_a_tagged_fixer_of_a_pr_without_an_issue_wins_over_a_parent_without_any_tag(capsys: pytest.CaptureFixture[str]) -> None:
+    page = _page([_row("session_fix", ["pr-12"])])
+    answers = [_parent_detail("session_parent", tags=[]), page, _detail("session_fix", "main")]
+    rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_parent"], capsys, answers)
+    assert (rc, out.strip()) == (0, "found session_fix")
 
 
 def test_a_parent_that_is_myself_is_not_the_fixer(capsys: pytest.CaptureFixture[str]) -> None:

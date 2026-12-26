@@ -1148,6 +1148,23 @@ def test_end_merged_pokes_the_fixer_for_retro_closeout_then_deletes_my_checkin(t
     assert _do(out[1]) == ("delete_trigger", {"trigger_id": "trig_a"})
 
 
+@pytest.mark.parametrize("action,extra,prompt", [("end", ["--merged"], MERGED_PROMPT), ("close", [], ROUND_PROMPT)])
+def test_the_poke_goes_to_the_tagged_fixer_not_to_the_parent_without_any_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                             capsys: pytest.CaptureFixture[str],
+                                                                             action: str, extra: list[str], prompt: str) -> None:
+    # 親はレビューを dispatch しただけで、修正側は別にいる（#571）。
+    events = [START, *_x("g", "get_session", {}, _self_detail(parent="session_parent")),
+              *_x("p", "get_session", {"session_id": "session_parent"}, _detail("session_parent", "main", [])),
+              *_x("l", "list_sessions", {"mine": True, "limit": LIST_SESSIONS_LIMIT},
+                  envelope({"data": [_row("session_fix", ["issue-49"])], "has_more": False, "last_id": "z"})),
+              *_x("d", "get_session", {"session_id": "session_fix"}, _detail("session_fix", "main", ["issue-49"]))]
+    write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *events])
+    rc, out, _ = _roundtrip(capsys, action, "--role", "reviewer", "--issue", "49", *extra)
+    assert rc == 0
+    pokes = [args for tool, args in (_do(line) for line in out if line.startswith("do ")) if tool == "create_trigger"]
+    assert [(p["persistent_session_id"], p["prompt"]) for p in pokes] == [("session_fix", prompt)]
+
+
 def test_end_merged_without_a_fixer_skips_the_poke_but_still_deletes_my_checkin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                                                 capsys: pytest.CaptureFixture[str]) -> None:
     write_transcript(tmp_path, monkeypatch, [*_sent("s1", 1, "trig_a"), *_no_counterpart([], {})])
