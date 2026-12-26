@@ -15,7 +15,7 @@ allowed-tools: Skill(mattpocock-skills:writing-for-agents), mcp__claude-code-rem
 
 ## いつ走るか
 
-**修正側は、PR がマージされたらオーナーの指示を待たずにこのスキルを実行する。** 起動の経路は、レビュー側がマージ後に張るポーク（→ runbook「3. 自己チェックインを張り直す」）か、PR 購読の merged イベント（オーナーがマージしたとき）。届かずに残ったセッションは親の [`session-closeout`](../session-closeout/SKILL.md) が拾う。
+**修正側は、PR がマージされたらオーナーの指示を待たずにこのスキルを実行する。**
 
 `gh api repos/{owner}/{repo}/pulls/<PR番号> --jq .merged` で `merged` が true でなければ、何もせず終わる。
 

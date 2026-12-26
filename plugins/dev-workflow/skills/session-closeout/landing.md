@@ -49,7 +49,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 
 ### 重複の確認
 
-起票案ごとに、open の issue・open の PR・当日に作られた issue（closed を含む）を `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'` で引く（PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）。同じ件があれば、起票をやめてその issue・PR へのコメントに切り替える。引けなかった起票案は、承認表の理由列に「重複未確認（理由: …）」と書いて出す。
+起票案ごとに、open の issue・open の PR・当日に作られた issue（closed を含む）を `gh api -X GET search/issues -f q='repo:<owner>/<repo> <キーワード>'` で引く（PR は `is:pr is:open`、当日分は `created:>=<YYYY-MM-DD>` を足す）。同じ件があれば、起票をやめてその issue・PR へのコメントに切り替える。無ければ、承認表の理由列に「重複: 無し」と書く。引けなかった起票案は、理由列に「重複未確認（理由: …）」と書いて出す。
 
 起票案どうしも突き合わせる。複数の束から同じ起票案が出たら 1 行にまとめ、理由列に出どころの束を並べる。
 
@@ -74,7 +74,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> events <保存されたファ
 ```
 
 - dispatch の行には、フローと、`dispatch-args` の出力の model・effort を書く
-- 起票の行には、issue タイトルを書く（本文は実行時に、拾った根拠を引用して書く）。理由列には、実害の 1 行と重複の確認結果（「無し」、または「重複未確認（理由: …）」）を書く
+- 起票の行には、issue タイトルを書く（本文は実行時に、拾った根拠を引用して書く）
 - オーナーは行ごとに OK か、書き換えか、却下を返す。書き換えがあればその行を検証し直し、**書き換えがあったときだけ**表を出し直す
 
 ## 4. 書き込む

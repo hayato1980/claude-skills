@@ -4,7 +4,7 @@
 
 ## `create_session` の引数
 
-**引数はスクリプトが組み立てる。** 手で書き起こさず、次を `bash` を前置せず流し、出力の `do create_session {…}` の引数のまま呼ぶ。`<根>` はプラグインの根の絶対パス。
+**引数はスクリプトが組み立てる。** 手で書き起こさず、次を `bash` を前置せず流し、出力の `do create_session {…}` の引数のまま呼ぶ。
 
 ```bash
 scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号> --flow <フロー語> [--tag <第3要素>]
@@ -13,14 +13,14 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 | 渡すもの | 内容 |
 |---|---|
 | `--issue <番号>` / `--pr <番号>` | どちらか 1 つ。`--pr` は issue を持たない PR のレビュー（[`pr-without-issue.md`](./pr-without-issue.md)）。どちらも渡さないと、起票前の承認表の行に写す `values {…}`（`model`・`effort`）だけが出る |
-| `--flow` | フロー語（プラグイン名の接頭辞なし。SKILL.md が見つからなければ終了コード 1） |
+| `--flow` | フロー語（プラグイン名の接頭辞なし） |
 | `--tag` | `tags` の第 3 要素。`ccw-dispatch.md` の `## タグの決め方` で取り、取れなければ付けない |
 | `--repo owner/repo` | 課題管理先が `git remote origin` と違うときだけ |
 
-- `title`・`tags` の順・`prompt`・`model`・`effort`・`source_url`・`outcome_branch`・`source_revision` はスクリプトが決める（→ [判断 0014](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0014-dispatch-arguments-pin-title-source-and-branch.md)）。`environment_id` は足さない（親を継承する）。
+- `environment_id` は足さない（親を継承する）。
 - `note` で始まる行は、承認表の下に添える（承認表を出さない dispatch では、応答で伝える）。
 - 終了コード 1 は、引数を作らずに、理由を伝えてユーザーに聞くか人へ渡す。
-- dispatch してよいかは判定しない（それは [`gate`](./SKILL.md#フロー語の実在確認)）。
+- dispatch された子は、PR を作ると自分でレビューを dispatch する（[`child-review-dispatch.md`](../review-dialogue/child-review-dispatch.md)）。
 
 ### モデル割り当て
 
@@ -33,7 +33,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 
 共通のフロー語の値も `dispatch_args.py` にある。リポの `## effort 表に足す行` の行が、共通の値より優先する。
 
-- どちらの表にも無いフロー語は `effort` が出ない。承認表の `effort` 列を `—` にし、`note` 行を添えて、議論せずに進める。
+- どちらの表にも無いフロー語は、`note` 行を添えて、議論せずに進める。
 - `create_session` が `effort` を理由に拒否したとき（事前承認済みの場では拒否される）は、`effort` を外して 1 回だけ呼び直す。
 
 ### リポ固有の行
@@ -42,7 +42,7 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 
 - **`## モデル表に足す行`:** `` - `<フロー語> <sonnet か opus>` ``。書けるのはリポ固有のフロー語だけ（共通のフロー語のモデルは、リポの行では変えない）。書く行が無ければ「なし」か「無し」と書く（この見出しは消せない）。
 - **`## effort 表に足す行`（任意）:** `` - `<フロー語> <値>` ``。値は `low` / `medium` / `high` / `xhigh` / `max` のどれか。書くのは、リポ固有のフロー語と、共通の値を変えたいフロー語だけ。共通の値のままの語は写さない。書く行が無ければ見出しごと消す（箇条書きが空の見出しは書き損じになる）。
-- 書き損じ（値・形が違う行、どちらの節でも `|` で始まる表の行、行も「なし」「無し」も無いモデル表、空の effort 表）は使われない。そのフロー語に使える行が無ければ、行が無いときと同じ割り当てになる。`dispatch-args` が `note` 行で知らせ、CI も落とす。
+- 書き損じの行は使われない。`dispatch-args` が `note` 行で知らせ、CI も落とす。
 
 **値の決め方（判断 0005 の軸）:** 判断の質がそのまま成果になるフローは opus と `high`。手を動かす比率が高く、誤りがすぐ表に出るフローは sonnet と `medium`。迷ったら opus と `high`。
 
@@ -58,16 +58,3 @@ scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue <番号
 - `run-experiment medium`
 - `tdd xhigh`
 ```
-
-この例のリポでは `run-experiment` は sonnet と `medium`、`tdd` は共通のモデルと `xhigh`（リポの行）になる。
-
-### 呼び出し例
-
-```bash
-# issue の dispatch
-scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue 683 --flow tdd --tag skill
-# そのレビュー
-scripts/ci/session_closeout.sh --plugin-root <根> dispatch-args --issue 683 --flow review-dialogue --tag skill
-```
-
-dispatch された子は、PR を作ると自分でこのレビューを dispatch する（[`child-review-dispatch.md`](../review-dialogue/child-review-dispatch.md)）。

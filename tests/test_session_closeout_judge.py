@@ -1,4 +1,4 @@
-"""judge: SKILL.md 手順 2 の 2 つの表の各行。"""
+"""judge: 束の判定の規則（セッション・PR・issue の状態の組ごと）。"""
 
 from __future__ import annotations
 

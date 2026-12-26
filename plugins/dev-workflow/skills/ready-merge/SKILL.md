@@ -21,18 +21,13 @@ allowed-tools: Bash(scripts/ci/ready_wait_merge.sh*)
 | 各リポの `scripts/ci/ready_wait_merge.sh` | プラグイン本体への**中継**。無ければ雛形（プラグインの `templates/ready_wait_merge.sh`）から作る |
 | 各リポの `docs/agents/pr-merge-gate.md` の `## CI で止めるジョブ` | 止める対象のジョブ名を `- \`名前\`` で列挙する。**無い・空なら、スクリプトは何もせず非ゼロで終わる** |
 | 同上（任意）`## ready 前に実行するコマンド` | ``- `コマンド` `` の箇条書き。draft → ready 化の前に、書いた順に `REPO_ROOT` で `bash -c` 実行し、最初に失敗したところで止めて ready にしない。見出しが無ければ何もしない。見出しがあって箇条書きが空ならエラー |
-| 同上（任意）`## マージ後に main で流すコマンド` | 同じ書き方。**マージ成功の後**に、マージでできた main のコミットを一時 worktree に取り出して書いた順に実行する（新しい worktree なので依存（venv・node_modules 等）は無く、要るコマンドは依存を自分で用意する形に書く。1 コマンド 10 分でタイムアウト）。赤でも結果（`result:` 行は `merged-post-merge-red`、終了コード 0）は変えず、`マージ後の確認が失敗しました` と落ちたコマンド・コミット SHA を標準エラーに出す。流せなかったときは `マージ後の確認を実行できませんでした` / `マージ後の確認の設定を読めませんでした`。`--no-merge` では流さない。見出しが無ければ何もしない |
+| 同上（任意）`## マージ後に main で流すコマンド` | 同じ書き方。**マージ成功の後**に、マージでできた main のコミットを一時 worktree に取り出して書いた順に実行する（新しい worktree なので依存（venv・node_modules 等）は無く、要るコマンドは依存を自分で用意する形に書く。1 コマンド 10 分でタイムアウト）。赤でも結果（`result:` 行は `merged-post-merge-red`、終了コード 0）は変えず、`マージ後の確認が失敗しました` と落ちたコマンド・コミット SHA を標準エラーに出す。`--no-merge` では流さない。見出しが無ければ何もしない |
 | 環境変数 `GH_TOKEN`（無ければ `GITHUB_TOKEN`） | マージゲートは GitHub の API を直接叩く（→ [判断 0004](https://github.com/hayato1980/claude-skills/blob/main/docs/decisions/0004-merge-gate-calls-the-github-api-directly.md)） |
 
 ## 止まるとき
 
-スクリプトは、赤・タイムアウト・判定不能のときはマージせず、draft にも戻さない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。`--no-merge` では green で止まり、終了コード 0 で終わる。
+スクリプトは、赤・タイムアウト・判定不能のときはマージせず、draft にも戻さない（戻すのは CI 側のジョブか `review-dialogue` のレビュー側）。
 
 ## 手元ゲートの抜け道 `--skip-local-gate "<理由>"`
 
-理由は必須。無い・空・空白だけ・`--` で始まるときは、何もせず非 0 で拒否する。使うと ready 化の**前**に PR へ `[ready-merge] 手元ゲートを省略しました: <理由>` をコメントし、投稿に失敗したら ready にしない。設定の無いリポでは省略するものが無いので、コメントは投稿せずその旨を出して続ける。
-
-## 誰が叩くか
-
-- `review-dialogue` のレビュー側。分岐は runbook 7-2a（`needs-owner-merge` は `--no-merge`）・7-2b・7-2c に従う。
-- オーナーが手元で `/ready-merge <PR番号>` と打つ。このスキルは `disable-model-invocation: true` なので、モデルは `Skill(ready-merge)` を呼ばずスクリプトを直接叩く。
+理由は必須。使うと ready 化の**前**に PR へ `[ready-merge] 手元ゲートを省略しました: <理由>` をコメントし、投稿に失敗したら ready にしない。

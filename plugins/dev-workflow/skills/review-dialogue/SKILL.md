@@ -67,7 +67,7 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 
 手順 4 のファイルを読み、指摘ごとに 1 thread を作る。
 
-作法（`subject_type` の使い分け・`event` は `COMMENT` のみ・PR 本体コメントを指摘に使わない）は runbook の次の節に従う:
+作法は runbook の次の節に従う:
 
 ```bash
 <根>/scripts/runbook_section.py <base>/runbook.md "2. 指摘を 1 件 1 スレッドで投稿する"
@@ -92,4 +92,4 @@ Skill(skill="mattpocock-skills:code-review", args="<手順 1 の merge-base SHA>
 
 ### 7. 合意したらマージまで進める（`needs-owner-merge` は除く）
 
-全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、`<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する（7-1・7-2a・7-2b を含む。結果の判断の基準は独立の節で、`"7-2c. 結果が merged 以外のとき —— 結果の対応表"` を同じ形で引く。`"7-1a. 判断の新設・変更の承認依頼を出す"` も独立の節で、引く条件は 7-1 にある）。
+全スレッド（runbook 7-1a の承認依頼スレッドを除く）が resolved になったら、`<根>/scripts/runbook_section.py <base>/runbook.md "7. 合意 —— マージまで進める"` で引いて実行する。

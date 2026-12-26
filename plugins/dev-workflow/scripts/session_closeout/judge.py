@@ -1,4 +1,4 @@
-"""束が「終わっている」かの判定（SKILL.md 手順 2 の 2 つの表）。ネットワークには触らない。"""
+"""束が「終わっている」かの判定。規則の置き場（判定ごとにすることは session-closeout の SKILL.md 手順 2）。ネットワークには触らない。"""
 
 from __future__ import annotations
 
