@@ -202,7 +202,7 @@ scripts/ci/ready_wait_merge.sh --plugin-root <根> <PR番号>   # Bash の run_i
 
 ready 化 → CI 完了待ち → green ならマージ、を 1 本で行う（→ [`ready-merge`](../ready-merge/SKILL.md)）。**起動の前に、PR の head SHA を控える**（7-2c の `head-moved` の判断に使う）。
 
-**起動の形（7-2a も同じ）:** 上の形のまま、1 回の Bash 呼び出しで**単独**に叩く（`--plugin-root` は先頭。`git checkout` などと `&&` でつながず、ブランチの準備は先に別の呼び出しで済ませる）。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけで、外れると auto mode の分類器が拒否しうる。CI 待ち（最大 40 分）は前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる**。
+**起動の形（7-2a も同じ）:** 上の形のまま、1 回の Bash 呼び出しで**単独**に叩く（`--plugin-root` は先頭。`git checkout` などと `&&` でつながず、ブランチの準備は先に別の呼び出しで済ませる）。許可ルール `Bash(scripts/ci/ready_wait_merge.sh*)` に一致するのはこの形だけ。形が外れるか、ルールが効く場所に無いと、auto mode の分類器が拒否しうる（クラウドで効くのはユーザー設定 `~/.claude/settings.json` に置いたルール。置き方は README「各リポに置く中継スクリプト」）。CI 待ち（最大 40 分）は前面実行の上限（10 分）を超えるので、**必ずバックグラウンドで起動し、終了通知で起きる**。
 
 **結果の読み方:** stdout の最後の `^result: ` で始まる行の語と、その直前の次にやること行（`do <文>` / `judge <文>`）で読む。
 
