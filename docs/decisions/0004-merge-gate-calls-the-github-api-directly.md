@@ -37,7 +37,8 @@ CCW には `gh` CLI が無い（[0012](./0012-github-operations-use-gh-api-rest.
      クラウドでは分類器より先に効かず、マージの手順が拒否されることがある（計測は #668、経緯は #623）。
    - **リポの `.claude/settings.json` のルールも残す。** 手元で信頼したフォルダでは、こちらが使われる。
    - **ルールが効くと、`needs-owner-merge` に当たらない PR は、レビュー側が CI の green を見て、人が見ないままマージする。**
-     分類器の拒否を安全装置として当てにしない。人に見せたい PR は、対象リポのオーナーマージの基準で `needs-owner-merge` に当てる。
+     分類器の拒否を安全装置として当てにしない。人に見せたい種類の変更は、対象リポの
+     オーナーマージの基準表（`docs/agents/review-dialogue.md`）に行を足しておく。
 
 6. **読み取りだけに限り、`session-closeout` の対象判定（`scripts/session_closeout/`）も同じ方式を使う。**
    issue と PR の状態（`GET /issues/{n}`、`GET /pulls?head=...`）を `GH_TOKEN`（無ければ `GITHUB_TOKEN`）で
