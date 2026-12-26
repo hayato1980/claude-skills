@@ -104,6 +104,10 @@ class Session:
     def pr_numbers(self) -> list[int]:
         return [int(m.group(1)) for t in self.tags if (m := _PR_TAG.match(t))]
 
+    def lacks_issue_and_pr_tags(self) -> bool:
+        """issue-<番号> / pr-<番号> のタグが一つも無いか（`tdd` などほかのタグは数えない）。"""
+        return not self.issue_numbers() and not self.pr_numbers()
+
     def in_repo(self, repo: str) -> bool:
         return _is_repo(self.repo_url, repo)
 
@@ -286,10 +290,10 @@ def group(pages: list[Page], self_id: str | None, issues: set[int] | None, repo:
             if s.id == self_id:
                 excluded.append((s, "自分自身"))
                 continue
-            numbers, pr_numbers = s.issue_numbers(), s.pr_numbers()
-            if not numbers and not pr_numbers:
+            if s.lacks_issue_and_pr_tags():
                 excluded.append((s, "issue-<番号> / pr-<番号> タグが無い（手で開いたセッション）"))
                 continue
+            numbers, pr_numbers = s.issue_numbers(), s.pr_numbers()
             # --issue / --pr のどちらかを渡したら、渡していない側の種類は対象にしない。
             narrowed = issues is not None or prs is not None
             targets = [n for n in numbers if _wanted(n, issues, narrowed)]

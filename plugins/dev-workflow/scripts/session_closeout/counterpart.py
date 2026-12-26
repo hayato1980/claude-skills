@@ -63,15 +63,11 @@ def _confirmed(candidate: Session, o: Options, issues: set[int] | None, prs: set
     return any(is_counterpart(s) for s in o.target.bundle(grouping))
 
 
-def _is_untagged(s: Session) -> bool:
-    return not s.issue_numbers() and not s.pr_numbers()
-
-
 def _is_fixer_parent(candidate: Session, o: Options, issues: set[int] | None, prs: set[int] | None) -> bool:
     """自分（レビュー側）の親（`--parent`）が、レビュー側でなければ修正側と認める。タグを持たない親（手元で開いたセッション）は、
     親子の手がかりが対象との結びつきなので、対象のタグを補ってから `_confirmed` に通す（アーカイブ・自分・リポ・役割の規則は `group` のまま。#353）。
     別の issue / PR のタグを持つ親には補わないので、従来どおり認めない。"""
-    if _is_untagged(candidate):
+    if candidate.lacks_issue_and_pr_tags():
         tag = issue_tag(o.target.issue) if o.target.issue is not None else pr_tag(o.target.pr)
         candidate = replace(candidate, tags=(*candidate.tags, tag))
     return _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch))
@@ -144,7 +140,7 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
     if o.want == "fixer" and parent:
         detail = _detail(results, parent, o.repo)
         if _is_fixer_parent(detail, o, issues, prs):
-            if not _is_untagged(detail):
+            if not detail.lacks_issue_and_pr_tags():
                 return Verdict("found", (parent,))
             untagged_parent = parent
     if o.want == "reviewer":
@@ -157,12 +153,14 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
             return Verdict("found", (confirmed[0],))
     # 相手の判定は `status_bucket` を読まないので検証しない。
     grouping = read_bundles(results, since, check_buckets=False, self_id=o.self_id, issues=issues, repo=o.repo, prs=prs)
-    for s, reason in grouping.excluded:
-        print(f"除外: {s.id} — {reason}", file=sys.stderr)
     want_reviewer = o.want == "reviewer"
     found = tuple(s.id for s in o.target.bundle(grouping) if s.reviews(o.target.branch) == want_reviewer)
+    returned_parent = None if found else untagged_parent
+    for s, reason in grouping.excluded:
+        if s.id != returned_parent:  # 相手として返す親の行は、除外と言わない
+            print(f"除外: {s.id} — {reason}", file=sys.stderr)
     if not found:
-        return Verdict("found", (untagged_parent,)) if untagged_parent else Verdict("none")
+        return Verdict("found", (returned_parent,)) if returned_parent else Verdict("none")
     return Verdict("found", found) if len(found) == 1 else Verdict("ambiguous", found)
 
 

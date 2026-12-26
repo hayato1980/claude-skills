@@ -358,6 +358,14 @@ def test_fixer_is_found_from_a_parent_without_any_tag_when_no_tagged_fixer_exist
     assert (rc, out.strip()) == (0, "found session_hand")
 
 
+def test_the_returned_parent_without_any_tag_is_not_also_reported_as_excluded(capsys: pytest.CaptureFixture[str]) -> None:
+    # list_sessions(mine=true) には親の行も載る。相手として返す id を「除外」とは言わない。
+    page = _page([_row("session_hand", [])])
+    rc, out, err = _run(["--want", "fixer", "--issue", "49", "--parent", "session_hand"], capsys, [_parent_detail("session_hand", tags=[]), page])
+    assert (rc, out.strip()) == (0, "found session_hand")
+    assert "除外: session_hand" not in err
+
+
 def test_fixer_is_found_from_a_parent_without_any_tag_for_a_pr_without_an_issue(capsys: pytest.CaptureFixture[str]) -> None:
     answers = [_parent_detail("session_hand", tags=[]), _page([])]
     rc, out, _ = _run(["--want", "fixer", "--pr", "12", "--head", "feature/x", "--parent", "session_hand"], capsys, answers)
