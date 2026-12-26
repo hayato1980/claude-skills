@@ -123,29 +123,34 @@ chmod +x scripts/ci/ready_wait_merge.sh scripts/ci/session_closeout.sh
 
 **許可ルールの置き場は、セッションの動く場所で決まる。** 効いていないと、中継の呼び出しは auto mode の分類器の判定に回り、マージの手順が拒否されることがある。
 
-- **クラウド（Claude Code on the web）: ユーザー設定（`~/.claude/settings.json`）。** リポの `.claude/settings.json` の `permissions.allow` は、[信頼したフォルダでだけ有効](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust)で、クラウドのセッションでは効かない。環境の Setup script 欄に次を足す（既存の設定は残り、何度流してもルールは重複しない）。効くのは、足したあとに始めたセッションから。
-
-  ```bash
-  python3 - <<'PY' || true
-  import json, os
-  p = os.path.expanduser("~/.claude/settings.json")
-  os.makedirs(os.path.dirname(p), exist_ok=True)
-  d = json.load(open(p)) if os.path.exists(p) else {}
-  allow = d.setdefault("permissions", {}).setdefault("allow", [])
-  rule = "Bash(scripts/ci/ready_wait_merge.sh*)"
-  if rule not in allow:
-      allow.append(rule)
-      text = json.dumps(d, indent=2) + "\n"
-      open(p, "w").write(text)
-  PY
-  ```
-
-  ほかの許可ルールもクラウドで効かせるなら、`rule` を変えた同じ処理を足す。
+- **クラウド（Claude Code on the web）: ユーザー設定（`~/.claude/settings.json`）。** クラウドのセッションでは、リポの `.claude/settings.json` に置いた `permissions.allow` は効かなかった（リポの許可ルールは[信頼したフォルダでだけ有効](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust)で、信頼した扱いになっていないためとみられる）。環境の Setup script 欄に、下の処理を足す。
 - **手元: リポの `.claude/settings.json`。** フォルダを信頼すると効く。
+
+クラウドの Setup script に足す処理（既存の設定は残り、何度流してもルールは重複しない。効くのは、足したあとに始めたセッションから）:
+
+```bash
+python3 - <<'PY' || true
+import json, os
+rules = [
+    "Bash(scripts/ci/ready_wait_merge.sh*)",
+]
+p = os.path.expanduser("~/.claude/settings.json")
+os.makedirs(os.path.dirname(p), exist_ok=True)
+d = json.load(open(p)) if os.path.exists(p) else {}
+allow = d.setdefault("permissions", {}).setdefault("allow", [])
+missing = [r for r in rules if r not in allow]
+if missing:
+    allow.extend(missing)
+    text = json.dumps(d, indent=2) + "\n"
+    open(p, "w").write(text)
+PY
+```
+
+例が足すのは `ready_wait_merge.sh` のルールだけ。`Bash(scripts/ci/session_closeout.sh*)` と、下の `create_session` のルールも、クラウドで効かせるには `rules` に足す（リポの設定に置いただけでは、分類器の判定に回る）。
 
 ⚠️ **`ready_wait_merge.sh` の許可ルールが効くと、`needs-owner-merge` に当たらない PR は、人が見ないままマージされる。** 人が見てからマージしたい変更は、`docs/agents/review-dialogue.md` の `## オーナーマージの基準表` に書く。分類器の拒否を安全装置として当てにしない（同じ呼び出しでも、通るときと拒否されるときがある）。
 
-**自動レビュー dispatch を使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を dispatch する）は、許可ルール `mcp__claude-code-remote__create_session` も足す。** 置き場は上と同じ（クラウドではユーザー設定、手元ではリポの `.claude/settings.json`）。効いていないと auto モードの分類器が `create_session` を拒否することがあり（`automode-blocked`）、そのときはオーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー dispatch だけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md)。
+**自動レビュー dispatch を使うリポ（`claude/issue-<番号>` の PR 作成後に子が `create_session` でレビュー側を dispatch する）は、許可ルール `mcp__claude-code-remote__create_session` も足す。** 置き場は上と同じ。効いていないと auto モードの分類器が `create_session` を拒否することがあり（`automode-blocked`）、そのときはオーナーが許可するまでレビューが始まらない。許可は `create_session` 全体に効き、レビュー dispatch だけには絞れない。拒否されたときの子の動き（迂回せず止まり、オーナーに伝えて待つ）は [`child-review-dispatch.md`](./plugins/dev-workflow/skills/review-dialogue/child-review-dispatch.md)。
 
 `create_session` 以外の往復のツール（`create_trigger` / `delete_trigger` / `send_later`）も、auto モードの分類器に拒否されうる。これらには許可ルールを置かない（許可は引数で絞れず、範囲が往復を大きく超えるため）。拒否されたら、`create_session` と同じく迂回せず止まり、オーナーに伝えて待つ。
 
