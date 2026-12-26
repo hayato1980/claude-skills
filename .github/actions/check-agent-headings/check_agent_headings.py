@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "plugins" / "dev-workflow" / "scripts"))
@@ -43,6 +44,15 @@ UNREADABLE = (
 )
 
 
+@dataclass(frozen=True)
+class Violation:
+    """1 つの文書の違反。`path` は `--root` から。"""
+
+    path: str
+    lines: list[str]
+    hint: str
+
+
 def table_slips(args: argparse.Namespace) -> list[str]:
     """`ccw-dispatch.md` の表のうち、`dispatch-args` が使わない行を、書き損じの 1 行ずつで返す。"""
     doc = args.root / DISPATCH_DOC
@@ -58,14 +68,14 @@ def table_slips(args: argparse.Namespace) -> list[str]:
     return slips
 
 
-def violations(args: argparse.Namespace) -> list[tuple[str, list[str], str]]:
-    """違反を、文書ごとの (path, 違反の行, 直し方) で返す。直し方が同じものは続けて並ぶ。SpecError・ReadError は呼び手へ。"""
+def violations(args: argparse.Namespace) -> list[Violation]:
+    """違反を文書ごとに返す。直し方が同じものは続けて並ぶ。SpecError・ReadError は呼び手へ。"""
     missing: dict[str, list[str]] = {}
     for path, problem in missing_headings(args.spec, args.root, ignored(args)):
         missing.setdefault(path, []).append(problem)
-    found = [(path, problems, MISSING_HINT) for path, problems in missing.items()]
+    found = [Violation(path, problems, MISSING_HINT) for path, problems in missing.items()]
     if slips := table_slips(args):
-        found.append((DISPATCH_DOC, slips, SLIP_HINT))
+        found.append(Violation(DISPATCH_DOC, slips, SLIP_HINT))
     return found
 
 
@@ -86,19 +96,22 @@ def main(argv: list[str]) -> int:
         print(e, file=sys.stderr)
         return e.code
     if not args.event:
-        for hint, group in itertools.groupby(found, key=lambda violation: violation[2]):
-            print("\n".join([*(line for _path, lines, _hint in group for line in lines), hint]), file=sys.stderr)
+        for hint, group in itertools.groupby(found, key=lambda violation: violation.hint):
+            print("\n".join([*(line for violation in group for line in violation.lines), hint]), file=sys.stderr)
         return 1 if found else 0
     if not found:
         return 0
+    # 表の行には文書の不正なバイトがそのまま載る。stderr と違って stdout は、既定のままだと書けずに落ちる。
+    sys.stdout.reconfigure(errors="backslashreplace")
     try:
-        touched = changed_paths(Path(args.event))
+        touched = changed_paths(Path(args.event), args.root)
     except Unreadable as e:
         print(f"::error::{escape(f'{UNREADABLE}（{e}）')}")
-        touched = {path for path, _lines, _hint in found}  # どれを触ったか分からないので、全部落とす
-    for path, lines, hint in found:
-        print(f"::{'error' if path in touched else 'warning'}::{escape(chr(10).join([*lines, hint]))}")
-    return 1 if any(path in touched for path, _lines, _hint in found) else 0
+        touched = {violation.path for violation in found}  # どれを触ったか分からないので、全部落とす
+    for violation in found:
+        level = "error" if violation.path in touched else "warning"
+        print(f"::{level}::{escape(chr(10).join([*violation.lines, violation.hint]))}")
+    return 1 if any(violation.path in touched for violation in found) else 0
 
 
 if __name__ == "__main__":

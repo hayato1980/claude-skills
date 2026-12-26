@@ -20,8 +20,17 @@ class Unreadable(Exception):
     """PR が触ったファイルの一覧を読めない。"""
 
 
-def changed_paths(event: Path) -> set[str]:
-    """PR が触ったファイルの、リポの根からのパス。PR でない実行（main への push など）は、触ったファイルが無い。"""
+def prefix_in_checkout(root: Path) -> str:
+    """git の作業ツリーの根から `root` までのパス（根なら空、下なら `sub/`）。比較 API のパスは根から始まる。"""
+    root = root.resolve()
+    top = next((d for d in (root, *root.parents) if (d / ".git").exists()), None)
+    if top is None:
+        raise Unreadable(f"{root} が git の checkout の中に無い（上に .git が無い）ので、パスを突き合わせられません")
+    return "".join(f"{part}/" for part in root.relative_to(top).parts)
+
+
+def changed_paths(event: Path, root: Path) -> set[str]:
+    """PR が触ったファイルのうち `root` の下のものの、`root` からのパス。PR でない実行（main への push など）は、触ったファイルが無い。"""
     try:
         payload = json.loads(event.read_text(encoding="utf-8"))
         if "pull_request" not in payload:
@@ -37,6 +46,8 @@ def changed_paths(event: Path) -> set[str]:
         if len(files) >= MAX_FILES:
             raise Unreadable(f"比較 API が返すファイルは {MAX_FILES} 件までで、打ち切られています")
         # 改名は、旧い名前の文書も消えるので、触ったことにする。
-        return {entry["filename"] for entry in files} | {entry["previous_filename"] for entry in files if entry["status"] == "renamed"}
+        paths = {entry["filename"] for entry in files} | {entry["previous_filename"] for entry in files if entry["status"] == "renamed"}
+        prefix = prefix_in_checkout(root)
+        return {path[len(prefix):] for path in paths if path.startswith(prefix)}
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
         raise Unreadable(f"{type(e).__name__}: {e}") from e

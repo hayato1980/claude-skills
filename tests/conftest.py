@@ -133,6 +133,13 @@ def repo(tmp_path: Path) -> Path:
     return path
 
 
+def make_doc(root: Path, name: str, body: str) -> None:
+    """利用側リポ `root` の `docs/agents/<name>` を書く。"""
+    path = root / "docs" / "agents" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+
+
 def settings_allow_rules() -> list[str]:
     """リポの `.claude/settings.json` の `permissions.allow`。"""
     settings = json.loads((REPO_ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))

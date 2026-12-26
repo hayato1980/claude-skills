@@ -3,7 +3,8 @@
 
 呼び手は次だけを使う（規則の中身は呼び手に見せない）。
   read     文書と見出しから、値の列を読む（`agent_doc.sh`・hook が使う）
-  missing  spec と根から、足りない見出しを数える（`missing_headings` を Python から呼ぶと (path, 行) で返る。`check-agent-headings` の checker が使う）
+  missing  spec と根から、足りない見出しを数える（コマンドラインで手元の文書を確かめる形）
+  missing_headings  同じ判定を (path, 行) の列で返す（`check-agent-headings` の checker が Python から使う）
   read_rows      値の行と、値を読めなかった行を返す（読めない行を知らせる呼び手が Python から使う。`session_closeout dispatch-args`）
   section_lines  節の行をそのまま返す（値の形が決まっていない節を読む呼び手が使う。同上）
   add_missing_arguments・ignored  `missing` の引数の定義と、外すファイル（同じ引数を受ける checker が使う）

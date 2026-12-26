@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -17,13 +18,20 @@ from pathlib import Path
 import pytest
 import yaml
 
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, make_doc
 from fake_github import Request, Response, serve_routes
+from gitrepo import git
 
 SCRIPT = REPO_ROOT / ".github" / "actions" / "check-agent-headings" / "check_agent_headings.py"
 COMPARE = "/repos/acme/widgets/compare/main...abc123"
 PR_EVENT = {"pull_request": {"base": {"ref": "main"}, "head": {"sha": "abc123"}}}
 SPEC = {"files": [{"path": "docs/agents/a.md", "headings": ["見出し甲"]}]}
+
+
+@pytest.fixture(autouse=True)
+def checkout(tmp_path: Path) -> None:
+    """利用側の CI は、actions/checkout した git の作業ツリーで検査する。"""
+    git(tmp_path, "init", "-q")
 
 
 def changed(filename: str, status: str = "modified", previous: str | None = None) -> dict[str, str]:
@@ -38,12 +46,6 @@ def changed(filename: str, status: str = "modified", previous: str | None = None
 def github(*files: dict[str, str], response: Response | None = None) -> Iterator[tuple[str, list[Request]]]:
     with serve_routes({("GET", COMPARE): response or (200, {"files": list(files)})}) as served:
         yield served
-
-
-def make_doc(root: Path, name: str, body: str) -> None:
-    path = root / "docs" / "agents" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
 
 
 def run(root: Path, api: str, event: object = PR_EVENT, *args: str, spec: object = SPEC) -> subprocess.CompletedProcess[str]:
@@ -167,3 +169,33 @@ def test_the_action_step_hands_the_event_and_the_token_to_the_check(tmp_path: Pa
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert annotations(proc, "warning") and not annotations(proc, "error")
     assert [request.authorization for request in seen] == ["Bearer step-token"]
+
+
+@pytest.mark.parametrize(("touched", "level", "code"), [("sub/docs/agents/a.md", "error", 1), ("docs/agents/a.md", "warning", 0)])
+def test_a_root_below_the_repository_root_matches_the_paths_under_it(tmp_path: Path, touched: str, level: str, code: int) -> None:
+    """比較 API のパスはリポの根から、違反のパスは `root` から。"""
+    make_doc(tmp_path / "sub", "a.md", "# t\n")
+    with github(changed(touched)) as (api, _):
+        proc = run(tmp_path / "sub", api)
+    assert proc.returncode == code, proc.stdout + proc.stderr
+    assert "docs/agents/a.md" in annotations(proc, level)[0]
+
+
+def test_a_root_outside_any_checkout_cannot_be_matched_so_every_violation_is_an_error(tmp_path: Path) -> None:
+    shutil.rmtree(tmp_path / ".git")
+    make_doc(tmp_path, "a.md", "# t\n")
+    with github(changed("src/app.py")) as (api, _):
+        proc = run(tmp_path, api)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    unread, violation = annotations(proc, "error")
+    assert ".git" in unread and "## 見出し甲" in violation
+
+
+def test_a_row_with_invalid_utf8_is_still_reported_on_a_strict_stdout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    make_doc(tmp_path, "ccw-dispatch.md", "## モデル表に足す行\n\n")
+    (tmp_path / "docs" / "agents" / "ccw-dispatch.md").write_bytes("## モデル表に足す行\n\n- `tdd ".encode() + b"\xff`\n")
+    with github() as (api, _):
+        proc = run(tmp_path, api, {"ref": "refs/heads/main"}, spec=DISPATCH_SPEC)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "- `tdd" in annotations(proc, "warning")[0]
