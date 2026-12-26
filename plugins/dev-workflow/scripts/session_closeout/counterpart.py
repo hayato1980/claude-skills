@@ -63,11 +63,15 @@ def _confirmed(candidate: Session, o: Options, issues: set[int] | None, prs: set
     return any(is_counterpart(s) for s in o.target.bundle(grouping))
 
 
+def _is_untagged(s: Session) -> bool:
+    return not s.issue_numbers() and not s.pr_numbers()
+
+
 def _is_fixer_parent(candidate: Session, o: Options, issues: set[int] | None, prs: set[int] | None) -> bool:
     """自分（レビュー側）の親（`--parent`）が、レビュー側でなければ修正側と認める。タグを持たない親（手元で開いたセッション）は、
     親子の手がかりが対象との結びつきなので、対象のタグを補ってから `_confirmed` に通す（アーカイブ・自分・リポ・役割の規則は `group` のまま。#353）。
     別の issue / PR のタグを持つ親には補わないので、従来どおり認めない。"""
-    if not candidate.issue_numbers() and not candidate.pr_numbers():
+    if _is_untagged(candidate):
         tag = issue_tag(o.target.issue) if o.target.issue is not None else pr_tag(o.target.pr)
         candidate = replace(candidate, tags=(*candidate.tags, tag))
     return _confirmed(candidate, o, issues, prs, lambda s: not s.reviews(o.target.branch))
@@ -135,8 +139,14 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
     gather(results, _independent_needs(results, o))  # 独立な呼び足しは 1 回の出力にまとめる（#204）
     since, parent = _self(results, o)
     # dispatch した子（レビュー側を引くとき）・親（修正側を引くとき）は、ページを読む前に確かめる。
-    if o.want == "fixer" and parent and _is_fixer_parent(_detail(results, parent, o.repo), o, issues, prs):
-        return Verdict("found", (parent,))
+    # タグの無い親は、ページにタグ付きの修正側がいないときだけの答え（レビューを dispatch しただけのセッションでもありうる。#571）。
+    untagged_parent: str | None = None
+    if o.want == "fixer" and parent:
+        detail = _detail(results, parent, o.repo)
+        if _is_fixer_parent(detail, o, issues, prs):
+            if not _is_untagged(detail):
+                return Verdict("found", (parent,))
+            untagged_parent = parent
     if o.want == "reviewer":
         children = require(results, _children_need(), results_mod.SessionsPage)
         listed = [s.id for s in page_from(children).sessions]
@@ -152,7 +162,7 @@ def solve(results: TranscriptResults, o: Options) -> Verdict:
     want_reviewer = o.want == "reviewer"
     found = tuple(s.id for s in o.target.bundle(grouping) if s.reviews(o.target.branch) == want_reviewer)
     if not found:
-        return Verdict("none")
+        return Verdict("found", (untagged_parent,)) if untagged_parent else Verdict("none")
     return Verdict("found", found) if len(found) == 1 else Verdict("ambiguous", found)
 
 
@@ -167,8 +177,9 @@ def run(argv: list[str]) -> int:
                     "続きのページを読まずに判定する。`--want reviewer` のときだけ渡す（レビュー側は対象より後に dispatch されるが、"
                     "修正側は対象より前に作られうるので、`fixer` では取りこぼす）。無ければ最後のページまで読む")
     ap.add_argument("--parent", help="自分（レビュー側）の parent_session_id。`--want fixer` のとき、ページを読む前にこれを修正側の候補として"
-                    "`get_session` で確かめる（無ければ自分の `get_session` から引く）。アーカイブされておらず、対象のタグを持ち（タグを一つも持たない手元のセッションも可。別の issue / PR のタグは不可）、"
-                    "修正側の条件を満たせば、ページを読まずに `found <親>` を返す。満たさなければ通常どおりページを読む")
+                    "`get_session` で確かめる（無ければ自分の `get_session` から引く）。アーカイブされておらず、対象のタグを持ち、"
+                    "修正側の条件を満たせば、ページを読まずに `found <親>` を返す。満たさなければ通常どおりページを読む。"
+                    "タグを一つも持たない親（手元で開いたセッション）は、ほかの条件を満たしていても、ページを読んでタグ付きの修正側がいないときだけ `found <親>` にする")
     ap.add_argument("--child", help="自分（修正側）が dispatch したレビュー側の session id。`--want reviewer` のとき、ページを読む前にこれをレビュー側の候補として"
                     "`get_session` で確かめる。アーカイブされておらず、対象のタグを持ち、revision が対象ブランチで、"
                     "`parent_session_id` が自分なら、自分の `get_session` も子の一覧も読まずに `found <子>` を返す。"
