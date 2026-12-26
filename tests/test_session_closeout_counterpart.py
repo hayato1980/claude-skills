@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps, unmarked
+from conftest import ADD_TARGET, next_steps, unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.counterpart import Target
-from session_closeout.loop import EXIT_CALL
+from session_closeout.loop import EXIT_CALL, Handoff
 from session_closeout.bundles import LIST_SESSIONS_LIMIT, STOP_AFTER_ARCHIVED_SESSIONS
 
 pytestmark = pytest.mark.usefixtures("record")
@@ -142,10 +142,10 @@ def test_pr_without_issue_is_looked_up_by_pr_tag_and_head_branch(capsys: pytest.
     assert (rc, out.strip()) == (0, "found session_rev")
 
 
-def test_pr_lookup_without_head_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    rc, _, err = _ask(capsys, [], {}, "--want", "reviewer", "--pr", "12")
-    assert rc == 1
-    assert "--head" in err
+def test_a_first_run_for_a_pr_without_head_is_told_to_add_the_target_not_to_hand_off(capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out, err = _run(["--want", "reviewer", "--pr", "12"], capsys)
+    assert (rc, out) == (1, "")
+    assert "--head" in err.splitlines()[0] and next_steps(err) == [ADD_TARGET]
 
 
 def test_more_pages_are_required_before_deciding(capsys: pytest.CaptureFixture[str]) -> None:
@@ -575,7 +575,7 @@ class TestTarget:
         assert Target.of(None, 95, "feature/x") == Target(None, 95, "feature/x")
 
     def test_a_pr_without_an_issue_needs_head(self) -> None:
-        with pytest.raises(ValueError, match="--head"):
+        with pytest.raises(Handoff, match="--head"):
             Target.of(None, 95, None)
 
 
@@ -599,11 +599,12 @@ def test_ambiguous_says_to_pick_none_and_hand_off(capsys: pytest.CaptureFixture[
     assert len(next_steps(err)) == 1 and "選ばず" in next_steps(err)[0] and "人へ渡す" in next_steps(err)[0]
 
 
-def test_a_failure_says_to_hand_off_after_the_reason(capsys: pytest.CaptureFixture[str]) -> None:
-    rc, out, err = _ask(capsys, [], {}, "--want", "reviewer", "--pr", "12")
+def test_a_failure_says_to_hand_off_after_the_reason(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE_SESSION_ID")
+    rc, out, err = _run(["--want", "reviewer", "--issue", "49"], capsys)
     assert (rc, out) == (1, "")
     lines = err.splitlines()
-    assert "--head" in lines[0] and len(next_steps(err)) == 1 and "人へ渡す" in lines[-1]
+    assert "session id" in lines[0] and len(next_steps(err)) == 1 and "人へ渡す" in lines[-1]
 
 
 OTHER_URL = "https://github.com/acme/consumer"

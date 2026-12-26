@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import REDO, next_steps
+from conftest import ADD_TARGET, REDO, next_steps
 from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
@@ -278,6 +278,19 @@ def test_close_without_poke_only_resets_the_ladder_to_step_one(tmp_path: Path, m
     assert _do(out[0]) == ("delete_trigger", {"trigger_id": "trig_old"})
     assert _do(out[1])[1]["name"] == "[往復] PR #95 チェックイン 1/4" and out[2:] == ["next-checkin 2026-12-12T10:05:00Z"]
     assert not any("create_trigger" in line or line == "none" for line in out)
+
+
+@pytest.mark.parametrize("argv", [
+    pytest.param(["end", "--role", "reviewer", "--merged"], id="end-merged"),
+    pytest.param(["close", "--role", "fixer"], id="close"),
+])
+def test_a_first_run_without_issue_or_head_is_told_to_add_the_target_not_to_hand_off(
+        argv: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    write_transcript(tmp_path, monkeypatch, [START])
+    rc = main(["roundtrip", *argv, "--repo", REPO, "--pr", "95"], github=StubGitHub())
+    cap = capsys.readouterr()
+    assert (rc, cap.out) == (1, "")
+    assert "--head" in cap.err.splitlines()[0] and next_steps(cap.err) == [ADD_TARGET]
 
 
 def test_open_threads_is_refused_for_the_reviewer_role(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

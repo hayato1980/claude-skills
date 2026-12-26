@@ -302,7 +302,7 @@ def run(argv: list[str], make_github: Callable[[str], GitHub]) -> int:
             raise ValueError("--poke は `close` をレビュー側（--role reviewer）で、--no-poke なしで呼ぶときだけ付ける")
         me = Side(args.role, args.child)
 
-        def options(want: str, issue: int | None = args.issue, head: str | None = args.head) -> Options:  # 相手を引く側（`close`・`end --merged`・`wait`）はここで組む。対象の指定が足りなければ ValueError（再実行なら Handoff）
+        def options(want: str, issue: int | None = args.issue, head: str | None = args.head) -> Options:  # 相手を引く側（`close`・`end --merged`・`wait`）はここで組む。対象の指定が足りなければ Handoff
             return Options(want=want, target=Target.of(issue, args.pr, head, rerun=args.cursor is not None), repo=env.repo, self_id=self_id, child=args.child)
 
         @functools.cache
