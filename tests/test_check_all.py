@@ -137,11 +137,12 @@ def test_context_budget_check_gets_the_base_and_the_pr_number(tmp_path: Path) ->
     ]
 
 
-def test_the_budget_check_reads_github_with_the_token_given_to_the_checks(tmp_path: Path) -> None:
+def test_the_checks_that_read_github_use_the_token_given_to_them(tmp_path: Path) -> None:
     env, log = fake_tools(tmp_path)
     (tmp_path / "bin" / "python").write_text(f'#!/bin/sh\necho "$1 [$GH_TOKEN,$GITHUB_TOKEN]" >> "{log}"\n', encoding="utf-8")
     run_check_all({**env, "GH_TOKEN": "session", "CHECK_GITHUB_TOKEN": "given"})
     lines = log.read_text(encoding="utf-8").splitlines()
+    assert "scripts/ci/check_decision_numbers.py [given,given]" in lines, lines
     assert "scripts/ci/check_context_budget.py [given,given]" in lines, lines
     assert "scripts/ci/check_history_in_added_lines.py [session,]" in lines, "ほかの検査には渡さない"
 

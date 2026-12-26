@@ -193,3 +193,24 @@ def test_still_fails_on_main_problems_when_open_prs_cannot_be_read(tmp_path: Pat
     make_decisions(tmp_path, ["0017-x.md", "0017-y.md"])
     proc = run_with_prs(tmp_path, api({}, fail=True))
     assert proc.returncode == 1
+
+
+def test_sends_nothing_to_a_refused_endpoint_and_judges_main_only(tmp_path: Path) -> None:
+    make_decisions(tmp_path, ["0001-a.md"])
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    with serve_handler(Handler, host="127.0.0.2") as port:  # loopback 帯だが、許すのは 127.0.0.1 と localhost だけ
+        proc = run_with_prs(tmp_path, f"http://127.0.0.2:{port}")
+
+    assert seen == []
+    assert proc.returncode == 0, proc.stderr
+    assert "main だけ" in proc.stdout

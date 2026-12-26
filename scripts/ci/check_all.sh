@@ -7,7 +7,7 @@
 #   CHECK_DIFF_BASE     経緯の検査・テストの検査・孤立リンクの検査・判断の追記の検査が差分を取る基準、予算の検査が予算ファイルを読むベース（既定 origin/main）。`skip` で差分を見る検査を外し、予算の検査は HEAD の予算と比べる（main への push）。
 #                       旧名 CHECK_HISTORY_BASE も受ける（CHECK_DIFF_BASE が優先）。`origin/*` のときは先に `git fetch` で取り直す。
 #   CHECK_PR_NUMBER     判断の番号検査と予算の検査に渡す PR 番号（任意。予算の検査がラベルを確かめるのに要る）。
-#   CHECK_GITHUB_TOKEN  判断の番号検査と予算の検査だけに GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
+#   CHECK_GITHUB_TOKEN  判断の番号検査と予算の検査だけに GH_TOKEN と GITHUB_TOKEN として渡す（任意。ほかの検査には渡さない）。
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
@@ -31,10 +31,16 @@ no_private_names() {
   fi
 }
 
+# GitHub を読む検査は GH_TOKEN を先に読むので、渡された token は両方の名前に入れて流す（この関数の中だけ）。
+with_github_token() {
+  [[ -n "${CHECK_GITHUB_TOKEN:-}" ]] && local -x GH_TOKEN="${CHECK_GITHUB_TOKEN}" GITHUB_TOKEN="${CHECK_GITHUB_TOKEN}"
+  "$@"
+}
+
 decision_numbers() {
   local args=(--root .)
   [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
-  GITHUB_TOKEN="${CHECK_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" python scripts/ci/check_decision_numbers.py "${args[@]}"
+  with_github_token python scripts/ci/check_decision_numbers.py "${args[@]}"
 }
 
 diff_base() {
@@ -67,9 +73,7 @@ context_budget() {
   [[ "${base}" == skip ]] && base=HEAD
   local args=(check --root . --base "${base}")
   [[ -n "${CHECK_PR_NUMBER:-}" ]] && args+=(--pr "${CHECK_PR_NUMBER}")
-  # 検査は GH_TOKEN を先に読むので、渡された token は両方の名前に入れる（この関数の中だけ）。
-  [[ -n "${CHECK_GITHUB_TOKEN:-}" ]] && local -x GH_TOKEN="${CHECK_GITHUB_TOKEN}" GITHUB_TOKEN="${CHECK_GITHUB_TOKEN}"
-  python scripts/ci/check_context_budget.py "${args[@]}"
+  with_github_token python scripts/ci/check_context_budget.py "${args[@]}"
 }
 
 # 差分を見る検査。差分の基準が無い main への push（`skip`）では流さない。

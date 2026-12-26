@@ -160,6 +160,10 @@ class RestGitHub:
         """open の PR の全件。応答の形のまま返す。"""
         return _guarded("open の PR を取れない", lambda: self._pages("/pulls"))
 
+    def pull_files(self, number: int) -> list[dict[str, Any]]:
+        """PR の変更ファイルの全件。応答の形のまま返す。"""
+        return _guarded(f"PR #{number} の変更ファイルを取れない", lambda: self._pages(f"/pulls/{number}/files"))
+
     def post_status(self, sha: str, data: dict[str, str]) -> None:
         """コミット `sha` に commit status を 1 件書く。"""
         _guarded(f"{sha} に status を書けない", lambda: self._send(f"/statuses/{sha}", data))

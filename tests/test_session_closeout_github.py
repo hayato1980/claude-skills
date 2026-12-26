@@ -88,6 +88,21 @@ def test_review_threads_are_read_with_the_body_of_each_comment() -> None:
         ("a.py", 7, False, [(11, "[レビュー] 直して"), (12, "[修正] 直した")])]
 
 
+def test_changed_files_of_a_pull_request_are_read_across_pages_as_they_are() -> None:
+    row = {"status": "added", "filename": "a.py", "additions": 1}
+
+    def files(path: str) -> tuple[int, object]:
+        if path.endswith("&page=1"):
+            return 200, [row] * github.PER_PAGE
+        return 200, [{**row, "filename": "last.py"}]
+
+    with serve_routes({("GET", f"/repos/{REPO}/pulls/3/files"): files}) as (api, _):
+        found = github.RestGitHub(REPO, "tok", api=api).pull_files(3)
+
+    assert len(found) == github.PER_PAGE + 1
+    assert (found[0], found[-1]["filename"]) == (row, "last.py")
+
+
 def test_issue_comment_post_is_sent_as_json() -> None:
     with serve_routes({("POST", f"/repos/{REPO}/issues/241/comments"): (201, {"id": 1})}) as (api, seen):
         github.RestGitHub(REPO, "tok", api=api).post_comment(241, "dispatch の記録")
