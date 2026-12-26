@@ -233,7 +233,7 @@ def test_a_push_whose_target_cannot_be_read_does_not_block_and_says_so(repo: Pat
 @pytest.mark.parametrize(
     "command",
     ["gh api repos/o/r/issues/1/comments -F body=@note.md && git push",
-     # gh api の門が読めないと言っても、push の門は働く
+     # gh api の引数が読めないと言っても、push は止まる
      "git push; echo 'gh api @"],
 )
 def test_the_gh_api_check_does_not_hide_the_push_check(repo: Path, command: str) -> None:

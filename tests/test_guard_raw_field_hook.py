@@ -1,6 +1,6 @@
-"""hook `guard-ready-push`（PreToolUse、matcher `Bash`）の `gh api` の門: `-f` / `--raw-field` に `@<パス>` を渡す呼び出しを、実行の前に止める。
+"""hook `guard-ready-push`（PreToolUse、matcher `Bash`）の `gh api` の判定: `-f` / `--raw-field` に `@<パス>` を渡す呼び出しを、実行の前に止める。
 
-hook 本体を stdin の PreToolUse 入力で起動し、終了コード（2 = 止める）・stdout・stderr で固定する。`git push` の門は test_guard_ready_push_hook.py。
+hook 本体を stdin の PreToolUse 入力で起動し、終了コード（2 = 止める）・stdout・stderr で固定する。`git push` の判定は test_guard_ready_push_hook.py。
 """
 
 from __future__ import annotations
@@ -37,7 +37,11 @@ def test_a_raw_field_naming_a_file_is_blocked_with_the_field_flag_to_use(tmp_pat
     "args",
     ["--raw-field=body=@note.md", "-fbody=@note.md", "-f=body=@note.md", "-if body=@note.md", "-ifbody=@note.md",
      "-f 'body=@note.md'", '-f body="@note.md"', "-f body=@/tmp/note.md", "-f body=@-", '-f body="@$BODY_FILE"',
-     "-f title=memo -f body=@note.md", "-F title=@note.md -f body=@note.md", "-q .html_url -f body=@note.md"],
+     "-f title=memo -f body=@note.md", "-F title=@note.md -f body=@note.md", "-q .html_url -f body=@note.md",
+     # 1 語だけのメンションは、ファイルの指定と見分けずに止める
+     "-f body=@octocat",
+     # 置換の中の空白は、値の空白ではない
+     'body=ok -f body=@"$(ls -t /tmp/*.md | head -1)"', "-f body=@$(cat $(ls | head -1))", '-f body="@`ls -t | head -1`"'],
 )
 def test_the_forms_of_a_raw_field_naming_a_file_are_blocked(tmp_path: Path, args: str) -> None:
     proc = run_hook(f"{COMMENTS} {args}", tmp_path)
@@ -47,7 +51,9 @@ def test_the_forms_of_a_raw_field_naming_a_file_are_blocked(tmp_path: Path, args
 @pytest.mark.parametrize(
     "args",
     ['-f body="@octocat 確認してください"', '-f body="@octocat\u3000確認してください"', '-f body="@octocat\n\n確認してください"',
-     '-f body="確認してください @octocat"', "-f body=@", '-f body="$(cat note.md)"'],
+     '-f body="確認してください @octocat"', "-f body=@", '-f body="$(cat note.md)"', '-f body="@octocat $(date)"',
+     # 日本語は空白なしで文が続くので、全角の句読点がある値は本文
+     '-f body="@octocat、確認してください"', '-f body="@octocatさん直しました。"', '-f body="@octocat！"', '-f body="@octocat？"'],
 )
 def test_a_raw_field_whose_value_is_text_passes(tmp_path: Path, args: str) -> None:
     proc = run_hook(f"{COMMENTS} {args}", tmp_path)
