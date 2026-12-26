@@ -19,7 +19,7 @@ from .bundles import (LIST_SESSIONS_LIMIT, Grouping, Page, Session, group,
                       issue_branch, issue_tag, normalize_session_id, page_from, parse_timestamp, pr_tag)
 from .listing import read_bundles, read_session_details
 from .launch import Env, declare_common, launch
-from .loop import STEP_PREFIX, Handoff, Need, Solve, TranscriptResults, Verdict, gather, open_results, require
+from .loop import REDO_STEP, STEP_PREFIX, Handoff, Need, Solve, TranscriptResults, Verdict, gather, open_results, require
 
 
 @dataclass(frozen=True)
@@ -31,11 +31,15 @@ class Target:
     branch: str
 
     @classmethod
-    def of(cls, issue: int | None, pr: int | None, head: str | None) -> Target:
+    def of(cls, issue: int | None, pr: int | None, head: str | None, rerun: bool = False) -> Target:
         """`counterpart` と `roundtrip close` が共有する組み立て。--head があれば対象ブランチはそれ、無ければ issue のブランチ（claude/issue-<番号>）。
-        issue があればタグは issue で引く（PR タグは使わない）。issue が無いときだけ PR のタグで引くので、--head が要る。"""
+        issue があればタグは issue で引く（PR タグは使わない）。issue が無いときだけ PR のタグで引くので、--head が要る。
+        再実行（`rerun`）で足りなければ、初回の引数を落としているので、打ち直しを言う。"""
         if issue is None and not head:
-            raise ValueError("--issue が無いときは --head（PR の head ブランチ）が要る")
+            reason = "--issue が無いときは --head（PR の head ブランチ）が要る"
+            if rerun:
+                raise Handoff(reason, step=REDO_STEP)
+            raise ValueError(reason)
         return cls(issue, None if issue is not None else pr, head or issue_branch(issue))
 
     def bundle(self, grouping: Grouping) -> list[Session]:
@@ -188,7 +192,7 @@ def run(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     def setup(env: Env) -> tuple[TranscriptResults, Solve]:
-        target = Target.of(args.issue, args.pr, args.head)
+        target = Target.of(args.issue, args.pr, args.head, rerun=args.cursor is not None)
         since = parse_timestamp(args.since) if args.since else None
         results = open_results(args.cursor)
         o = Options(want=args.want, target=target, repo=env.repo, self_id=env.required_self_id,
