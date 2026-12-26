@@ -9,12 +9,10 @@ stdout の行頭の語: `call <tool> <json>` / `rerun --cursor <値>` / 判定�
 
 from __future__ import annotations
 
-import argparse
-import hashlib
 import json
 import sys
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, TypeVar
 
 from . import results as results_mod
@@ -79,24 +77,28 @@ class Need:
             return None
 
 
-MARK_SEP = ":"  # `--cursor` の値の中で、起点と初回の引数の指紋を区切る
+@dataclass(frozen=True)
+class Cursor:
+    """`--cursor` の値（`<起点の uuid>:<実行の引数の指紋>`）。指紋の無い値もある。"""
+
+    start: str
+    mark: str = ""
+
+    @classmethod
+    def parse(cls, value: str) -> Cursor:
+        start, _, mark = value.partition(":")
+        return cls(start, mark)
+
+    def __str__(self) -> str:
+        return f"{self.start}:{self.mark}" if self.mark else self.start
 
 
-def arguments_mark(args: argparse.Namespace) -> str:
-    """初回の引数の指紋。`--cursor` 以外の解釈後の値から作るので、引数を並べる順には依らない。"""
-    given = sorted((k, v) for k, v in vars(args).items() if k != "cursor")
-    return hashlib.sha256(json.dumps(given).encode()).hexdigest()[:12]
+RERUN_PREFIX = "rerun --cursor "
 
 
-def arguments_changed(cursor: str | None, mark: str) -> bool:
-    """再実行の引数が初回と違うか。初回（`cursor` が無い）と、指紋を持たない起点は、違うと言わない。"""
-    _, sep, first = (cursor or "").partition(MARK_SEP)
-    return bool(sep) and first != mark
-
-
-def rerun_line(cursor: str) -> str:
+def rerun_line(cursor: Cursor) -> str:
     """`call` 行の次に出す最後の行。"""
-    return f"rerun --cursor {cursor}"
+    return f"{RERUN_PREFIX}{cursor}"
 
 
 @dataclass(frozen=True)
@@ -226,12 +228,12 @@ def drive(solve: Solve, results: TranscriptResults, *, with_verdict_steps: bool 
 
 
 class TranscriptResults:
-    """記録の起点（`cursor`）より後の呼び出しだけを数える。引数が頼んだものと完全に一致する呼び出しの結果だけが結果になる。"""
+    """記録の起点（`cursor.start`）より後の呼び出しだけを数える。引数が頼んだものと完全に一致する呼び出しの結果だけが結果になる。"""
 
-    def __init__(self, record: transcript.Record, cursor: str) -> None:
+    def __init__(self, record: transcript.Record, cursor: Cursor) -> None:
         self.cursor = cursor
         self._record = record
-        self._since = record.after(cursor.partition(MARK_SEP)[0])
+        self._since = record.after(cursor.start)
         self._asked: list[Need] = []
 
     @classmethod
@@ -239,11 +241,11 @@ class TranscriptResults:
         start = cursor or record.last_uuid()
         if start is None:
             raise Handoff("記録にイベントが無く、起点を決められない")
-        return cls(record, start)
+        return cls(record, Cursor.parse(start))
 
     def stamp(self, mark: str) -> None:
-        """初回の引数の指紋を起点の値に足す。`rerun` 行が次の実行へ持っていく。"""
-        self.cursor = f"{self.cursor}{MARK_SEP}{mark}"
+        """この実行の引数の指紋を持たせる。`rerun` 行が次の実行へ持っていく。"""
+        self.cursor = replace(self.cursor, mark=mark)
 
     def get(self, need: Need) -> Body | None:
         """頼んだ呼び出しの結果。まだ無ければ None。呼び出しの失敗は Handoff。"""
@@ -282,11 +284,11 @@ class TranscriptResults:
                     raise Handoff(f"頼んだ引数と違う {tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
 
     def _asked_by_an_earlier_run(self, call: transcript.Call) -> bool:
-        """同じ起点の `rerun` 行を出した実行が、この呼び出しを `call` 行で頼んでいたか。
+        """同じ起点の `rerun` 行を出した実行が、この呼び出しを `call` 行で頼んでいたか。指紋は比べない（引数の違う実行も起点が同じになりうる）。
         初回の Bash 呼び出しは起点より前にあることがあるので、記録全体から探す。"""
-        rerun, asked = rerun_line(self.cursor), Need(call.tool, call.input)
+        asked = Need(call.tool, call.input)
         outputs = (_shown_lines(c.text) for c in self._record.bash_calls())
-        return any(rerun in output and any(Need.parse(line) == asked for line in output) for output in outputs)
+        return any(self.cursor.start in _rerun_starts(output) and any(Need.parse(line) == asked for line in output) for output in outputs)
 
 
 def _shown_lines(text: str) -> list[str]:
@@ -295,6 +297,11 @@ def _shown_lines(text: str) -> list[str]:
         return transcript.result_text(text).splitlines()
     except (OSError, ValueError):
         return []
+
+
+def _rerun_starts(output: list[str]) -> set[str]:
+    """出力の `rerun` 行が持つ起点。"""
+    return {Cursor.parse(line.removeprefix(RERUN_PREFIX)).start for line in output if line.startswith(RERUN_PREFIX)}
 
 
 def _has_lines(text: str, lines: list[str]) -> bool:

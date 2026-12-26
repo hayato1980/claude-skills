@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import next_steps
+from conftest import REDO, next_steps
 from stub_github import StubGitHub, pull_of
 
 from session_closeout.__main__ import main
@@ -1212,9 +1212,6 @@ def test_merged_is_only_for_end_by_the_reviewer(tmp_path: Path, monkeypatch: pyt
 
 
 # --- 再実行で初回の引数を落とす ---
-
-REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
-
 
 @pytest.mark.parametrize(("action", "given", "dropped", "before", "answers", "poke"), [
     pytest.param("close", ["--role", "fixer", "--issue", "49", "--head", "feature/widgets"], ["--role", "fixer", "--issue", "49"],

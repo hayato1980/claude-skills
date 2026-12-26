@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import unmarked
+from conftest import REDO, unmarked
 
 from session_closeout.__main__ import main
 from session_closeout.bundles import LIST_SESSIONS_LIMIT
@@ -20,7 +20,6 @@ REPO = "acme/widgets"
 REPO_URL = "https://github.com/acme/widgets"
 ISSUE_BRANCH = "claude/issue-49"
 START = {"type": "user", "uuid": "start", "message": {"content": "begin"}}
-REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
 
 
 @pytest.fixture(autouse=True)
@@ -387,3 +386,19 @@ def test_a_rerun_with_other_arguments_is_told_to_redo_also_where_no_verdict_step
     assert main(["self-archive", "--pr", "2", *cursor]) == 1
     cap = capsys.readouterr()
     assert (cap.out, cap.err.splitlines()[-1]) == ("", REDO)
+
+
+def test_a_call_asked_by_another_run_from_the_same_start_is_told_to_redo_not_handed_to_a_human(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 2 つの初回を並べて呼ぶと、同じ起点で指紋の違う `rerun` 行が出る。相手の呼び出しは、引数の書き換えではない。
+    runs = [["--want", "reviewer", "--issue", "49", "--child", "session_a"], ["--want", "reviewer", "--issue", "50", "--child", "session_b"]]
+    write_transcript(tmp_path, monkeypatch, [START])
+    outputs = [_counterpart(capsys, *args)[1] for args in runs]
+    events = [START]
+    for i, (out, sid) in enumerate(zip(outputs, ["session_a", "session_b"])):
+        events += [bash_call(f"b{i}", "counterpart"), tool_result(f"b{i}", "\n".join(out)),
+                   *_exchange(f"d{i}", "get_session", {"session_id": sid}, _detail(sid, "main"))]
+    write_transcript(tmp_path, monkeypatch, events)
+    rc, out, err = _counterpart(capsys, *runs[0], *outputs[0][-1].split()[1:])
+    assert (rc, out, err.splitlines()[-1]) == (1, [], REDO)
