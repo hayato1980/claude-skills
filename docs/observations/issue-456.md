@@ -1,11 +1,11 @@
-## test-helper-content-duplicated
+## test-content-duplicated
 
 - 日付: 2026-12-21
 - セッション: session_015GbAvMTXVpBsp1hZb2adEz
 - PR: #455
 - 何が起きたか: 修正側が、フェンスの開閉の規則を確かめる同じ表を 2 つのテストファイルにそれぞれ書いた。レビュー R1 の Standards で重複を指摘され、`tests/conftest.py` の 1 か所にまとめた。
 
-## test-helper-content-duplicated
+## test-content-duplicated
 
 - 日付: 2026-12-22
 - セッション: session_015GbAvPTfzcNtgCiMYU7dzW
