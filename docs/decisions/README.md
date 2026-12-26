@@ -11,7 +11,7 @@
 | [0005](./0005-model-follows-whether-errors-surface-immediately.md) | dispatch のモデルは「誤りが即座に可視化されるか」で選ぶ（例外の語の一覧は外し、モデルと effort の表の正本を `create-session-args.md` からコードの `dispatch_args.py` へ移した） |
 | [0006](./0006-config-tests-evaluate-with-the-tool.md) | 設定・IaC のテストは、ソースを正規表現で読まず、ツール自身に評価させた値で確かめる（0007 で全テストに拡大） |
 | [0007](./0007-tests-do-not-read-file-contents-with-regex.md) | テストコードは、ファイルの中身を grep・正規表現で読んで確かめない（止める手段は AST 検査に改めた） |
-| [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない（入力の取り方は 0016・0018 で変更。prose に残すものは、出力が次の動きを言う形に合わせ 0018 で判断だけに狭めた。レビュー側の親は issue・PR のタグが無くても修正側と認める例外を追加） |
+| [0008](./0008-counterpart-rule-lives-in-one-script.md) | 相手引きの規則はスクリプトの 1 か所だけ。中継が無ければ人へ渡し、文書の写しは残さない（入力の取り方は 0016・0018 で変更。prose に残すものは、出力が次の動きを言う形に合わせ 0018 で判断だけに狭めた。レビュー側の親は issue・PR のタグが無くても修正側と認める例外を追加し、対象のタグを持つ修正側がいないときだけに狭めた） |
 | [0009](./0009-dispatched-tdd-records-seams-instead-of-asking.md) | dispatch された tdd は、シームをオーナーと合意せず、issue に記録して進む（PR を開くフローの一覧に `writing-for-agents` を 0023 で追加。マージ済みの PR のブランチでは差し込まない例外を追加） |
 | [0010](./0010-dispatch-gate-lives-in-one-script.md) | dispatch する前の門（ラベル以外）はスクリプト `gate` の 1 か所だけに置く（重複の探し方は 0019 で、結果の渡し方は 0018 で変更） |
 | [0011](./0011-consumer-ci-does-not-run-on-draft-prs.md) | 利用側の CI は draft の PR では回さず、共有の検査（`check-agent-headings`）で揃える |
@@ -19,7 +19,7 @@
 | [0013](./0013-parent-proposes-flow-and-owner-decides.md) | フローは親が案を出し、オーナーが決める（`ask-matt` はファイルとして読む。その前に変えるものの種類で決める段を 0023 で追加） |
 | [0014](./0014-dispatch-arguments-pin-title-source-and-branch.md) | dispatch の引数で、title・prompt・source_url・outcome_branch を固定する |
 | [0015](./0015-reviewer-does-not-subscribe-to-the-pr.md) | レビュー側は PR を購読しない（起床はポークとチェックインで持つ） |
-| [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む（`gate` の部分は 0019 で変更） |
+| [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む（`gate` の部分は 0019 で変更。一覧を読む場面に、親が対象のタグを持つ修正側でないときに修正側を探す場面を、0008 に合わせて追加） |
 | [0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) | 中継は生成物。マージゲートにも `--plugin-root` |
 | [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む（出力が状態ごとの次の動きを言う形を追加。合わせて 0008 を変更。呼び足しの次の動きの行は `loop.py` に乗る全サブコマンドに広げた。結果ファイルを渡す予備の入口は廃止し、記録からだけ読む（実装は #612）。合わせて 0010 を変更。再実行の引数を写し誤った「呼び方の誤り」の次の動きの行を足した（実装は #563）） |
 | [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない（記録は `create_session` の PostToolUse hook が書く。記録の無い issue を一覧で判定する移行の経路は廃止し、重複なしと判定する） |
