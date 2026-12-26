@@ -2,6 +2,7 @@
 #
 # PostToolUse hook (matcher: mcp__github__create_pull_request と Bash):
 # 作成した PR の head ブランチが `claude/issue-<N>` のとき、PR 作成直後のレビュー dispatch を思い出させる。
+# PR の本文に #N を閉じるキーワードが無ければ、あわせて知らせる（本文は GitHub から読み、規則は body-check のもの。読めなければ stderr に出して飛ばす）。
 #
 # 背景: 手順は skills/review-dialogue/child-review-dispatch.md にあるが、子はスキルとしては発動しない。PR 作成直後は
 # ハーネスの「subscribe してターンを終える」が勝ち、レビューが dispatch されないまま止まっていた。
