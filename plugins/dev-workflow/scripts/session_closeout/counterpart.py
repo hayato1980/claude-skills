@@ -23,7 +23,8 @@ from .loop import REDO_STEP, STEP_PREFIX, Handoff, Need, Solve, TranscriptResult
 
 
 # 初回の実行で対象の指定が足りないときの次の動き。呼び足しをまだ頼んでいないので、起点の取り直しは言わない
-ADD_TARGET_STEP = (f"{STEP_PREFIX} 呼び方の誤り（人へは渡さない）。issue のある PR なら `--issue <番号>`（`counterpart` では `--pr` と置き換える）、"
+ADD_TARGET_STEP = (f"{STEP_PREFIX} 人へは渡さない。issue のある PR なら `--issue <番号>`（`counterpart` では `--pr` と置き換える。"
+                   "head が `claude/issue-<番号>` でなければ `--head <PR の head ブランチ>` も足す）、"
                    "issue の無い PR なら `--head <PR の head ブランチ>` を足して、同じコマンドを実行し直す")
 
 
@@ -39,7 +40,7 @@ class Target:
     def of(cls, issue: int | None, pr: int | None, head: str | None, rerun: bool = False) -> Target:
         """`counterpart` と `roundtrip close` が共有する組み立て。--head があれば対象ブランチはそれ、無ければ issue のブランチ（claude/issue-<番号>）。
         issue があればタグは issue で引く（PR タグは使わない）。issue が無いときだけ PR のタグで引くので、--head が要る。
-        足りなければ呼び方の誤り。再実行（`rerun`）なら初回の引数を落としているので打ち直しを、初回なら足りない引数を言う。"""
+        足りなければ人へ渡さない。再実行（`rerun`）なら初回の引数を落としているので打ち直しを、初回なら足りない引数を言う。"""
         if issue is None and not head:
             raise Handoff("--issue が無いときは --head（PR の head ブランチ）が要る", step=REDO_STEP if rerun else ADD_TARGET_STEP)
         return cls(issue, None if issue is not None else pr, head or issue_branch(issue))

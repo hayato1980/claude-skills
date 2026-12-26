@@ -95,7 +95,7 @@ REDO = "次: 呼び方の誤り（人へは渡さない）。`rerun` の語と `
 
 
 # 初回の実行で対象の指定が足りないときの `次:` 行（REDO と同じく、文言の正本の写し）
-ADD_TARGET = "次: 呼び方の誤り（人へは渡さない）。issue のある PR なら `--issue <番号>`（`counterpart` では `--pr` と置き換える）、issue の無い PR なら `--head <PR の head ブランチ>` を足して、同じコマンドを実行し直す"
+ADD_TARGET = "次: 人へは渡さない。issue のある PR なら `--issue <番号>`（`counterpart` では `--pr` と置き換える。head が `claude/issue-<番号>` でなければ `--head <PR の head ブランチ>` も足す）、issue の無い PR なら `--head <PR の head ブランチ>` を足して、同じコマンドを実行し直す"
 
 
 def next_steps(err: str) -> list[str]:
