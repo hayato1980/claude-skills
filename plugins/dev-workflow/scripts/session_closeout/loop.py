@@ -49,10 +49,9 @@ FIRST_CLOSE_STEPS = {**ROUNDTRIP_STEPS, "none": f"{STEP_PREFIX} 最初の `close
 MAX_REASKS = 3  # 同じ呼び足しを頼んでも合う結果が無いまま、この回数の再実行を重ねたら人へ渡す
 
 
-def redo_step(cursor: str) -> str:
-    """再実行の打ち方を誤ったとき（`rerun` の語を付けた・初回の引数を落とした）の次の動き。"""
-    return (f"{STEP_PREFIX} 呼び方の誤り（人へは渡さない）。最初の実行と同じ引数をすべて付け、"
-            f"その後ろに `--cursor {cursor}` を足して再実行する（`rerun` の語は付けない）")
+# 再実行の打ち方を誤ったとき（`rerun` の語を付けた・初回の引数を落とした）の次の動き。起点を取り直すのは、誤った実行が頼んだ呼び出しが
+# 同じ起点の下に残ると、引数を直しても食い違い続けるから
+REDO_STEP = f"{STEP_PREFIX} 呼び方の誤り（人へは渡さない）。`rerun` の語と `--cursor` を外し、最初の実行と同じ引数をすべて付けて実行し直す"
 
 
 @dataclass(frozen=True)
@@ -64,6 +63,23 @@ class Need:
 
     def line(self) -> str:
         return f"call {self.tool} {json.dumps(self.args, ensure_ascii=False, separators=(',', ':'))}"
+
+    @classmethod
+    def parse(cls, line: str) -> Need | None:
+        """`line()` が出した行を読み戻す。`call` 行として読めなければ None。"""
+        word, _, rest = line.partition(" ")
+        tool, _, raw = rest.partition(" ")
+        if word != "call":
+            return None
+        try:
+            return cls(tool, json.loads(raw))
+        except json.JSONDecodeError:
+            return None
+
+
+def rerun_line(cursor: str) -> str:
+    """`call` 行の次に出す最後の行。"""
+    return f"rerun --cursor {cursor}"
 
 
 @dataclass(frozen=True)
@@ -229,7 +245,7 @@ class TranscriptResults:
         same = [c for c in self._since.bash_calls() if f"--cursor {self.cursor}" in str(c.input.get("command", "")) and _has_lines(c.text, lines)]
         if len(same) >= MAX_REASKS:
             raise Handoff(f"同じ呼び足しを {MAX_REASKS} 回頼んだが、合う結果が記録に無い（{'; '.join(lines)}）。記録に結果が書かれていない可能性がある")
-        return f"rerun --cursor {self.cursor}"
+        return rerun_line(self.cursor)
 
     def _reject_rewritten(self, needs: list[Need]) -> None:
         """足りないツールに、頼んでいない引数の呼び出しがあれば、引数が書き換えられたとみなす。
@@ -241,17 +257,15 @@ class TranscriptResults:
                 if call.input not in asked:
                     if self._asked_by_an_earlier_run(call):
                         raise Handoff(f"前の実行が頼んだ {tool} の呼び出しを、今回の実行は頼んでいない（再実行の引数が前と違う）: "
-                                      f"{json.dumps(call.input, ensure_ascii=False)}", step=redo_step(self.cursor))
+                                      f"{json.dumps(call.input, ensure_ascii=False)}", step=REDO_STEP)
                     raise Handoff(f"頼んだ引数と違う {tool} の呼び出しがある（引数が書き換えられた）: {json.dumps(call.input, ensure_ascii=False)}")
 
     def _asked_by_an_earlier_run(self, call: transcript.Call) -> bool:
         """同じ起点の `rerun` 行を出した実行が、この呼び出しを `call` 行で頼んでいたか。
         初回の Bash 呼び出しは起点より前にあることがあるので、記録全体から探す。"""
-        rerun, head = f"rerun --cursor {self.cursor}", f"call {call.tool} "
-        for output in (_shown_lines(c.text) for c in self._record.bash_calls()):
-            if rerun in output and any(line.startswith(head) and json.loads(line[len(head):]) == call.input for line in output):
-                return True
-        return False
+        rerun, asked = rerun_line(self.cursor), Need(call.tool, call.input)
+        outputs = (_shown_lines(c.text) for c in self._record.bash_calls())
+        return any(rerun in output and any(Need.parse(line) == asked for line in output) for output in outputs)
 
 
 def _shown_lines(text: str) -> list[str]:

@@ -21,7 +21,7 @@
 | [0015](./0015-reviewer-does-not-subscribe-to-the-pr.md) | レビュー側は PR を購読しない（起床はポークとチェックインで持つ） |
 | [0016](./0016-session-lookup-avoids-list-sessions.md) | 相手は `children=true` と `get_session` で引き、`list_sessions` の一覧は知らないセッションを探すときだけ読む（`gate` の部分は 0019 で変更） |
 | [0017](./0017-relays-are-generated-and-merge-gate-takes-plugin-root.md) | 中継は生成物。マージゲートにも `--plugin-root` |
-| [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む（出力が状態ごとの次の動きを言う形を追加。合わせて 0008 を変更。呼び足しの次の動きの行は `loop.py` に乗る全サブコマンドに広げた。結果ファイルを渡す予備の入口は廃止し、記録からだけ読む（実装は #612）。合わせて 0010 を変更） |
+| [0018](./0018-reasks-are-requested-by-call-lines-and-read-from-the-record.md) | 呼び足しは `call` 行で頼み、結果は記録の起点以降から読む（出力が状態ごとの次の動きを言う形を追加。合わせて 0008 を変更。呼び足しの次の動きの行は `loop.py` に乗る全サブコマンドに広げた。結果ファイルを渡す予備の入口は廃止し、記録からだけ読む（実装は #612）。合わせて 0010 を変更。再実行の引数を写し誤った「呼び方の誤り」の次の動きの行を足した（実装は #563）） |
 | [0019](./0019-dispatch-gate-reads-the-dispatch-record-on-the-issue.md) | dispatch の重複確認（`gate`）は、issue に残した dispatch の記録を読み、`list_sessions` の一覧を読まない（記録は `create_session` の PostToolUse hook が書く。記録の無い issue を一覧で判定する移行の経路は廃止し、重複なしと判定する） |
 | [0020](./0020-plugin-update-hook-waits-and-reports-stale-version.md) | 更新 hook は更新を待ち、読み込んだ版が古ければ新しい版の置き場所を文脈で渡す（`dev-workflow:*` のスキルの発動時にも比べて知らせる節と、版の前後を確かめてから知らせる節を追加） |
 | [0021](./0021-skill-docs-do-not-carry-history.md) | 手順書（`plugins/*/skills/`）と hook の差し込み文に経緯を書かず、理由は 1 文までにして、経緯は判断記録・research・issue に置く（止める手段は CI に改めた） |
