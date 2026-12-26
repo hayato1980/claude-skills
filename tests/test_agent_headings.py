@@ -319,7 +319,15 @@ def test_an_effort_heading_with_no_rows_fails_and_names_the_heading(tmp_path: Pa
     ("- なし（このリポにリポ固有スキルは無い）", None),
     ("- なし。", None),
     ("`なし`", None),
-], ids=["bullets", "none", "none-bullet", "none-with-reason", "none-bullet-with-reason", "none-bullet-period", "none-backtick"])
+    ("無し。共通表をそのまま使う。", None),
+    ("- 無し（このリポにリポ固有スキルは無い）", None),
+    ("無し", None),
+    ("- `無し`", None),
+    ("なし\n\n```markdown\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |\n```", "- `tdd low`\n\n~~~\n| `tdd` | max |\n~~~"),
+    ("なし\n\n## モデル表（旧い見出し）\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |", None),
+], ids=["bullets", "none", "none-bullet", "none-with-reason", "none-bullet-with-reason", "none-bullet-period", "none-backtick",
+        "kanji-none-with-reason", "kanji-none-bullet-with-reason", "kanji-none", "kanji-none-backtick",
+        "table-in-fence", "table-under-an-unread-heading"])
 def test_readable_tables_pass(tmp_path: Path, model: str, effort: str | None) -> None:
     proc = run_dispatch_doc(tmp_path, model, effort)
     assert proc.returncode == 0, proc.stderr
@@ -329,11 +337,26 @@ def test_readable_tables_pass(tmp_path: Path, model: str, effort: str | None) ->
     "なしの場合は opus。\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
     "なし\n\n| フロー語 | モデル |\n|---|---|\n| `x` | sonnet |",
     "なしの場合は opus。",
-], ids=["prose-and-table", "none-and-table", "prose-only"])
+    "なし\n\n\u3000| `x` | sonnet |",
+], ids=["prose-and-table", "none-and-table", "prose-only", "fullwidth-indented-row"])
 def test_a_word_of_none_does_not_excuse_a_table_left_behind(tmp_path: Path, model: str) -> None:
     proc = run_dispatch_doc(tmp_path, model)
     assert proc.returncode == 1
     assert "## モデル表に足す行" in proc.stderr
+
+
+MIXED_TABLE = "| フロー語 | モデル |\n|---|---|\n| `b` | sonnet |"
+
+
+@pytest.mark.parametrize(("model", "effort", "heading"), [
+    (f"- `a sonnet`\n\n{MIXED_TABLE}", None, "モデル表に足す行"),
+    ("なし", f"- `tdd low`\n\n{MIXED_TABLE}", "effort 表に足す行"),
+], ids=["model", "effort"])
+def test_a_table_mixed_with_bullets_fails_and_shows_every_unused_line(tmp_path: Path, model: str, effort: str | None, heading: str) -> None:
+    proc = run_dispatch_doc(tmp_path, model, effort)
+    assert proc.returncode == 1
+    for line in MIXED_TABLE.splitlines():
+        assert f"## {heading}』の行は使わない（Markdown の表は読まない。箇条書きで書く）: {line}" in proc.stderr
 
 
 def test_a_broken_plugin_spec_is_not_swallowed_by_the_row_check(tmp_path: Path) -> None:
